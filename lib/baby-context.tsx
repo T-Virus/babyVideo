@@ -20,10 +20,9 @@ import {
   type Age,
   type Zone,
 } from "@/lib/core";
+import { apiJson, apiRequest, clientDeviceId } from "@/lib/client-api";
 
 const DEFAULT_BIRTHDAY = "2023-06-01";
-// 演示数据：今日已看 12 分钟（仅首次进入时注入，用于展示进度条与剩余时长）
-const DEMO_INITIAL_USED_SEC = 12 * 60;
 
 function todayKey(): string {
   const d = new Date();
@@ -44,6 +43,8 @@ interface BabyProfile {
   dailyLocked: boolean;
   remainDailySec: number;
   remainOnceSec: number;
+  deviceId: string;
+  synced: boolean;
   setBirthday: (d: string) => void;
   setDailyLimitMin: (min: number) => void;
   setOnceLimitMin: (min: number) => void;
@@ -54,6 +55,16 @@ interface BabyProfile {
   dismissNewDay: () => void;
 }
 
+interface ServerSettings {
+  birthday: string;
+  customDailySec: number | null;
+  customOnceSec: number | null;
+  paceOnly: boolean;
+  dailyUsedSec: number;
+  dayKey: string;
+  deviceId: string;
+}
+
 const BabyContext = createContext<BabyProfile | null>(null);
 
 export function BabyProvider({ children }: { children: ReactNode }) {
@@ -61,46 +72,37 @@ export function BabyProvider({ children }: { children: ReactNode }) {
   const [customDailySec, setCustomDailySec] = useState<number | null>(null);
   const [customOnceSec, setCustomOnceSec] = useState<number | null>(null);
   const [paceOnly, setPaceOnlyState] = useState(false);
-  const [dailyUsedSec, setDailyUsedSec] = useState<number>(DEMO_INITIAL_USED_SEC);
+  const [dailyUsedSec, setDailyUsedSec] = useState<number>(0);
   const [sessionUsedSec, setSessionUsedSec] = useState<number>(0);
   const [effectiveDate, setEffectiveDate] = useState<string>(todayKey);
   const [newDayNotice, setNewDayNotice] = useState(false);
+  const [synced, setSynced] = useState(false);
+  const [deviceId, setDeviceId] = useState<string>("web");
   const dateRef = useRef(effectiveDate);
 
-  // 读取本地存储；按自然日键隔离，并用 ageCache 做时间回拨单调保护
+  // 从服务端拉取权威设置与今日用量（双端共用同一份配置）
   useEffect(() => {
-    const today = todayKey();
-    const cached = localStorage.getItem("baby.ageCache.date");
-    if (!cached || today >= cached) {
-      localStorage.setItem("baby.ageCache.date", today);
-      setEffectiveDate(today);
-      dateRef.current = today;
-    } else {
-      // 系统时间被改回过去：沿用缓存日期，分区不降级
-      setEffectiveDate(cached);
-      dateRef.current = cached;
-    }
-
-    const savedBirth = localStorage.getItem("baby.birthday");
-    if (savedBirth) setBirthdayState(savedBirth);
-
-    const d = Number(localStorage.getItem("baby.limits.dailySec"));
-    if (d > 0) setCustomDailySec(d);
-    const o = Number(localStorage.getItem("baby.limits.onceSec"));
-    if (o > 0) setCustomOnceSec(o);
-    setPaceOnlyState(localStorage.getItem("baby.settings.paceOnly") === "true");
-
-    const raw = localStorage.getItem(`baby.daily_usage.${today}.usedSec`);
-    const used = Number(raw);
-    if (raw !== null && Number.isFinite(used) && used >= 0) {
-      setDailyUsedSec(used);
-    } else {
-      localStorage.setItem(
-        `baby.daily_usage.${today}.usedSec`,
-        String(DEMO_INITIAL_USED_SEC)
-      );
-      setDailyUsedSec(DEMO_INITIAL_USED_SEC);
-    }
+    let alive = true;
+    setDeviceId(clientDeviceId());
+    apiRequest<{ settings: ServerSettings }>("/api/bootstrap")
+      .then(({ settings }) => {
+        if (!alive) return;
+        setBirthdayState(settings.birthday);
+        setCustomDailySec(settings.customDailySec);
+        setCustomOnceSec(settings.customOnceSec);
+        setPaceOnlyState(settings.paceOnly);
+        setDailyUsedSec(settings.dailyUsedSec);
+        setEffectiveDate(settings.dayKey);
+        dateRef.current = settings.dayKey;
+        setDeviceId(settings.deviceId);
+        setSynced(true);
+      })
+      .catch(() => {
+        /* 服务端暂不可用时沿用本地默认状态，不阻塞儿童端 */
+      });
+    return () => {
+      alive = false;
+    };
   }, []);
 
   // 使用中跨零点：计数归零、锁解除，不依赖定时任务
@@ -108,12 +110,8 @@ export function BabyProvider({ children }: { children: ReactNode }) {
     const checkNewDay = () => {
       const today = todayKey();
       if (today === dateRef.current) return;
-      const cached = localStorage.getItem("baby.ageCache.date");
-      const eff = cached && today < cached ? cached : today;
-      dateRef.current = eff;
-      localStorage.setItem(`baby.daily_usage.${today}.usedSec`, "0");
-      localStorage.setItem("baby.ageCache.date", eff);
-      setEffectiveDate(eff);
+      dateRef.current = today;
+      setEffectiveDate(today);
       setDailyUsedSec(0);
       setSessionUsedSec(0);
       setNewDayNotice(true);
@@ -135,42 +133,64 @@ export function BabyProvider({ children }: { children: ReactNode }) {
   const dailyLimitSec = clampDailyLimit(customDailySec ?? ruleOf(zone).dailySec);
   const onceLimitSec = clampOnceLimit(customOnceSec ?? ruleOf(zone).onceSec, zone);
 
-  const setBirthday = useCallback((d: string) => {
-    setBirthdayState(d);
-    localStorage.setItem("baby.birthday", d);
+  const patchServer = useCallback((patch: Record<string, unknown>) => {
+    apiRequest<ServerSettings>("/api/settings", apiJson("PATCH", patch))
+      .then((s) => {
+        setBirthdayState(s.birthday);
+        setCustomDailySec(s.customDailySec);
+        setCustomOnceSec(s.customOnceSec);
+        setPaceOnlyState(s.paceOnly);
+        setDailyUsedSec(s.dailyUsedSec);
+      })
+      .catch(() => {
+        /* 提交失败时保留本地乐观更新，下次启动以服务端为准 */
+      });
   }, []);
+
+  const setBirthday = useCallback(
+    (d: string) => {
+      setBirthdayState(d);
+      patchServer({ birthday: d });
+    },
+    [patchServer]
+  );
 
   const setDailyLimitMin = useCallback(
     (min: number) => {
-      const sec = clampDailyLimit(min * 60);
-      setCustomDailySec(sec);
-      localStorage.setItem("baby.limits.dailySec", String(sec));
+      setCustomDailySec(clampDailyLimit(min * 60));
+      patchServer({ dailyLimitMin: min });
     },
-    []
+    [patchServer]
   );
 
   const setOnceLimitMin = useCallback(
     (min: number) => {
-      const sec = clampOnceLimit(min * 60, zone);
-      setCustomOnceSec(sec);
-      localStorage.setItem("baby.limits.onceSec", String(sec));
+      setCustomOnceSec(clampOnceLimit(min * 60, zone));
+      patchServer({ onceLimitMin: min });
     },
-    [zone]
+    [patchServer, zone]
   );
 
-  const setPaceOnly = useCallback((v: boolean) => {
-    setPaceOnlyState(v);
-    localStorage.setItem("baby.settings.paceOnly", String(v));
-  }, []);
+  const setPaceOnly = useCallback(
+    (v: boolean) => {
+      setPaceOnlyState(v);
+      patchServer({ paceOnly: v });
+    },
+    [patchServer]
+  );
 
   const addUsage = useCallback((sec: number) => {
     if (sec <= 0) return;
-    setDailyUsedSec((prev) => {
-      const next = prev + sec;
-      localStorage.setItem(`baby.daily_usage.${todayKey()}.usedSec`, String(next));
-      return next;
-    });
+    setDailyUsedSec((prev) => prev + sec);
     setSessionUsedSec((prev) => prev + sec);
+    apiRequest<{ usedSec: number }>(
+      "/api/usage",
+      apiJson("POST", { sec, dayKey: dateRef.current })
+    )
+      .then((res) => setDailyUsedSec(res.usedSec))
+      .catch(() => {
+        /* 网络抖动不中断播放计时 */
+      });
   }, []);
 
   const resetSession = useCallback(() => setSessionUsedSec(0), []);
@@ -189,6 +209,8 @@ export function BabyProvider({ children }: { children: ReactNode }) {
       dailyLocked: isDailyLocked(dailyUsedSec, dailyLimitSec),
       remainDailySec: Math.max(0, dailyLimitSec - dailyUsedSec),
       remainOnceSec: Math.max(0, onceLimitSec - sessionUsedSec),
+      deviceId,
+      synced,
       setBirthday,
       setDailyLimitMin,
       setOnceLimitMin,
@@ -207,13 +229,15 @@ export function BabyProvider({ children }: { children: ReactNode }) {
       onceLimitSec,
       sessionUsedSec,
       paceOnly,
-      newDayNotice,
+      deviceId,
+      synced,
       setBirthday,
       setDailyLimitMin,
       setOnceLimitMin,
       setPaceOnly,
       addUsage,
       resetSession,
+      newDayNotice,
       dismissNewDay,
     ]
   );

@@ -15,116 +15,106 @@ import {
   type Collection,
   type Episode,
 } from "@/lib/data";
-
-const KEY_COLLECTIONS = "baby.content.collections";
-const KEY_EPISODES = "baby.content.episodes";
+import { apiJson, apiRequest } from "@/lib/client-api";
 
 interface ContentContextValue {
   collections: Collection[];
   episodes: Episode[];
-  createCollection: (input: Omit<Collection, "id">) => Collection;
-  updateCollection: (id: string, patch: Partial<Collection>) => void;
-  deleteCollection: (id: string) => void;
-  createEpisode: (input: Omit<Episode, "id">) => Episode;
-  updateEpisode: (id: string, patch: Partial<Episode>) => void;
-  deleteEpisode: (id: string) => void;
+  loading: boolean;
+  error: string;
+  refresh: () => Promise<void>;
+  createCollection: (input: Omit<Collection, "id">) => Promise<Collection>;
+  updateCollection: (id: string, patch: Partial<Collection>) => Promise<void>;
+  deleteCollection: (id: string) => Promise<void>;
+  createEpisode: (input: Omit<Episode, "id">) => Promise<Episode>;
+  updateEpisode: (id: string, patch: Partial<Episode>) => Promise<void>;
+  deleteEpisode: (id: string) => Promise<void>;
   episodesOf: (collectionId: string) => Episode[];
   boundCountOf: (collectionId: string) => number;
   totalDurationOf: (collectionId: string) => number;
-  resetDemo: () => void;
+  resetDemo: () => Promise<void>;
+  uploadFile: (file: File, kind: "cover" | "video") => Promise<string>;
 }
 
 const ContentContext = createContext<ContentContextValue | null>(null);
 
-function uid(prefix: string): string {
-  return `${prefix}-${Date.now().toString(36)}-${Math.random()
-    .toString(36)
-    .slice(2, 6)}`;
-}
-
 export function ContentProvider({ children }: { children: ReactNode }) {
+  // 首屏保留内置种子数据供 SSR 渲染，挂载后以服务端 SQLite 为准
   const [collections, setCollections] = useState<Collection[]>(SEED_COLLECTIONS);
   const [episodes, setEpisodes] = useState<Episode[]>(SEED_EPISODES);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+
+  const refresh = useCallback(async () => {
+    try {
+      const [cols, eps] = await Promise.all([
+        apiRequest<Collection[]>("/api/collections"),
+        apiRequest<Episode[]>("/api/episodes"),
+      ]);
+      setCollections(cols);
+      setEpisodes(eps);
+      setError("");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "加载内容失败");
+    } finally {
+      setLoading(false);
+    }
+  }, []);
 
   useEffect(() => {
-    try {
-      const c = localStorage.getItem(KEY_COLLECTIONS);
-      const e = localStorage.getItem(KEY_EPISODES);
-      if (c) setCollections(JSON.parse(c));
-      if (e) setEpisodes(JSON.parse(e));
-    } catch {
-      /* 存储损坏时回退到内置演示数据 */
-    }
-  }, []);
-
-  const persistCollections = useCallback((next: Collection[]) => {
-    setCollections(next);
-    try {
-      localStorage.setItem(KEY_COLLECTIONS, JSON.stringify(next));
-    } catch {
-      /* 超出配额时忽略，界面仍可操作 */
-    }
-  }, []);
-
-  const persistEpisodes = useCallback((next: Episode[]) => {
-    setEpisodes(next);
-    try {
-      localStorage.setItem(KEY_EPISODES, JSON.stringify(next));
-    } catch {
-      /* ignore */
-    }
-  }, []);
+    void refresh();
+  }, [refresh]);
 
   const createCollection = useCallback(
-    (input: Omit<Collection, "id">): Collection => {
-      const item: Collection = { ...input, id: uid("col") };
-      persistCollections([...collections, item]);
+    async (input: Omit<Collection, "id">): Promise<Collection> => {
+      const item = await apiRequest<Collection>("/api/collections", apiJson("POST", input));
+      setCollections((prev) => [...prev, item]);
       return item;
     },
-    [collections, persistCollections]
+    []
   );
 
   const updateCollection = useCallback(
-    (id: string, patch: Partial<Collection>) => {
-      persistCollections(
-        collections.map((c) => (c.id === id ? { ...c, ...patch } : c))
+    async (id: string, patch: Partial<Collection>): Promise<void> => {
+      const next = await apiRequest<Collection>(
+        `/api/collections/${encodeURIComponent(id)}`,
+        apiJson("PATCH", patch)
       );
+      setCollections((prev) => prev.map((c) => (c.id === id ? next : c)));
     },
-    [collections, persistCollections]
+    []
   );
 
-  const deleteCollection = useCallback(
-    (id: string) => {
-      persistCollections(collections.filter((c) => c.id !== id));
-      persistEpisodes(episodes.filter((e) => e.collectionId !== id));
-    },
-    [collections, episodes, persistCollections, persistEpisodes]
-  );
+  const deleteCollection = useCallback(async (id: string): Promise<void> => {
+    await apiRequest(`/api/collections/${encodeURIComponent(id)}`, { method: "DELETE" });
+    setCollections((prev) => prev.filter((c) => c.id !== id));
+    setEpisodes((prev) => prev.filter((e) => e.collectionId !== id));
+  }, []);
 
   const createEpisode = useCallback(
-    (input: Omit<Episode, "id">): Episode => {
-      const item: Episode = { ...input, id: uid("ep") };
-      persistEpisodes([...episodes, item]);
+    async (input: Omit<Episode, "id">): Promise<Episode> => {
+      const item = await apiRequest<Episode>("/api/episodes", apiJson("POST", input));
+      setEpisodes((prev) => [...prev, item]);
       return item;
     },
-    [episodes, persistEpisodes]
+    []
   );
 
   const updateEpisode = useCallback(
-    (id: string, patch: Partial<Episode>) => {
-      persistEpisodes(
-        episodes.map((e) => (e.id === id ? { ...e, ...patch } : e))
+    async (id: string, patch: Partial<Episode>): Promise<void> => {
+      const next = await apiRequest<Episode>(
+        `/api/episodes/${encodeURIComponent(id)}`,
+        apiJson("PATCH", patch)
       );
+      setEpisodes((prev) => prev.map((e) => (e.id === id ? next : e)));
     },
-    [episodes, persistEpisodes]
+    []
   );
 
-  const deleteEpisode = useCallback(
-    (id: string) => {
-      persistEpisodes(episodes.filter((e) => e.id !== id));
-    },
-    [episodes, persistEpisodes]
-  );
+  const deleteEpisode = useCallback(async (id: string): Promise<void> => {
+    await apiRequest(`/api/episodes/${encodeURIComponent(id)}`, { method: "DELETE" });
+    setEpisodes((prev) => prev.filter((e) => e.id !== id));
+  }, []);
 
   const episodesOf = useCallback(
     (collectionId: string) =>
@@ -149,15 +139,36 @@ export function ContentProvider({ children }: { children: ReactNode }) {
     [episodes]
   );
 
-  const resetDemo = useCallback(() => {
-    persistCollections(SEED_COLLECTIONS);
-    persistEpisodes(SEED_EPISODES);
-  }, [persistCollections, persistEpisodes]);
+  const resetDemo = useCallback(async () => {
+    const data = await apiRequest<{ collections: Collection[]; episodes: Episode[] }>(
+      "/api/reset-demo",
+      { method: "POST" }
+    );
+    setCollections(data.collections);
+    setEpisodes(data.episodes);
+  }, []);
+
+  const uploadFile = useCallback(
+    async (file: File, kind: "cover" | "video"): Promise<string> => {
+      const form = new FormData();
+      form.append("kind", kind);
+      form.append("file", file);
+      const res = await apiRequest<{ url: string }>("/api/upload", {
+        method: "POST",
+        body: form,
+      });
+      return res.url;
+    },
+    []
+  );
 
   const value = useMemo<ContentContextValue>(
     () => ({
       collections,
       episodes,
+      loading,
+      error,
+      refresh,
       createCollection,
       updateCollection,
       deleteCollection,
@@ -168,10 +179,14 @@ export function ContentProvider({ children }: { children: ReactNode }) {
       boundCountOf,
       totalDurationOf,
       resetDemo,
+      uploadFile,
     }),
     [
       collections,
       episodes,
+      loading,
+      error,
+      refresh,
       createCollection,
       updateCollection,
       deleteCollection,
@@ -182,6 +197,7 @@ export function ContentProvider({ children }: { children: ReactNode }) {
       boundCountOf,
       totalDurationOf,
       resetDemo,
+      uploadFile,
     ]
   );
 
@@ -196,7 +212,7 @@ export function useContent(): ContentContextValue {
   return ctx;
 }
 
-// 读取本地图片并压缩为 16:9 JPEG dataURL（避免 localStorage 超限）
+// 读取本地图片并压缩为 16:9 JPEG（用于封面上传前的本地预览与体积控制）
 export function readCoverImage(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();

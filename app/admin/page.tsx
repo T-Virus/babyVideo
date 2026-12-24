@@ -36,6 +36,8 @@ export default function AdminPage() {
   const {
     collections,
     episodes,
+    error,
+    refresh,
     createCollection,
     updateCollection,
     deleteCollection,
@@ -64,7 +66,17 @@ export default function AdminPage() {
   }>({ open: false });
 
   const [confirmState, setConfirmState] = useState<ConfirmState>(null);
+  const [apiError, setApiError] = useState("");
   const searchRef = useRef<HTMLInputElement>(null);
+
+  const runApi = (fn: () => Promise<unknown>, onDone?: () => void) => {
+    fn()
+      .then(() => {
+        setApiError("");
+        onDone?.();
+      })
+      .catch((e) => setApiError(e instanceof Error ? e.message : "操作失败，请重试"));
+  };
 
   const bound = episodes.filter((e) => e.file && e.playable).length;
   const pending = episodes.length - bound;
@@ -184,7 +196,7 @@ export default function AdminPage() {
           : "删除后不可恢复。",
       confirmLabel: "确认删除",
       danger: true,
-      onConfirm: () => deleteCollection(c.id),
+      onConfirm: () => runApi(() => deleteCollection(c.id)),
     });
   };
 
@@ -195,7 +207,7 @@ export default function AdminPage() {
       detail: "已绑定的本地视频信息会一并移除，删除后不可恢复。",
       confirmLabel: "确认删除",
       danger: true,
-      onConfirm: () => deleteEpisode(e.id),
+      onConfirm: () => runApi(() => deleteEpisode(e.id)),
     });
   };
 
@@ -206,12 +218,20 @@ export default function AdminPage() {
       detail: "新建的合集、分集及封面修改将被清除，且不可恢复。",
       confirmLabel: "确认恢复",
       danger: true,
-      onConfirm: () => resetDemo(),
+      onConfirm: () => runApi(() => resetDemo()),
     });
   };
 
   return (
     <main className="min-h-screen bg-[#f4f6fa] text-slate-700">
+      {(apiError || error) && (
+        <div className="bg-red-50 border-b border-red-200 text-red-600 text-xs font-bold px-4 py-2.5 flex items-center gap-2">
+          <span>⚠️ {apiError || error}</span>
+          <button onClick={() => { setApiError(""); void refresh(); }} className="ml-auto underline">
+            重试
+          </button>
+        </div>
+      )}
       {/* 顶部栏 */}
       <header className="sticky top-0 z-20 bg-white/95 backdrop-blur border-b border-slate-200/80">
         <div className="max-w-[1360px] mx-auto px-3 sm:px-5 min-h-14 sm:min-h-16 py-2.5 flex items-center gap-2 sm:gap-3 flex-wrap">
@@ -964,11 +984,15 @@ export default function AdminPage() {
         <CollectionForm
           initial={colForm.initial}
           onClose={() => setColForm({ open: false })}
-          onSubmit={(data) => {
-            if (colForm.initial) updateCollection(colForm.initial.id, data);
-            else createCollection(data);
-            setColForm({ open: false });
-          }}
+          onSubmit={(data) =>
+            runApi(
+              () =>
+                colForm.initial
+                  ? updateCollection(colForm.initial.id, data)
+                  : createCollection(data),
+              () => setColForm({ open: false })
+            )
+          }
         />
       )}
 
@@ -980,11 +1004,15 @@ export default function AdminPage() {
           defaultNo={epForm.defaultNo}
           autoFocusVideo={epForm.autoFocusVideo}
           onClose={() => setEpForm({ open: false })}
-          onSubmit={(data) => {
-            if (epForm.initial) updateEpisode(epForm.initial.id, data);
-            else createEpisode(data);
-            setEpForm({ open: false });
-          }}
+          onSubmit={(data) =>
+            runApi(
+              () =>
+                epForm.initial
+                  ? updateEpisode(epForm.initial.id, data)
+                  : createEpisode(data),
+              () => setEpForm({ open: false })
+            )
+          }
         />
       )}
 

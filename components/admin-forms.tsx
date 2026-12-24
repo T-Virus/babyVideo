@@ -9,7 +9,7 @@ import {
   type Pace,
   type Zone,
 } from "@/lib/data";
-import { readCoverImage } from "@/lib/content-context";
+import { useContent } from "@/lib/content-context";
 import { Cover } from "@/components/Cover";
 
 const ZONES: Zone[] = ["启蒙", "探索", "进阶"];
@@ -32,10 +32,7 @@ const GRADIENT_PRESETS = [
 const COVER_RECOMMEND =
   "推荐尺寸 1280 × 720 px（16:9），JPG / PNG，单张 ≤ 2MB；竖屏视频封面同样按 16:9 展示，上传后自动居中裁切并压缩为 640 × 360 存储。";
 
-async function readCoverWithHint(
-  file: File
-): Promise<{ dataUrl: string; hint: string }> {
-  const dataUrl = await readCoverImage(file);
+async function readCoverWithHint(file: File): Promise<string> {
   const url = URL.createObjectURL(file);
   try {
     const dim = await new Promise<{ w: number; h: number }>((resolve, reject) => {
@@ -47,15 +44,15 @@ async function readCoverWithHint(
     const deviation = Math.abs(dim.w / dim.h - 16 / 9) / (16 / 9);
     const notes = [`原图 ${dim.w} × ${dim.h} px`];
     if (deviation > 0.08) {
-      notes.push("比例非 16:9，已居中裁切，建议按推荐尺寸制作以免主体被切");
+      notes.push("比例非 16:9，展示时按 16:9 居中裁切，建议按推荐尺寸制作以免主体被切");
     } else if (dim.w < 960 || dim.h < 540) {
       notes.push("分辨率偏低，建议使用 1280 × 720 及以上");
     } else {
       notes.push("尺寸合适");
     }
-    return { dataUrl, hint: notes.join(" · ") };
+    return notes.join(" · ");
   } catch {
-    return { dataUrl, hint: "已按 16:9 居中裁切并压缩" };
+    return "已上传至服务端";
   } finally {
     URL.revokeObjectURL(url);
   }
@@ -176,6 +173,7 @@ export function CollectionForm({
   const [err, setErr] = useState("");
   const [uploading, setUploading] = useState(false);
   const [coverHint, setCoverHint] = useState("");
+  const { uploadFile } = useContent();
 
   useEffect(() => {
     if (initial) {
@@ -224,11 +222,14 @@ export function CollectionForm({
     setUploading(true);
     setErr("");
     try {
-      const res = await readCoverWithHint(file);
-      setCover(res.dataUrl);
-      setCoverHint(res.hint);
-    } catch {
-      setErr("封面图读取失败，请换一张试试");
+      const [hint, url] = await Promise.all([
+        readCoverWithHint(file),
+        uploadFile(file, "cover"),
+      ]);
+      setCover(url);
+      setCoverHint(hint);
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "封面上传失败，请换一张试试");
     } finally {
       setUploading(false);
     }
@@ -500,7 +501,9 @@ export function EpisodeForm({
   const [emoji, setEmoji] = useState(initial?.emoji ?? "");
   const [err, setErr] = useState("");
   const [uploading, setUploading] = useState(false);
+  const [uploadingVideo, setUploadingVideo] = useState(false);
   const [coverHint, setCoverHint] = useState("");
+  const { uploadFile } = useContent();
   const videoBoxRef = useRef<HTMLDivElement>(null);
   const videoInputRef = useRef<HTMLInputElement>(null);
   const [videoHighlight, setVideoHighlight] = useState(false);
@@ -516,9 +519,18 @@ export function EpisodeForm({
     return () => clearTimeout(t);
   }, [autoFocusVideo]);
 
-  const onVideo = (f?: File) => {
+  const onVideo = async (f?: File) => {
     if (!f) return;
-    setFile(`local://${f.name}`);
+    setUploadingVideo(true);
+    setErr("");
+    try {
+      const url = await uploadFile(f, "video");
+      setFile(url);
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "视频上传失败，请重试");
+    } finally {
+      setUploadingVideo(false);
+    }
   };
 
   const onImage = async (f?: File) => {
@@ -526,11 +538,14 @@ export function EpisodeForm({
     setUploading(true);
     setErr("");
     try {
-      const res = await readCoverWithHint(f);
-      setCover(res.dataUrl);
-      setCoverHint(res.hint);
-    } catch {
-      setErr("封面图读取失败");
+      const [hint, url] = await Promise.all([
+        readCoverWithHint(f),
+        uploadFile(f, "cover"),
+      ]);
+      setCover(url);
+      setCoverHint(hint);
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "封面上传失败");
     } finally {
       setUploading(false);
     }
@@ -699,7 +714,7 @@ export function EpisodeForm({
         >
           <div className="flex items-center justify-between">
             <span className="text-slate-600 text-xs font-bold">
-              🎬 本地视频文件（纯前端仅记录文件名）
+              🎬 本地视频文件（上传至服务端并持久化绑定）
             </span>
             {autoFocusVideo && !file && (
               <button
@@ -719,10 +734,14 @@ export function EpisodeForm({
             className="mt-2 block w-full text-xs text-slate-500 file:mr-2 file:px-3 file:py-2 file:rounded-lg file:border-0 file:bg-blue-500 file:text-white file:font-bold hover:file:bg-blue-600"
           />
           <div className="mt-2 flex items-center justify-between text-xs">
-            <span className={file ? "text-emerald-600 font-bold" : "text-slate-400"}>
-              {file ? `已绑定：${file}` : "未绑定（儿童端显示「还没有内容」）"}
+            <span className={uploadingVideo ? "text-blue-600 font-bold" : file ? "text-emerald-600 font-bold" : "text-slate-400"}>
+              {uploadingVideo
+                ? "视频上传中，请稍候..."
+                : file
+                ? `已绑定：${file}`
+                : "未绑定（儿童端显示「还没有内容」）"}
             </span>
-            {file && (
+            {file && !uploadingVideo && (
               <button
                 onClick={() => setFile("")}
                 className="text-slate-400 hover:text-red-500 font-bold"

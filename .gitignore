@@ -8,3 +8,4 @@ build
 .tmp-check
 tsconfig.tsbuildinfo
 .workbuddy/
+data/
