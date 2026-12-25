@@ -8,7 +8,7 @@ build
 .tmp-check
 tsconfig.tsbuildinfo
 .workbuddy/
-data/
+/data/
 
 # Android 原生工程
 android/.gradle/
