@@ -4,6 +4,7 @@
 
 import fs from "node:fs";
 import path from "node:path";
+import { probeVideoDuration } from "@/lib/server/media-meta";
 
 export const MAX_COVER_BYTES = 5 * 1024 * 1024; // 5 MB
 export const MAX_VIDEO_BYTES = 200 * 1024 * 1024; // 200 MB
@@ -53,18 +54,26 @@ export function validateUpload(
 export async function saveUpload(
   kind: "cover" | "video",
   file: File
-): Promise<{ url: string; name: string; size: number; kind: "cover" | "video" }> {
+): Promise<{
+  url: string;
+  name: string;
+  size: number;
+  kind: "cover" | "video";
+  durationSec: number | null;
+}> {
   const ext = path.extname(file.name).toLowerCase() || (kind === "cover" ? ".jpg" : ".mp4");
   const dir = path.join(/*turbopackIgnore: true*/ uploadRoot(), kind === "cover" ? "covers" : "videos");
   fs.mkdirSync(dir, { recursive: true });
   const name = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}${ext}`;
   const buf = Buffer.from(await file.arrayBuffer());
   await fs.promises.writeFile(path.join(/*turbopackIgnore: true*/ dir, name), buf);
+  const probed = kind === "video" ? probeVideoDuration(buf) : null;
   return {
     url: `/api/media/${kind === "cover" ? "covers" : "videos"}/${name}`,
     name: file.name,
     size: buf.length,
     kind,
+    durationSec: probed !== null ? Math.max(1, Math.round(probed)) : null,
   };
 }
 

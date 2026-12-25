@@ -79,6 +79,7 @@ export function BabyProvider({ children }: { children: ReactNode }) {
   const [synced, setSynced] = useState(false);
   const [deviceId, setDeviceId] = useState<string>("web");
   const dateRef = useRef(effectiveDate);
+  const usageChainRef = useRef<Promise<void>>(Promise.resolve());
 
   // 从服务端拉取权威设置与今日用量（双端共用同一份配置）
   useEffect(() => {
@@ -183,14 +184,21 @@ export function BabyProvider({ children }: { children: ReactNode }) {
     if (sec <= 0) return;
     setDailyUsedSec((prev) => prev + sec);
     setSessionUsedSec((prev) => prev + sec);
-    apiRequest<{ usedSec: number }>(
-      "/api/usage",
-      apiJson("POST", { sec, dayKey: dateRef.current })
-    )
-      .then((res) => setDailyUsedSec(res.usedSec))
-      .catch(() => {
+    const dayKey = dateRef.current;
+    // 串行上报，避免并发响应乱序回退已看时长；keepalive 保证离开页面时最后一秒也能送达
+    usageChainRef.current = usageChainRef.current.then(async () => {
+      try {
+        const res = await apiRequest<{ usedSec: number; dayKey?: string }>(
+          "/api/usage",
+          { ...apiJson("POST", { sec, dayKey }), keepalive: true }
+        );
+        if (res.dayKey && res.dayKey === dateRef.current) {
+          setDailyUsedSec((prev) => Math.max(prev, res.usedSec));
+        }
+      } catch {
         /* 网络抖动不中断播放计时 */
-      });
+      }
+    });
   }, []);
 
   const resetSession = useCallback(() => setSessionUsedSec(0), []);

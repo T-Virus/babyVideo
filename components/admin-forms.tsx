@@ -222,11 +222,11 @@ export function CollectionForm({
     setUploading(true);
     setErr("");
     try {
-      const [hint, url] = await Promise.all([
+      const [hint, uploaded] = await Promise.all([
         readCoverWithHint(file),
         uploadFile(file, "cover"),
       ]);
-      setCover(url);
+      setCover(uploaded.url);
       setCoverHint(hint);
     } catch (e) {
       setErr(e instanceof Error ? e.message : "封面上传失败，请换一张试试");
@@ -487,9 +487,10 @@ export function EpisodeForm({
   const [collectionId, setCollectionId] = useState(colId);
   const [no, setNo] = useState(initial?.no ?? defaultNo);
   const [title, setTitle] = useState(initial?.title ?? "");
-  const [minutes, setMinutes] = useState(
-    initial ? Math.round(initial.duration / 60) : 3
+  const [durMin, setDurMin] = useState(
+    initial ? Math.floor(initial.duration / 60) : 3
   );
+  const [durSec, setDurSec] = useState(initial ? initial.duration % 60 : 0);
   const [pace, setPace] = useState<Pace>(initial?.pace ?? "慢");
   const [orientation, setOrientation] = useState<Orientation>(
     initial?.orientation ||
@@ -503,6 +504,7 @@ export function EpisodeForm({
   const [uploading, setUploading] = useState(false);
   const [uploadingVideo, setUploadingVideo] = useState(false);
   const [coverHint, setCoverHint] = useState("");
+  const [videoHint, setVideoHint] = useState("");
   const { uploadFile } = useContent();
   const videoBoxRef = useRef<HTMLDivElement>(null);
   const videoInputRef = useRef<HTMLInputElement>(null);
@@ -523,9 +525,20 @@ export function EpisodeForm({
     if (!f) return;
     setUploadingVideo(true);
     setErr("");
+    setVideoHint("");
     try {
-      const url = await uploadFile(f, "video");
-      setFile(url);
+      const uploaded = await uploadFile(f, "video");
+      setFile(uploaded.url);
+      if (uploaded.durationSec && uploaded.durationSec > 0) {
+        const total = uploaded.durationSec;
+        setDurMin(Math.floor(total / 60));
+        setDurSec(total % 60);
+        setVideoHint(
+          `已解析视频时长 ${Math.floor(total / 60)} 分 ${total % 60} 秒，已自动填充分集时长`
+        );
+      } else {
+        setVideoHint("未能读取视频时长，请手动确认下方分集时长");
+      }
     } catch (e) {
       setErr(e instanceof Error ? e.message : "视频上传失败，请重试");
     } finally {
@@ -538,11 +551,11 @@ export function EpisodeForm({
     setUploading(true);
     setErr("");
     try {
-      const [hint, url] = await Promise.all([
+      const [hint, uploaded] = await Promise.all([
         readCoverWithHint(f),
         uploadFile(f, "cover"),
       ]);
-      setCover(url);
+      setCover(uploaded.url);
       setCoverHint(hint);
     } catch (e) {
       setErr(e instanceof Error ? e.message : "封面上传失败");
@@ -560,11 +573,18 @@ export function EpisodeForm({
       setErr("请先创建一个合集");
       return;
     }
+    const m = Math.max(0, Math.floor(Number(durMin) || 0));
+    const s = Math.min(59, Math.max(0, Math.floor(Number(durSec) || 0)));
+    const duration = m * 60 + s;
+    if (duration <= 0) {
+      setErr("请填写分集时长（至少 1 秒）");
+      return;
+    }
     onSubmit({
       collectionId,
       no: Math.max(1, Number(no) || 1),
       title: title.trim(),
-      duration: Math.max(1, Number(minutes) || 3) * 60,
+      duration,
       pace,
       orientation,
       file,
@@ -618,14 +638,28 @@ export function EpisodeForm({
             />
           </label>
           <label>
-            <span className={labelCls}>时长（分钟）</span>
-            <input
-              type="number"
-              min={1}
-              value={minutes}
-              onChange={(e) => setMinutes(Number(e.target.value))}
-              className={fieldCls}
-            />
+            <span className={labelCls}>时长（分 : 秒）</span>
+            <div className="mt-1.5 flex items-center gap-1.5">
+              <input
+                type="number"
+                min={0}
+                max={600}
+                value={durMin}
+                onChange={(e) => setDurMin(Number(e.target.value))}
+                aria-label="时长分钟"
+                className="w-full min-w-0 rounded-xl border border-slate-200 bg-white px-2 py-2.5 text-sm text-center outline-none focus:border-blue-400 focus:ring-2 focus:ring-blue-100 transition"
+              />
+              <span className="text-slate-400 font-bold shrink-0">:</span>
+              <input
+                type="number"
+                min={0}
+                max={59}
+                value={durSec}
+                onChange={(e) => setDurSec(Number(e.target.value))}
+                aria-label="时长秒数"
+                className="w-full min-w-0 rounded-xl border border-slate-200 bg-white px-2 py-2.5 text-sm text-center outline-none focus:border-blue-400 focus:ring-2 focus:ring-blue-100 transition"
+              />
+            </div>
           </label>
           <label>
             <span className={labelCls}>节奏</span>
@@ -703,7 +737,7 @@ export function EpisodeForm({
         </div>
       </Section>
 
-      <Section step="3" title="本地视频文件" hint="选择文件即完成绑定">
+      <Section step="3" title="本地视频文件" hint="上传后自动解析时长">
         <div
           ref={videoBoxRef}
           className={`rounded-xl border-2 border-dashed p-4 transition ${
@@ -733,23 +767,40 @@ export function EpisodeForm({
             onChange={(e) => onVideo(e.target.files?.[0])}
             className="mt-2 block w-full text-xs text-slate-500 file:mr-2 file:px-3 file:py-2 file:rounded-lg file:border-0 file:bg-blue-500 file:text-white file:font-bold hover:file:bg-blue-600"
           />
-          <div className="mt-2 flex items-center justify-between text-xs">
-            <span className={uploadingVideo ? "text-blue-600 font-bold" : file ? "text-emerald-600 font-bold" : "text-slate-400"}>
+          <div className="mt-2 flex items-center justify-between gap-2 text-xs">
+            <span
+              className={
+                uploadingVideo
+                  ? "text-blue-600 font-bold"
+                  : file
+                  ? "text-emerald-600 font-bold truncate"
+                  : "text-slate-400"
+              }
+              title={file || undefined}
+            >
               {uploadingVideo
                 ? "视频上传中，请稍候..."
                 : file
-                ? `已绑定：${file}`
+                ? `已绑定：${decodeURIComponent(file.split("/").pop() || file)}`
                 : "未绑定（儿童端显示「还没有内容」）"}
             </span>
             {file && !uploadingVideo && (
               <button
-                onClick={() => setFile("")}
-                className="text-slate-400 hover:text-red-500 font-bold"
+                onClick={() => {
+                  setFile("");
+                  setVideoHint("");
+                }}
+                className="text-slate-400 hover:text-red-500 font-bold shrink-0"
               >
                 解绑
               </button>
             )}
           </div>
+          {videoHint && (
+            <div className="mt-1.5 text-xs font-bold text-emerald-600">
+              ✓ {videoHint}
+            </div>
+          )}
         </div>
       </Section>
     </Modal>

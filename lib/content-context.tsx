@@ -33,7 +33,18 @@ interface ContentContextValue {
   boundCountOf: (collectionId: string) => number;
   totalDurationOf: (collectionId: string) => number;
   resetDemo: () => Promise<void>;
-  uploadFile: (file: File, kind: "cover" | "video") => Promise<string>;
+  uploadFile: (
+    file: File,
+    kind: "cover" | "video"
+  ) => Promise<UploadResult>;
+}
+
+export interface UploadResult {
+  url: string;
+  name?: string;
+  size?: number;
+  kind?: "cover" | "video";
+  durationSec: number | null;
 }
 
 const ContentContext = createContext<ContentContextValue | null>(null);
@@ -149,15 +160,24 @@ export function ContentProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const uploadFile = useCallback(
-    async (file: File, kind: "cover" | "video"): Promise<string> => {
+    async (file: File, kind: "cover" | "video"): Promise<UploadResult> => {
       const form = new FormData();
       form.append("kind", kind);
       form.append("file", file);
-      const res = await apiRequest<{ url: string }>("/api/upload", {
+      const res = await apiRequest<UploadResult>("/api/upload", {
         method: "POST",
         body: form,
       });
-      return res.url;
+      return {
+        url: res.url,
+        name: res.name,
+        size: res.size,
+        kind: res.kind,
+        durationSec:
+          typeof res.durationSec === "number" && res.durationSec > 0
+            ? res.durationSec
+            : null,
+      };
     },
     []
   );
@@ -210,35 +230,4 @@ export function useContent(): ContentContextValue {
   const ctx = useContext(ContentContext);
   if (!ctx) throw new Error("useContent 必须在 ContentProvider 内使用");
   return ctx;
-}
-
-// 读取本地图片并压缩为 16:9 JPEG（用于封面上传前的本地预览与体积控制）
-export function readCoverImage(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onerror = () => reject(new Error("读取图片失败"));
-    reader.onload = () => {
-      const img = new Image();
-      img.onerror = () => reject(new Error("图片解析失败"));
-      img.onload = () => {
-        const w = 640;
-        const h = 360;
-        const canvas = document.createElement("canvas");
-        canvas.width = w;
-        canvas.height = h;
-        const ctx = canvas.getContext("2d");
-        if (!ctx) return reject(new Error("Canvas 不可用"));
-        // 居中裁切为 16:9
-        const scale = Math.max(w / img.width, h / img.height);
-        const sw = w / scale;
-        const sh = h / scale;
-        const sx = (img.width - sw) / 2;
-        const sy = (img.height - sh) / 2;
-        ctx.drawImage(img, sx, sy, sw, sh, 0, 0, w, h);
-        resolve(canvas.toDataURL("image/jpeg", 0.72));
-      };
-      img.src = String(reader.result);
-    };
-    reader.readAsDataURL(file);
-  });
 }

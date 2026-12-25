@@ -9,6 +9,11 @@ import { useBaby } from "@/lib/baby-context";
 import { evaluate, type GateContext } from "@/lib/core";
 import { Cover } from "@/components/Cover";
 
+// 已上传至服务端 / 外部可流式播放的地址走原生 <video>；内置演示路径仍用模拟播放
+function isStreamableFile(file: string): boolean {
+  return file.startsWith("/api/media/") || /^(https?:)?\/\//i.test(file);
+}
+
 export default function PlayerPage() {
   const params = useParams<{ id: string }>();
   const router = useRouter();
@@ -37,12 +42,23 @@ export default function PlayerPage() {
   const [controlsVisible, setControlsVisible] = useState(true);
   const [showEpisodes, setShowEpisodes] = useState(false);
   const [orientation, setOrientation] = useState<Orientation>("landscape");
+  const [mediaDuration, setMediaDuration] = useState(0);
+  const [mediaReady, setMediaReady] = useState(false);
+  const [buffering, setBuffering] = useState(false);
+  const [mediaError, setMediaError] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
+  const videoRef = useRef<HTMLVideoElement>(null);
   const hideTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const secRef = useRef(0);
+  const lastPosRef = useRef(0);
+  const usageAccRef = useRef(0);
 
   const isFullscreen = nativeFs || cssFs;
-  const duration = episode?.duration ?? 0;
+  const realSource = Boolean(episode?.file && isStreamableFile(episode.file));
+  const duration =
+    realSource && mediaDuration > 0
+      ? Math.round(mediaDuration)
+      : episode?.duration ?? 0;
   const eps = collection ? episodesOf(collection.id) : [];
 
   const gateCtx: GateContext = {
@@ -61,8 +77,14 @@ export default function PlayerPage() {
   // 进入播放页 / 切换分集：进度、单次计时清零，并按分集/合集方向初始化播放方向
   useEffect(() => {
     secRef.current = 0;
+    lastPosRef.current = 0;
+    usageAccRef.current = 0;
     setSec(0);
     setPlaying(true);
+    setMediaDuration(0);
+    setMediaReady(false);
+    setBuffering(false);
+    setMediaError(false);
     setOrientation(
       episode?.orientation ?? collection?.orientation ?? "landscape"
     );
@@ -72,7 +94,10 @@ export default function PlayerPage() {
   // 切到后台或息屏：立即暂停并停表，回前台不自动续播
   useEffect(() => {
     const onVis = () => {
-      if (document.hidden) setPlaying(false);
+      if (document.hidden) {
+        videoRef.current?.pause();
+        setPlaying(false);
+      }
     };
     document.addEventListener("visibilitychange", onVis);
     return () => document.removeEventListener("visibilitychange", onVis);
@@ -97,6 +122,47 @@ export default function PlayerPage() {
     if (hideTimer.current) clearTimeout(hideTimer.current);
     hideTimer.current = setTimeout(() => setControlsVisible(false), 3000);
   }, []);
+
+  const retryVideo = useCallback(() => {
+    const v = videoRef.current;
+    if (!v) return;
+    setMediaError(false);
+    setMediaReady(false);
+    setBuffering(true);
+    setPlaying(true);
+    v.load();
+    const p = v.play();
+    if (p) p.catch(() => setPlaying(false));
+    bumpControls();
+  }, [bumpControls]);
+
+  const togglePlay = useCallback(() => {
+    if (realSource) {
+      if (mediaError) {
+        retryVideo();
+        return;
+      }
+      const v = videoRef.current;
+      if (!v) return;
+      if (v.paused || v.ended) {
+        void v.play().catch(() => setPlaying(false));
+      } else {
+        v.pause();
+      }
+    } else {
+      setPlaying((p) => !p);
+    }
+    bumpControls();
+  }, [realSource, mediaError, retryVideo, bumpControls]);
+
+  // 真实视频：进入页面 / 切换分集后自动起播；被浏览器自动播放策略拦截时显示播放按钮
+  useEffect(() => {
+    if (!realSource || !episode?.id) return;
+    const v = videoRef.current;
+    if (!v) return;
+    const p = v.play();
+    if (p) p.catch(() => setPlaying(false));
+  }, [realSource, episode?.id]);
 
   useEffect(() => {
     if (isFullscreen) {
@@ -172,33 +238,76 @@ export default function PlayerPage() {
     else enterFullscreen();
   }, [isFullscreen, enterFullscreen, exitFullscreen]);
 
-  // 模拟播放：仅前台播放态且闸门放行时每秒累计真实观看时长
+  // 模拟播放（内置演示数据）：仅前台播放态且闸门放行时每秒累计观看时长
   // 用 secRef 读取最新进度，避免将 sec 纳入依赖导致每秒重建定时器
   useEffect(() => {
     secRef.current = sec;
   }, [sec]);
 
   useEffect(() => {
-    if (!playing || !episode?.file || gateResult !== "Allow") return;
+    if (realSource || !playing || !episode?.file || gateResult !== "Allow") return;
     const id = setInterval(() => {
       if (secRef.current >= duration) return;
       setSec((s) => s + 1);
       addUsage(1);
     }, 1000);
     return () => clearInterval(id);
-  }, [playing, episode?.file, gateResult, duration, addUsage]);
+  }, [realSource, playing, episode?.file, gateResult, duration, addUsage]);
+
+  // 真实视频播放：按 currentTime 真实推进累计观看时长
+  // 仅当播放头正常前进（未暂停 / 缓冲 / 跳转）时计时，缓冲停顿不误扣时长
+  useEffect(() => {
+    if (!realSource || !episode?.id || gateResult !== "Allow") return;
+    lastPosRef.current = videoRef.current?.currentTime ?? 0;
+    usageAccRef.current = 0;
+    const id = setInterval(() => {
+      const v = videoRef.current;
+      if (!v) return;
+      const pos = v.currentTime;
+      const delta = pos - lastPosRef.current;
+      lastPosRef.current = pos;
+      const whole = Math.max(0, Math.floor(pos));
+      setSec((prev) => (prev === whole ? prev : whole));
+      if (v.paused || v.seeking || v.ended) return;
+      if (!(delta > 0) || delta > 1.5) return;
+      usageAccRef.current += delta;
+      const use = Math.floor(usageAccRef.current);
+      if (use >= 1) {
+        usageAccRef.current -= use;
+        addUsage(use);
+      }
+    }, 250);
+    return () => {
+      clearInterval(id);
+      // 结束 / 切集 / 离开页面时结算不足 1 秒的尾数（四舍五入），避免每段少计近 1 秒
+      const extra = Math.round(usageAccRef.current);
+      usageAccRef.current = 0;
+      if (extra > 0) addUsage(extra);
+    };
+  }, [realSource, episode?.id, gateResult, addUsage]);
 
   // 闸门到点：每日锁定 / 单次到点 / 播完 → 结束页（不自动连播）
   useEffect(() => {
     if (!episode?.file) return;
     if (dailyLocked || remainDailySec <= 0) {
+      videoRef.current?.pause();
       router.replace("/end?type=daily");
     } else if (remainOnceSec <= 0) {
+      videoRef.current?.pause();
       router.replace("/end?type=rest");
-    } else if (duration > 0 && sec >= duration) {
+    } else if (!realSource && duration > 0 && sec >= duration) {
       router.replace("/end?type=done");
     }
-  }, [episode?.file, dailyLocked, remainDailySec, remainOnceSec, duration, sec, router]);
+  }, [
+    episode?.file,
+    dailyLocked,
+    remainDailySec,
+    remainOnceSec,
+    duration,
+    sec,
+    realSource,
+    router,
+  ]);
 
   // 快捷键：空格 播放/暂停，F 全屏切换，R 横竖屏切换
   useEffect(() => {
@@ -206,8 +315,7 @@ export default function PlayerPage() {
       if (showEpisodes) return;
       if (e.code === "Space") {
         e.preventDefault();
-        setPlaying((p) => !p);
-        bumpControls();
+        togglePlay();
       } else if (e.key === "f" || e.key === "F") {
         toggleFullscreen();
       } else if (e.key === "r" || e.key === "R") {
@@ -217,7 +325,7 @@ export default function PlayerPage() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [toggleFullscreen, switchOrientation, bumpControls, showEpisodes]);
+  }, [togglePlay, toggleFullscreen, switchOrientation, bumpControls, showEpisodes]);
 
   // 选集抽屉：Esc 关闭
   useEffect(() => {
@@ -338,12 +446,12 @@ export default function PlayerPage() {
         </button>
       </div>
 
-      {/* 视频画面：按横屏 16:9 / 竖屏 9:16 自适应，优先真实封面图 */}
+      {/* 视频画面：真实上传的视频用原生 <video>，内置演示数据沿用封面动效模拟 */}
       <div className="flex-1 min-h-0 flex items-center justify-center">
         <button
           onClick={() => {
-            setPlaying((p) => !p);
-            bumpControls();
+            if (realSource && mediaError) retryVideo();
+            else togglePlay();
           }}
           className={
             isFullscreen
@@ -354,52 +462,109 @@ export default function PlayerPage() {
               ? "relative aspect-[9/16] h-[62vh] max-h-[620px] sm:h-[72vh] max-w-full rounded-2xl overflow-hidden flex items-center justify-center"
               : "relative w-full max-w-5xl aspect-video rounded-2xl sm:rounded-3xl overflow-hidden flex items-center justify-center"
           }
+          aria-label={realSource ? (playing ? "暂停" : "播放") : "播放或暂停"}
         >
-          {spec.cover ? (
-            <img
-              src={spec.cover}
-              alt=""
-              className="absolute inset-0 w-full h-full object-cover"
-            />
-          ) : (
-            <div
-              className="absolute inset-0"
-              style={{
-                background: `linear-gradient(135deg, ${spec.from}, ${spec.to})`,
+          {realSource && (
+            <video
+              ref={videoRef}
+              src={episode.file}
+              playsInline
+              preload="metadata"
+              controls={false}
+              poster={spec.cover || undefined}
+              className="absolute inset-0 w-full h-full object-contain bg-black pointer-events-none"
+              onLoadedMetadata={(e) => {
+                const d = e.currentTarget.duration;
+                if (Number.isFinite(d) && d > 0) setMediaDuration(d);
               }}
-            >
-              <div className="absolute -left-10 -bottom-14 w-60 h-60 rounded-full bg-white/20" />
-              <div className="absolute -right-10 -top-14 w-48 h-48 rounded-full bg-white/15" />
-              {playing && (
-                <>
-                  <span className="absolute top-[14%] left-[14%] text-3xl opacity-60 animate-breathe">
-                    ✨
-                  </span>
-                  <span className="absolute bottom-[16%] right-[16%] text-3xl opacity-60 animate-breathe">
-                    ⭐
-                  </span>
-                  <span className="absolute top-[20%] right-[22%] text-2xl opacity-50 animate-breathe">
-                    ☁️
-                  </span>
-                </>
-              )}
-              <div className="absolute inset-0 flex items-center justify-center">
-                <span
-                  className={`${
-                    isFullscreen
-                      ? "text-[22vmin]"
-                      : orientation === "portrait"
-                      ? "text-8xl sm:text-[10rem]"
-                      : "text-7xl sm:text-9xl"
-                  } ${playing ? "animate-breathe" : "opacity-60"}`}
-                >
-                  {spec.emoji}
-                </span>
-              </div>
-            </div>
+              onCanPlay={() => {
+                setMediaReady(true);
+                setBuffering(false);
+              }}
+              onPlaying={() => {
+                setPlaying(true);
+                setBuffering(false);
+                setMediaReady(true);
+              }}
+              onPlay={() => setPlaying(true)}
+              onPause={() => setPlaying(false)}
+              onWaiting={() => setBuffering(true)}
+              onError={() => {
+                setMediaError(true);
+                setPlaying(false);
+                setBuffering(false);
+              }}
+              onEnded={() => router.replace("/end?type=done")}
+            />
           )}
-          {!playing && (
-            <span className="absolute inset-0 bg-black/35 flex items-center justify-center text-7xl">
+          {!realSource &&
+            (spec.cover ? (
+              <img
+                src={spec.cover}
+                alt=""
+                className="absolute inset-0 w-full h-full object-cover"
+              />
+            ) : (
+              <div
+                className="absolute inset-0"
+                style={{
+                  background: `linear-gradient(135deg, ${spec.from}, ${spec.to})`,
+                }}
+              >
+                <div className="absolute -left-10 -bottom-14 w-60 h-60 rounded-full bg-white/20" />
+                <div className="absolute -right-10 -top-14 w-48 h-48 rounded-full bg-white/15" />
+                {playing && (
+                  <>
+                    <span className="absolute top-[14%] left-[14%] text-3xl opacity-60 animate-breathe">
+                      ✨
+                    </span>
+                    <span className="absolute bottom-[16%] right-[16%] text-3xl opacity-60 animate-breathe">
+                      ⭐
+                    </span>
+                    <span className="absolute top-[20%] right-[22%] text-2xl opacity-50 animate-breathe">
+                      ☁️
+                    </span>
+                  </>
+                )}
+                <div className="absolute inset-0 flex items-center justify-center">
+                  <span
+                    className={`${
+                      isFullscreen
+                        ? "text-[22vmin]"
+                        : orientation === "portrait"
+                        ? "text-8xl sm:text-[10rem]"
+                        : "text-7xl sm:text-9xl"
+                    } ${playing ? "animate-breathe" : "opacity-60"}`}
+                  >
+                    {spec.emoji}
+                  </span>
+                </div>
+              </div>
+            ))}
+
+          {realSource && mediaError && (
+            <span className="absolute inset-0 bg-black/75 flex flex-col items-center justify-center gap-2 text-white px-6 text-center">
+              <span className="text-5xl">📵</span>
+              <span className="font-extrabold text-base sm:text-xl">视频加载失败</span>
+              <span className="text-xs sm:text-sm text-white/60 font-bold">点击画面重试</span>
+            </span>
+          )}
+
+          {realSource && !mediaError && !mediaReady && playing && (
+            <span className="absolute inset-0 bg-black/45 flex flex-col items-center justify-center gap-2 text-white pointer-events-none">
+              <span className="text-4xl animate-breathe">⏳</span>
+              <span className="text-xs sm:text-sm font-bold text-white/80">视频加载中...</span>
+            </span>
+          )}
+
+          {realSource && !mediaError && mediaReady && buffering && playing && (
+            <span className="absolute bottom-4 left-1/2 -translate-x-1/2 px-3 py-1.5 rounded-full bg-black/60 text-white text-xs font-bold pointer-events-none">
+              ⏳ 缓冲中...
+            </span>
+          )}
+
+          {!mediaError && !playing && (
+            <span className="absolute inset-0 bg-black/35 flex items-center justify-center text-7xl pointer-events-none">
               ▶️
             </span>
           )}
@@ -431,13 +596,14 @@ export default function PlayerPage() {
 
         <div className="flex items-center gap-2 sm:gap-3">
           <button
-            onClick={() => {
-              setPlaying((p) => !p);
-              bumpControls();
-            }}
+            onClick={togglePlay}
             className="flex-1 py-3.5 sm:py-4 rounded-2xl bg-white text-[#221d33] font-extrabold text-base sm:text-xl hover:bg-orange-50"
           >
-            {playing ? "⏸ 暂停" : "▶ 继续播放"}
+            {mediaError
+              ? "🔄 重试播放"
+              : playing
+              ? "⏸ 暂停"
+              : "▶ 继续播放"}
           </button>
           <button
             onClick={() => setShowEpisodes(true)}
