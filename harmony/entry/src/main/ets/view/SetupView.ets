@@ -39,7 +39,7 @@ export struct SetupView {
     Scroll() {
       Column() {
         Text('👶').fontSize(56)
-        Text('宝宝动画').fontSize(28).fontWeight(FontWeight.ExtraBold).fontColor('#2D2A26').margin({ top: 12 })
+        Text('宝宝动画').fontSize(28).fontWeight(800).fontColor('#2D2A26').margin({ top: 12 })
         Text('填好宝宝生日，就能看到适合当前年龄的动画啦')
           .fontSize(14).fontColor('#9A9388').margin({ top: 6 })
 
@@ -50,7 +50,7 @@ export struct SetupView {
         }
 
         Text('服务端地址')
-          .fontSize(14).fontWeight(FontWeight.ExtraBold).fontColor('#2D2A26')
+          .fontSize(14).fontWeight(800).fontColor('#2D2A26')
           .width('100%').margin({ top: 24, bottom: 8 })
         TextInput({ placeholder: 'http://10.0.2.2:3000', text: this.base })
           .height(52).fontSize(15).backgroundColor('#F7F5F2').borderRadius(16)
@@ -61,7 +61,7 @@ export struct SetupView {
           .fontSize(12).fontColor('#9A9388').width('100%').margin({ top: 6 })
 
         Text('宝宝生日')
-          .fontSize(14).fontWeight(FontWeight.ExtraBold).fontColor('#2D2A26')
+          .fontSize(14).fontWeight(800).fontColor('#2D2A26')
           .width('100%').margin({ top: 20, bottom: 8 })
         TextInput({ placeholder: '例如 2024-05-18', text: this.birthday })
           .height(52).fontSize(15).backgroundColor('#F7F5F2').borderRadius(16)

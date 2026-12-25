@@ -84,7 +84,7 @@ export struct EndView {
       Column() {
         Text(this.emoji()).fontSize(64)
         Text(this.title())
-          .fontSize(26).fontWeight(FontWeight.ExtraBold).fontColor(this.accent()).margin({ top: 14 })
+          .fontSize(26).fontWeight(800).fontColor(this.accent()).margin({ top: 14 })
         Text(this.desc())
           .fontSize(15).fontColor('#9A9388').textAlign(TextAlign.Center).margin({ top: 10 })
         Text('今天已看 ' + Math.floor(this.dailyUsedSec / 60).toString() + ' 分钟 · 还能看 ' +

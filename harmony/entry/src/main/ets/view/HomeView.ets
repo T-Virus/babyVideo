@@ -128,7 +128,7 @@ export struct HomeView {
 
         Column() {
           Text('宝宝 · ' + this.settings.age.years.toString() + '岁' + this.settings.age.months.toString() + '个月')
-            .fontSize(19).fontWeight(FontWeight.ExtraBold).fontColor('#2D2A26')
+            .fontSize(19).fontWeight(800).fontColor('#2D2A26')
             .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
           Text(this.settings.zone + '档')
             .fontSize(12).fontWeight(FontWeight.Bold).fontColor(Color.White)
@@ -212,7 +212,7 @@ export struct HomeView {
       .linearGradient({ angle: 135, colors: [[c.from, 0.0], [c.to, 1.0]] })
 
       Column() {
-        Text(c.title).fontSize(16).fontWeight(FontWeight.ExtraBold).fontColor('#2D2A26')
+        Text(c.title).fontSize(16).fontWeight(800).fontColor('#2D2A26')
           .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
         Text(c.desc).fontSize(12).fontColor('#9A9388')
           .maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis }).margin({ top: 4 })
@@ -249,7 +249,7 @@ export struct HomeView {
         this.CatChips()
 
         Row() {
-          Text(this.currentCatName()).fontSize(19).fontWeight(FontWeight.ExtraBold).fontColor('#2D2A26')
+          Text(this.currentCatName()).fontSize(19).fontWeight(800).fontColor('#2D2A26')
           Blank()
           Text('共 ' + this.shown().length.toString() + ' 个合集')
             .fontSize(12).fontWeight(FontWeight.Bold).fontColor('#9A9388')

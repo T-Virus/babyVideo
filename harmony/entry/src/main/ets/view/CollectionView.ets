@@ -75,7 +75,7 @@ export struct CollectionView {
   EpisodeRow(ep: EpisodeItem) {
     Row() {
       Row() {
-        Text(ep.no.toString()).fontSize(16).fontWeight(FontWeight.ExtraBold).fontColor('#FF7F2A')
+        Text(ep.no.toString()).fontSize(16).fontWeight(800).fontColor('#FF7F2A')
       }
       .width(42).height(42).justifyContent(FlexAlign.Center).backgroundColor('#FFF3E4').borderRadius(13)
 
@@ -127,7 +127,7 @@ export struct CollectionView {
         })
 
         Text(this.collection.title.length > 0 ? this.collection.title : '合集')
-          .fontSize(20).fontWeight(FontWeight.ExtraBold).fontColor('#2D2A26')
+          .fontSize(20).fontWeight(800).fontColor('#2D2A26')
           .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
           .margin({ left: 12 }).layoutWeight(1)
       }
@@ -172,7 +172,7 @@ export struct CollectionView {
               .width('100%').margin({ top: 10 })
 
             Text('分集（' + this.episodes().length.toString() + '）')
-              .fontSize(17).fontWeight(FontWeight.ExtraBold).fontColor('#2D2A26')
+              .fontSize(17).fontWeight(800).fontColor('#2D2A26')
               .width('100%').margin({ top: 18, bottom: 10 })
 
             if (this.episodes().length === 0) {

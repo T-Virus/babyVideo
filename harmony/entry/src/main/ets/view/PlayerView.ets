@@ -430,7 +430,7 @@ export struct PlayerView {
         Column() {
           Text('今日还能看').fontSize(11).fontColor('#8CFFFFFF')
           Text(fmtMinutesCn(this.remainSec()))
-            .fontSize(15).fontWeight(FontWeight.ExtraBold).fontColor('#FF9F43').margin({ top: 2 })
+            .fontSize(15).fontWeight(800).fontColor('#FF9F43').margin({ top: 2 })
         }
         .alignItems(HorizontalAlign.End).margin({ left: 14 })
       }

@@ -5,7 +5,7 @@
 | 目录 | 技术栈 | 状态 |
 |---|---|---|
 | `android/` | Kotlin 1.9.24 + Jetpack Compose + Media3 ExoPlayer + Coil | 已在本机用 Gradle 8.9 / AGP 8.7.3 / JDK 20 / Android SDK 35 构建出 Debug APK，并通过 9 项 JVM 单元测试 |
-| `harmony/` | ArkTS + ArkUI（Stage 模型，compatibleSdkVersion 5.0.0(12)） | 工程骨架完整，需在 DevEco Studio 中同步依赖与签名后编译（本机无 hvigor/ohpm 工具链，未做编译验证） |
+| `harmony/` | ArkTS + ArkUI（Stage 模型，compatibleSdkVersion 5.0.0(12)） | 已用 hvigor 5.19.8 + OpenHarmony 5.0.0.71 (API 12) 公共 SDK 完成 ArkTS 编译并打包出 HAP；待 DevEco Studio + HarmonyOS SDK 签名后上机/上模拟器实测 |
 
 ## 1. 启动服务端
 
@@ -95,6 +95,8 @@ gradle :app:testDebugUnitTest :app:assembleDebug
 harmony/
   AppScope/app.json5                       bundleName=com.babyvideo.harmony
   build-profile.json5 / hvigorfile.ts / oh-package.json5
+  hvigor/hvigor-config.json5               hvigor 工程配置（modelVersion 5.0.0）
+  entry/oh-package.json5                   模块描述（version 1.0.0）
   entry/src/main/module.json5              INTERNET 权限、EntryAbility
   entry/src/main/ets/
     entryability/EntryAbility.ets
@@ -115,8 +117,32 @@ harmony/
 2. 修改服务端地址：应用内「设置 → 服务端地址」，或首次启动时在引导页填写（默认 `http://10.0.2.2:3000`，真机填电脑局域网 IP）。
 3. 运行到模拟器 / 真机。
 
+### 命令行编译校验（已执行）
+
+本机未安装 DevEco Studio，改用官方公开的 OpenHarmony 5.0.0.71（API 12）SDK + hvigor 5.19.8 做了离线编译校验：
+
+```bash
+# HarmonyOS SDK 目录由 DevEco 提供；OpenHarmony SDK 目录结构为 <sdkRoot>/12/{ets,js,native,previewer,toolchains}
+export OHOS_BASE_SDK_HOME=<sdkRoot>
+export DEVECO_SDK_HOME=$OHOS_BASE_SDK_HOME
+export NODE_PATH=<含 @ohos/hvigor 与 @ohos/hvigor-ohos-plugin 的 node_modules>
+node <...>/@ohos/hvigor/bin/hvigor.js --no-daemon --mode module -p product=default assembleHap
+# 产物：entry/build/default/outputs/default/entry-default-unsigned.hap
+```
+
+校验时只在临时副本中把 `runtimeOS` 改为 `OpenHarmony`、`compatibleSdkVersion/compileSdkVersion/targetSdkVersion` 改为整数 `12`、`deviceTypes` 临时改为 `default`（OpenHarmony 公共 SDK 无 `phone` 设备画像与 HMS 组件）；仓库内仍保持 `runtimeOS: HarmonyOS`、`compatibleSdkVersion: 5.0.0(12)` 与 `phone/tablet`。
+
+结果：`CompileArkTS` 与 `PackageHap` 均成功（仅因未配置签名而跳过签名），生成的 HAP 含 `module.json`、`resources.index`、`ets/modules.abc` 等。
+
+编译过程中修复的问题：
+- `FontWeight.ExtraBold` 在 ArkUI 枚举中不存在（仅 Lighter/Normal/Regular/Medium/Bold/Bolder），各页面标题字重改为数值 `800`。
+- 补齐 `hvigor/hvigor-config.json5`，否则新版 hvigor 直接报「项目结构与配置需升级」。
+- 模块 `entry/oh-package.json5` 的 version 由 `0.1.0` 改为 `1.0.0`（hvigor 的 SemVer 校验要求主版本号非 0 开头）。
+- `build-profile.json5` 增加 `targetSdkVersion: 5.0.0(12)`，消除 hvigor 提示。
+
 ### 说明与待办
 
 - 真实播放使用 ArkUI 内置 `Video` 组件，通过 `onUpdate` 的时间回调做增量计时；播放完成、错误重试、单次 / 每日到点跳结束页与 Android 对齐。
-- 当前为骨架实现，未在 DevEco 中编译验证；如 `Video` 的 `onUpdate` 事件名 / 负载与目标 API 版本有差异，仅需调整 `PlayerView.ets` 中 `Stage()` 的 `onUpdate` 回调及 `VideoTimeEvent` 定义。
+- 已通过 ArkTS 编译与 HAP 打包，但尚未在真机 / 模拟器上运行验证交互与播放；在 DevEco 中打开后如遇 HarmonyOS SDK 专有差异（`phone` 设备画像、HMS Kit、签名配置）按 IDE 提示处理即可。
+- API 12 下 Network Kit 默认允许明文 HTTP，开发期无需额外 `network_config.json`；若后续升级到默认禁止明文的系统版本（API 18+ / 20+ 策略收紧），需在 `resources/base/profile/network_config.json` 中开启 `cleartextTrafficPermitted` 并配置信任锚。
 - 尚未实现：屏幕常亮、后台自动暂停、完整横竖屏全屏切换，可参照 Android 端逐项补齐。

@@ -124,7 +124,7 @@ export struct SettingsView {
         .onClick(() => {
           this.onBack();
         })
-        Text('设置').fontSize(22).fontWeight(FontWeight.ExtraBold).fontColor('#2D2A26').margin({ left: 12 })
+        Text('设置').fontSize(22).fontWeight(800).fontColor('#2D2A26').margin({ left: 12 })
       }
       .width('100%').padding({ left: 16, right: 16, top: 12, bottom: 12 }).alignItems(VerticalAlign.Center)
 
@@ -145,7 +145,7 @@ export struct SettingsView {
           Column() {
             Row() {
               Column() {
-                Text('🎂 宝宝生日').fontSize(16).fontWeight(FontWeight.ExtraBold).fontColor('#2D2A26')
+                Text('🎂 宝宝生日').fontSize(16).fontWeight(800).fontColor('#2D2A26')
                 Text(this.settings.birthday + ' · ' + this.settings.age.years.toString() + '岁' +
                   this.settings.age.months.toString() + '个月 · ' + this.settings.zone + '档')
                   .fontSize(13).fontColor('#9A9388').margin({ top: 4 })
@@ -182,7 +182,7 @@ export struct SettingsView {
           // 每日观看时长
           Column() {
             Row() {
-              Text('📅 每日观看时长').fontSize(16).fontWeight(FontWeight.ExtraBold).fontColor('#2D2A26')
+              Text('📅 每日观看时长').fontSize(16).fontWeight(800).fontColor('#2D2A26')
               Blank()
               Text(Math.floor(this.settings.dailyLimitSec / 60).toString() + ' 分钟')
                 .fontSize(13).fontWeight(FontWeight.Bold).fontColor('#FF7F2A')
@@ -210,7 +210,7 @@ export struct SettingsView {
           // 单次观看时长
           Column() {
             Row() {
-              Text('⏱ 单次观看时长').fontSize(16).fontWeight(FontWeight.ExtraBold).fontColor('#2D2A26')
+              Text('⏱ 单次观看时长').fontSize(16).fontWeight(800).fontColor('#2D2A26')
               Blank()
               Text(Math.floor(this.settings.onceLimitSec / 60).toString() + ' 分钟')
                 .fontSize(13).fontWeight(FontWeight.Bold).fontColor('#54A0FF')
@@ -239,7 +239,7 @@ export struct SettingsView {
           // 只看慢节奏
           Row() {
             Column() {
-              Text('🐢 只看慢节奏').fontSize(16).fontWeight(FontWeight.ExtraBold).fontColor('#2D2A26')
+              Text('🐢 只看慢节奏').fontSize(16).fontWeight(800).fontColor('#2D2A26')
               Text('仅显示「极慢 / 慢」的动画').fontSize(12).fontColor('#9A9388').margin({ top: 4 })
             }
             .alignItems(HorizontalAlign.Start).layoutWeight(1)
@@ -260,7 +260,7 @@ export struct SettingsView {
           Column() {
             Row() {
               Column() {
-                Text('🌐 服务端地址').fontSize(16).fontWeight(FontWeight.ExtraBold).fontColor('#2D2A26')
+                Text('🌐 服务端地址').fontSize(16).fontWeight(800).fontColor('#2D2A26')
                 Text(this.serverBase).fontSize(12).fontColor('#9A9388').margin({ top: 4 })
                   .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
               }
