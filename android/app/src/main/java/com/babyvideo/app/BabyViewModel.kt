@@ -1,0 +1,235 @@
+package com.babyvideo.app
+
+import android.app.Application
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.babyvideo.app.data.Age
+import com.babyvideo.app.data.BabyApi
+import com.babyvideo.app.data.BootstrapData
+import com.babyvideo.app.data.CollectionItem
+import com.babyvideo.app.data.Core
+import com.babyvideo.app.data.EpisodeItem
+import com.babyvideo.app.data.GateResponse
+import com.babyvideo.app.data.Prefs
+import com.babyvideo.app.data.SettingsProfile
+import com.babyvideo.app.data.isValidBirthday
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import java.util.Calendar
+
+class BabyViewModel(app: Application) : AndroidViewModel(app) {
+
+    private val prefs = Prefs(app)
+    private val api = BabyApi({ prefs.serverBase }, { prefs.deviceId })
+    private val usageMutex = Mutex()
+
+    /** 已上报给服务端、尚未收到响应的本地增量（用于与服务端返回值对齐） */
+    private var pendingUsageSec = 0
+
+    var loading by mutableStateOf(true)
+        private set
+    var error by mutableStateOf<String?>(null)
+        private set
+    var serverBase by mutableStateOf(prefs.serverBase)
+        private set
+    var data by mutableStateOf<BootstrapData?>(null)
+        private set
+
+    // 今日与单次用量（bootstrap 初始化，播放中增量更新并以服务端回执校正）
+    var dailyUsedSec by mutableStateOf(0)
+        private set
+    var sessionUsedSec by mutableStateOf(0)
+        private set
+    var dailyLimitSec by mutableStateOf(0)
+        private set
+    var onceLimitSec by mutableStateOf(0)
+        private set
+    var dailyLocked by mutableStateOf(false)
+        private set
+
+    val remainDailySec: Int get() = (dailyLimitSec - dailyUsedSec).coerceAtLeast(0)
+    val remainOnceSec: Int get() = (onceLimitSec - sessionUsedSec).coerceAtLeast(0)
+    val configured: Boolean get() = !data?.settings?.birthday.isNullOrBlank()
+    val deviceId: String get() = prefs.deviceId
+
+    val settings: SettingsProfile? get() = data?.settings
+    val age: Age get() = data?.settings?.age ?: Age(0, 0)
+    val zone: String get() = data?.settings?.zone ?: "启蒙"
+    val paceOnly: Boolean get() = data?.settings?.paceOnly ?: false
+
+    init {
+        refresh()
+    }
+
+    // ---------- 加载 ----------
+
+    fun refresh() {
+        viewModelScope.launch {
+            loading = true
+            error = null
+            try {
+                val res = withContext(Dispatchers.IO) { api.bootstrap() }
+                applyBootstrap(res)
+            } catch (e: Exception) {
+                error = e.message ?: "加载失败，请检查服务端地址"
+            } finally {
+                loading = false
+            }
+        }
+    }
+
+    /** 跨零点：回到前台时若服务端日键已变，重新拉取（清零今日用量） */
+    fun refreshIfDayChanged() {
+        val dk = data?.settings?.dayKey ?: return
+        if (dk.isNotEmpty() && dk != todayKeyLocal()) refresh()
+    }
+
+    private fun applyBootstrap(res: BootstrapData) {
+        data = res
+        val s = res.settings
+        dailyUsedSec = s.dailyUsedSec
+        dailyLimitSec = s.dailyLimitSec
+        onceLimitSec = s.onceLimitSec
+        dailyLocked = s.dailyLocked
+    }
+
+    private fun applyProfile(s: SettingsProfile) {
+        val current = data ?: return
+        data = current.copy(settings = s)
+        dailyUsedSec = s.dailyUsedSec
+        dailyLimitSec = s.dailyLimitSec
+        onceLimitSec = s.onceLimitSec
+        dailyLocked = s.dailyLocked
+    }
+
+    // ---------- 内容访问 ----------
+
+    val collections: List<CollectionItem> get() = data?.collections ?: emptyList()
+    val episodes: List<EpisodeItem> get() = data?.episodes ?: emptyList()
+
+    fun collectionOf(id: String): CollectionItem? = collections.firstOrNull { it.id == id }
+    fun episodeOf(id: String): EpisodeItem? = episodes.firstOrNull { it.id == id }
+
+    fun episodesOf(collectionId: String): List<EpisodeItem> =
+        episodes.filter { it.collectionId == collectionId }.sortedBy { it.no }
+
+    fun boundCountOf(collectionId: String): Int =
+        episodesOf(collectionId).count { it.file.isNotEmpty() && it.playable }
+
+    /** 把服务端返回的相对路径（/api/media/...）补全为可访问的绝对地址 */
+    fun absoluteUrl(path: String): String {
+        if (path.isBlank()) return ""
+        if (path.startsWith("http://") || path.startsWith("https://")) return path
+        return prefs.serverBase.trimEnd('/') + (if (path.startsWith("/")) path else "/$path")
+    }
+
+    // ---------- 闸门与用量 ----------
+
+    fun resetSession() {
+        sessionUsedSec = 0
+    }
+
+    /**
+     * 起播前向服务端请求权威判定；同时用服务端上下文校正本地计数。
+     * 网络失败时抛出 ApiException，由播放页展示重试，不静默放行。
+     */
+    suspend fun evaluate(episodeId: String): GateResponse {
+        val dayKey = data?.settings?.dayKey?.takeIf { it == todayKeyLocal() } ?: ""
+        val res = withContext(Dispatchers.IO) {
+            api.evaluateGate(episodeId, sessionUsedSec, dayKey)
+        }
+        val c = res.context
+        dailyUsedSec = c.dailyUsedSec
+        if (c.dailyLimitSec > 0) dailyLimitSec = c.dailyLimitSec
+        if (c.onceLimitSec > 0) onceLimitSec = c.onceLimitSec
+        dailyLocked = c.dailyLocked
+        return res
+    }
+
+    /** 上报观看秒数：本地先行累计，经串行队列同步服务端并以回执校正 */
+    fun reportUsage(sec: Int) {
+        if (sec <= 0) return
+        // 跨天保护：跨零点后不带旧日键，由服务端按当天记账
+        if (dailyLocked) return
+        dailyUsedSec += sec
+        sessionUsedSec += sec
+        pendingUsageSec += sec
+        val dayKey = data?.settings?.dayKey?.takeIf { it == todayKeyLocal() } ?: ""
+        viewModelScope.launch {
+            usageMutex.withLock {
+                val send = sec
+                try {
+                    val res = withContext(Dispatchers.IO) { api.reportUsage(send, dayKey) }
+                    if (res.dailyLimitSec > 0) dailyLimitSec = res.dailyLimitSec
+                    // 服务端回执 + 仍在队列中的本地增量 = 当前真实已看
+                    val behind = (pendingUsageSec - send).coerceAtLeast(0)
+                    dailyUsedSec = (res.usedSec + behind).coerceAtMost(maxOf(dailyLimitSec, res.usedSec))
+                    dailyLocked = dailyLocked || res.dailyLocked || dailyUsedSec >= dailyLimitSec
+                } catch (_: Exception) {
+                    // 网络抖动：保留本地计数，不中断播放
+                } finally {
+                    pendingUsageSec = (pendingUsageSec - send).coerceAtLeast(0)
+                }
+            }
+        }
+    }
+
+    // ---------- 家长设置 ----------
+
+    /**
+     * 保存设置到服务端；返回 null 表示成功，否则返回错误文案。
+     * newBase 不为空时先切换服务端地址。
+     */
+    suspend fun saveSettings(
+        birthday: String? = null,
+        dailyLimitMin: Int? = null,
+        onceLimitMin: Int? = null,
+        paceOnly: Boolean? = null,
+        newBase: String? = null,
+    ): String? {
+        if (birthday != null && !isValidBirthday(birthday)) {
+            return "生日格式必须为 YYYY-MM-DD 且为有效日期"
+        }
+        val previousBase = prefs.serverBase
+        if (newBase != null) {
+            prefs.serverBase = newBase
+            serverBase = prefs.serverBase
+        }
+        return try {
+            val s = withContext(Dispatchers.IO) {
+                api.patchSettings(
+                    birthday = birthday,
+                    dailyLimitMin = dailyLimitMin,
+                    onceLimitMin = onceLimitMin,
+                    paceOnly = paceOnly,
+                )
+            }
+            if (data != null) applyProfile(s) else refresh()
+            null
+        } catch (e: Exception) {
+            // 地址切换失败时回滚，避免卡在不可达的新地址上
+            if (newBase != null) {
+                prefs.serverBase = previousBase
+                serverBase = prefs.serverBase
+            }
+            e.message ?: "保存失败"
+        }
+    }
+
+    companion object {
+        fun todayKeyLocal(): String {
+            val c = Calendar.getInstance()
+            return "%04d-%02d-%02d".format(
+                c.get(Calendar.YEAR),
+                c.get(Calendar.MONTH) + 1,
+                c.get(Calendar.DAY_OF_MONTH),
+            )
+        }
+    }
+}

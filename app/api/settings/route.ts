@@ -86,3 +86,8 @@ export async function PATCH(req: Request) {
   patchSettings({ birthday, customDailySec, customOnceSec, paceOnly }, deviceId);
   return ok(buildProfile(deviceId, dayKey));
 }
+
+// 原生端兼容：Android HttpURLConnection 与鸿蒙 http 不支持 PATCH，提供等价 POST 入口
+export async function POST(req: Request) {
+  return PATCH(req);
+}

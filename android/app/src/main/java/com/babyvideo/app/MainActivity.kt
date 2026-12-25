@@ -1,0 +1,112 @@
+package com.babyvideo.app
+
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.setContent
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.babyvideo.app.ui.BabyTheme
+import com.babyvideo.app.ui.CollectionScreen
+import com.babyvideo.app.ui.EndScreen
+import com.babyvideo.app.ui.HomeScreen
+import com.babyvideo.app.ui.LoadingScreen
+import com.babyvideo.app.ui.PlayerScreen
+import com.babyvideo.app.ui.SettingsScreen
+import com.babyvideo.app.ui.SetupScreen
+
+sealed interface Screen {
+    data object Home : Screen
+    data object Settings : Screen
+    data class CollectionDetail(val id: String) : Screen
+    data class Player(val episodeId: String) : Screen
+    data class End(val type: String) : Screen
+}
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContent {
+            BabyTheme {
+                val vm: BabyViewModel = viewModel()
+                AppRoot(vm)
+            }
+        }
+    }
+}
+
+private fun backTarget(vm: BabyViewModel, s: Screen): Screen = when (s) {
+    is Screen.Settings -> Screen.Home
+    is Screen.CollectionDetail -> Screen.Home
+    is Screen.Player ->
+        vm.episodeOf(s.episodeId)?.let { Screen.CollectionDetail(it.collectionId) } ?: Screen.Home
+    is Screen.End -> Screen.Home
+    else -> Screen.Home
+}
+
+@Composable
+fun AppRoot(vm: BabyViewModel) {
+    var screen by remember { mutableStateOf<Screen>(Screen.Home) }
+
+    // 回到前台时检查是否跨天（跨零点后重新拉取，今日用量清零）
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val obs = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) vm.refreshIfDayChanged()
+        }
+        lifecycleOwner.lifecycle.addObserver(obs)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(obs) }
+    }
+
+    val data = vm.data
+    val err = vm.error
+
+    when {
+        data == null && vm.loading -> LoadingScreen()
+        data == null -> SetupScreen(vm, offline = err, onDone = {})
+        !vm.configured -> SetupScreen(vm, offline = null, onDone = {})
+        else -> {
+            BackHandler(enabled = screen !is Screen.Home) {
+                screen = backTarget(vm, screen)
+            }
+            when (val s = screen) {
+                is Screen.Home -> HomeScreen(
+                    vm = vm,
+                    onOpenSettings = { screen = Screen.Settings },
+                    onOpenCollection = { id -> screen = Screen.CollectionDetail(id) },
+                    onEnd = { type -> screen = Screen.End(type) },
+                )
+
+                is Screen.Settings -> SettingsScreen(vm, onBack = { screen = Screen.Home })
+
+                is Screen.CollectionDetail -> CollectionScreen(
+                    vm = vm,
+                    collectionId = s.id,
+                    onBack = { screen = Screen.Home },
+                    onPlay = { eid -> screen = Screen.Player(eid) },
+                    onEnd = { type -> screen = Screen.End(type) },
+                )
+
+                is Screen.Player -> key(s.episodeId) {
+                    PlayerScreen(
+                        vm = vm,
+                        episodeId = s.episodeId,
+                        onBack = { screen = backTarget(vm, s) },
+                        onEnd = { type -> screen = Screen.End(type) },
+                    )
+                }
+
+                is Screen.End -> EndScreen(vm, s.type, onHome = { screen = Screen.Home })
+            }
+        }
+    }
+}

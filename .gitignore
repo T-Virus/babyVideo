@@ -9,3 +9,17 @@ build
 tsconfig.tsbuildinfo
 .workbuddy/
 data/
+
+# Android 原生工程
+android/.gradle/
+android/local.properties
+android/.idea/
+android/**/build/
+*.iml
+
+# HarmonyOS 原生工程
+harmony/.hvigor/
+harmony/oh_modules/
+harmony/local.properties
+harmony/.idea/
+harmony/**/build/

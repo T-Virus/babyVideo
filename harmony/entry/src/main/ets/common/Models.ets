@@ -1,0 +1,198 @@
+// ============================================================
+// 与服务端 /api/* 契约一致的数据模型（与 Android / Web 端字段一一对应）
+// ============================================================
+
+export interface Age {
+  years: number;
+  months: number;
+}
+
+export interface CollectionItem {
+  id: string;
+  title: string;
+  desc: string;
+  cat: string[];
+  zones: string[];
+  minAge: number;
+  maxAge: number;
+  pace: string;
+  orientation: string;
+  cover: string;
+  emoji: string;
+  from: string;
+  to: string;
+  source: string;
+  playable: boolean;
+}
+
+export interface EpisodeItem {
+  id: string;
+  collectionId: string;
+  no: number;
+  title: string;
+  duration: number;
+  pace: string;
+  orientation?: string;
+  file: string;
+  cover?: string;
+  emoji?: string;
+  from?: string;
+  to?: string;
+  source: string;
+  playable: boolean;
+}
+
+export interface SettingsProfile {
+  birthday: string;
+  customDailySec: number | null;
+  customOnceSec: number | null;
+  paceOnly: boolean;
+  age: Age;
+  zone: string;
+  dailyLimitSec: number;
+  onceLimitSec: number;
+  dailyUsedSec: number;
+  dailyLocked: boolean;
+  remainDailySec: number;
+  dayKey: string;
+}
+
+export interface BootstrapData {
+  collections: CollectionItem[];
+  episodes: EpisodeItem[];
+  settings: SettingsProfile;
+}
+
+export interface GateContext {
+  age: Age;
+  zone: string;
+  dailyUsedSec: number;
+  dailyLimitSec: number;
+  onceLimitSec: number;
+  sessionUsedSec: number;
+  paceOnly: boolean;
+  dailyLocked: boolean;
+  remainDailySec: number;
+  remainOnceSec: number;
+  dayKey: string;
+  deviceId: string;
+}
+
+export interface GateData {
+  result: string;
+  episodeId: string;
+  collectionId: string;
+  context: GateContext;
+}
+
+export interface UsageResult {
+  dayKey: string;
+  deviceId: string;
+  usedSec: number;
+  dailyLimitSec: number;
+  dailyLocked: boolean;
+  remainDailySec: number;
+}
+
+// ---------- 请求体 ----------
+
+export interface GateRequest {
+  episodeId: string;
+  sessionUsedSec: number;
+  dayKey: string;
+}
+
+export interface UsageRequest {
+  sec: number;
+  dayKey: string;
+}
+
+export interface SettingsPatch {
+  birthday?: string;
+  dailyLimitMin?: number;
+  onceLimitMin?: number;
+  paceOnly?: boolean;
+  resetLimits?: boolean;
+}
+
+// ---------- 响应外壳 ----------
+
+export interface BootstrapEnvelope {
+  ok: boolean;
+  data?: BootstrapData;
+  error?: string;
+}
+
+export interface GateEnvelope {
+  ok: boolean;
+  data?: GateData;
+  error?: string;
+}
+
+export interface UsageEnvelope {
+  ok: boolean;
+  data?: UsageResult;
+  error?: string;
+}
+
+export interface SettingsEnvelope {
+  ok: boolean;
+  data?: SettingsProfile;
+  error?: string;
+}
+
+export interface ErrorEnvelope {
+  ok: boolean;
+  error?: string;
+}
+
+export function emptySettings(): SettingsProfile {
+  return {
+    birthday: '',
+    customDailySec: null,
+    customOnceSec: null,
+    paceOnly: false,
+    age: { years: 0, months: 0 },
+    zone: '启蒙',
+    dailyLimitSec: 0,
+    onceLimitSec: 0,
+    dailyUsedSec: 0,
+    dailyLocked: false,
+    remainDailySec: 0,
+    dayKey: ''
+  };
+}
+
+export function emptyEpisode(): EpisodeItem {
+  return {
+    id: '',
+    collectionId: '',
+    no: 1,
+    title: '',
+    duration: 0,
+    pace: '慢',
+    file: '',
+    source: '',
+    playable: false
+  };
+}
+
+export function emptyCollection(): CollectionItem {
+  return {
+    id: '',
+    title: '',
+    desc: '',
+    cat: [],
+    zones: [],
+    minAge: 0,
+    maxAge: 0,
+    pace: '慢',
+    orientation: 'landscape',
+    cover: '',
+    emoji: '🎬',
+    from: '#fff0dc',
+    to: '#ffd39e',
+    source: '',
+    playable: false
+  };
+}
