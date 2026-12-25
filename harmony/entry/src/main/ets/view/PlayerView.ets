@@ -43,6 +43,8 @@ export struct PlayerView {
   @State localSessionUsed: number = 0;
   @State dailyLimitSec: number = 0;
   @State onceLimitSec: number = 0;
+  @State stageAreaW: number = 0;
+  @State stageAreaH: number = 0;
 
   private timerId: number = -1;
   private lastPos: number = 0;
@@ -79,6 +81,23 @@ export struct PlayerView {
       ? this.episode.orientation
       : this.collection.orientation;
     return orientation === 'portrait' ? 9 / 16 : 16 / 9;
+  }
+
+  // 按可用区域等比缩放画面（横屏手机 / 平板 / 竖屏都不溢出顶栏与底部控制条）
+  private fitWidth(): number {
+    const ratio: number = this.ratio();
+    if (this.stageAreaW <= 0 || this.stageAreaH <= 0) {
+      return 0;
+    }
+    const maxW: number = this.stageAreaW - 16;
+    const maxH: number = this.stageAreaH - 8;
+    const w: number = Math.min(maxW, maxH * ratio);
+    return w > 1 ? w : 1;
+  }
+
+  private fitHeight(): number {
+    const w: number = this.fitWidth();
+    return w > 0 ? w / this.ratio() : 0;
   }
 
   private stageFrom(): string {
@@ -349,8 +368,8 @@ export struct PlayerView {
         Text('▶️').fontSize(54)
       }
     }
-    .width('100%')
-    .aspectRatio(this.ratio())
+    .width(this.fitWidth())
+    .height(this.fitHeight())
     .borderRadius(20)
     .clip(true)
     .linearGradient({ angle: 135, colors: [[this.stageFrom(), 0.0], [this.stageTo(), 1.0]] })
@@ -362,14 +381,14 @@ export struct PlayerView {
   @Builder
   Stage() {
     Stack({ alignContent: Alignment.Center }) {
-      if (this.gate === 'allow') {
+      if (this.gate === 'allow' && this.stageAreaW > 0) {
         if (this.isReal()) {
           Video({
             src: this.videoSrc,
             controller: this.videoController
           })
-            .width('100%')
-            .aspectRatio(this.ratio())
+            .width(this.fitWidth())
+            .height(this.fitHeight())
             .autoPlay(true)
             .controls(false)
             .loop(false)
@@ -397,11 +416,19 @@ export struct PlayerView {
         } else {
           this.SimStage()
         }
-      } else {
+      } else if (this.gate !== 'allow') {
         this.GateOverlay()
       }
     }
     .width('100%').layoutWeight(1)
+    .onAreaChange((_oldValue: Area, newValue: Area) => {
+      const w: number = typeof newValue.width === 'number' ? newValue.width : 0;
+      const h: number = typeof newValue.height === 'number' ? newValue.height : 0;
+      if (w > 0 && h > 0 && (w !== this.stageAreaW || h !== this.stageAreaH)) {
+        this.stageAreaW = w;
+        this.stageAreaH = h;
+      }
+    })
   }
 
   @Builder
@@ -436,7 +463,8 @@ export struct PlayerView {
       }
       .width('100%').alignItems(VerticalAlign.Center).margin({ top: 14 })
     }
-    .width('100%').padding({ left: 20, right: 20, top: 10, bottom: 16 })
+    .width('100%').constraintSize({ maxWidth: 1040 })
+    .padding({ left: 20, right: 20, top: 10, bottom: 16 })
   }
 
   build() {
@@ -461,7 +489,8 @@ export struct PlayerView {
         }
         .alignItems(HorizontalAlign.Start).layoutWeight(1).margin({ left: 12 })
       }
-      .width('100%').padding({ left: 16, right: 16, top: 10, bottom: 10 }).alignItems(VerticalAlign.Center)
+      .width('100%').constraintSize({ maxWidth: 1040 })
+      .padding({ left: 16, right: 16, top: 10, bottom: 10 }).alignItems(VerticalAlign.Center)
 
       this.Stage()
 

@@ -6,11 +6,13 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -19,6 +21,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -37,6 +40,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -84,10 +88,12 @@ fun SetupScreen(
     var busy by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
+    Box(Modifier.fillMaxSize().background(BgColor), contentAlignment = Alignment.TopCenter) {
     Column(
         Modifier
-            .fillMaxSize()
-            .background(BgColor)
+            .widthIn(max = 560.dp)
+            .fillMaxWidth()
+            .fillMaxHeight()
             .statusBarsPadding()
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 20.dp, vertical = 24.dp)
@@ -159,6 +165,7 @@ fun SetupScreen(
         )
         Spacer(Modifier.height(24.dp))
     }
+    }
 }
 
 @Composable
@@ -184,16 +191,20 @@ fun HomeScreen(
     val shown = visibleCollections.filter { currentCat != null && it.cat.contains(currentCat) }
     val activeCatObj = CATEGORIES.firstOrNull { it.id == currentCat }
 
-    Column(
-        Modifier
-            .fillMaxSize()
-            .background(BgColor)
-            .verticalScroll(rememberScrollState())
-            .statusBarsPadding()
-            .navigationBarsPadding()
-            .padding(horizontal = 16.dp)
-    ) {
-        Spacer(Modifier.height(12.dp))
+    Box(Modifier.fillMaxSize().background(BgColor)) {
+        BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+            val columns = if (maxWidth >= 900.dp) 3 else 2
+            Column(
+                Modifier
+                    .widthIn(max = 1040.dp)
+                    .fillMaxWidth()
+                    .fillMaxHeight()
+                    .verticalScroll(rememberScrollState())
+                    .statusBarsPadding()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 16.dp)
+            ) {
+                Spacer(Modifier.height(12.dp))
 
         // 顶部：宝宝信息 + 今日进度 + 设置入口
         Column(
@@ -305,9 +316,9 @@ fun HomeScreen(
         }
         Spacer(Modifier.height(12.dp))
 
-        // 两列宫格（非懒加载，合集数量少且整页已纵向滚动）
+        // 两列宫格（平板宽屏自动 3 列；非懒加载，合集数量少且整页已纵向滚动）
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            shown.chunked(2).forEach { rowItems ->
+            shown.chunked(columns).forEach { rowItems ->
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     rowItems.forEach { c ->
                         Box(Modifier.weight(1f)) {
@@ -323,7 +334,7 @@ fun HomeScreen(
                             )
                         }
                     }
-                    if (rowItems.size == 1) Spacer(Modifier.weight(1f))
+                    repeat(columns - rowItems.size) { Spacer(Modifier.weight(1f)) }
                 }
             }
         }
@@ -348,6 +359,8 @@ fun HomeScreen(
             modifier = Modifier.fillMaxWidth()
         )
         Spacer(Modifier.height(16.dp))
+            }
+        }
     }
 }
 
@@ -450,10 +463,13 @@ fun CollectionScreen(
     val zone = vm.zone
     val paceOnly = vm.paceOnly
 
+    val wide = LocalConfiguration.current.screenWidthDp >= 900
+    Box(Modifier.fillMaxSize().background(BgColor), contentAlignment = Alignment.TopCenter) {
     Column(
         Modifier
-            .fillMaxSize()
-            .background(BgColor)
+            .widthIn(max = 1040.dp)
+            .fillMaxWidth()
+            .fillMaxHeight()
             .statusBarsPadding()
             .navigationBarsPadding()
     ) {
@@ -495,7 +511,12 @@ fun CollectionScreen(
             ) {
                 val from = parseColorSafe(c.from, Color(0xFFFFF0DC))
                 val to = parseColorSafe(c.to, Color(0xFFFFD39E))
-                Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(24.dp))) {
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .then(if (wide) Modifier.height(280.dp) else Modifier.aspectRatio(16f / 9f))
+                        .clip(RoundedCornerShape(24.dp))
+                ) {
                     Box(Modifier.matchParentSize().background(Brush.linearGradient(listOf(from, to))))
                     if (c.cover.isNotEmpty()) {
                         AsyncImage(
@@ -541,6 +562,7 @@ fun CollectionScreen(
                 Spacer(Modifier.height(26.dp))
             }
         }
+    }
     }
 }
 
@@ -626,10 +648,12 @@ fun SettingsScreen(vm: BabyViewModel, onBack: () -> Unit) {
         }
     }
 
+    Box(Modifier.fillMaxSize().background(BgColor), contentAlignment = Alignment.TopCenter) {
     Column(
         Modifier
-            .fillMaxSize()
-            .background(BgColor)
+            .widthIn(max = 720.dp)
+            .fillMaxWidth()
+            .fillMaxHeight()
             .statusBarsPadding()
             .navigationBarsPadding()
     ) {
@@ -819,6 +843,7 @@ fun SettingsScreen(vm: BabyViewModel, onBack: () -> Unit) {
             Spacer(Modifier.height(24.dp))
         }
     }
+    }
 }
 
 @Composable
@@ -921,6 +946,7 @@ fun EndScreen(vm: BabyViewModel, type: String, onHome: () -> Unit) {
     ) {
         Column(
             Modifier
+                .widthIn(max = 560.dp)
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(28.dp))
                 .background(Color.White)

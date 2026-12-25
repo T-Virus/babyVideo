@@ -87,6 +87,13 @@ gradle :app:testDebugUnitTest :app:assembleDebug
 - 真机：手机与电脑同一局域网，服务端地址填 `http://<电脑局域网 IP>:3000`；Manifest 已开启 `usesCleartextTraffic` 以便局域网 HTTP 调试。
 - 设备号自动生成并存于 SharedPreferences（`baby.device.id`），与 Web 端设备互相隔离设置与用量。
 
+### 安装包与平板适配
+
+- 安装包：`android/app/build/outputs/apk/debug/app-debug.apk`（Debug 签名，可直接侧载到平板/手机；构建产物不入库，执行 `gradle :app:assembleDebug` 可重新生成）。
+- 首次启动若连不上默认 `http://10.0.2.2:3000`（仅模拟器指向宿主机），在引导页把「服务端地址」改为 `http://<服务器公网 IP 或域名>`，填宝宝生日后保存即可。
+- 平板 / 横屏布局：内容区最大 1040dp 居中；宽度 ≥900dp 时首页合集自动 3 列、合集详情封面限高 280dp；播放页按可用区域等比缩放画面（`BoxWithConstraints` 计算宽高），横屏 / 竖屏下均不会遮挡顶栏与底部控制条。
+- 验证环境：2560×1600、320dpi（1280×800dp）平板模拟器，横屏与竖屏均验证了首页、合集详情、模拟播放计时与设置页。
+
 ## 4. HarmonyOS 工程（`harmony/`）
 
 ### 目录
@@ -142,6 +149,8 @@ node <...>/@ohos/hvigor/bin/hvigor.js --no-daemon --mode module -p product=defau
 
 ### 说明与待办
 
+- 播放页舞台通过 `onAreaChange` 测量可用区域，按 16:9 / 9:16 等比缩放画面并居中，避免横屏 / 平板下溢出顶栏与底部控制条；顶栏与控制区最大宽度 1040vp 居中。
+- 安装包：本仓库仅能产出未签名 HAP（见上方 `assembleHap` 产物，OpenHarmony 公共 SDK 编译），不能直接安装到 HarmonyOS 平板；需用 DevEco Studio 打开工程、配置华为开发者账号自动签名后运行到平板或生成已签名 `.hap` / `.app`。仓库不提交任何构建产物与签名材料。
 - 真实播放使用 ArkUI 内置 `Video` 组件，通过 `onUpdate` 的时间回调做增量计时；播放完成、错误重试、单次 / 每日到点跳结束页与 Android 对齐。
 - 已通过 ArkTS 编译与 HAP 打包，但尚未在真机 / 模拟器上运行验证交互与播放；在 DevEco 中打开后如遇 HarmonyOS SDK 专有差异（`phone` 设备画像、HMS Kit、签名配置）按 IDE 提示处理即可。
 - API 12 下 Network Kit 默认允许明文 HTTP，开发期无需额外 `network_config.json`；若后续升级到默认禁止明文的系统版本（API 18+ / 20+ 策略收紧），需在 `resources/base/profile/network_config.json` 中开启 `cleartextTrafficPermitted` 并配置信任锚。

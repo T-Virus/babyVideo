@@ -5,10 +5,10 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
@@ -279,8 +280,9 @@ fun PlayerScreen(
     Box(Modifier.fillMaxSize().background(DarkStage)) {
         Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
             // 顶部栏
+            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
             Row(
-                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+                Modifier.widthIn(max = 1040.dp).fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 BackButton(onBack = onBack, dark = true)
@@ -303,8 +305,9 @@ fun PlayerScreen(
                     )
                 }
             }
+            }
 
-            Box(Modifier.fillMaxWidth().weight(1f)) {
+            Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
                 when (val g = gate) {
                     is GateState.Checking -> CenterNote(loading = true, title = "正在确认今天能不能看…")
 
@@ -341,27 +344,33 @@ fun PlayerScreen(
 
                     is GateState.Allowed -> {
                         Column(Modifier.fillMaxSize()) {
-                            Box(
+                            BoxWithConstraints(
                                 Modifier.fillMaxWidth().weight(1f),
                                 contentAlignment = Alignment.Center
                             ) {
+                                // 按可用宽高等比缩放画面（横屏手机 / 平板 / 竖屏都不溢出顶栏与底部控制条）
+                                val ratio = if (orientation == "portrait") 9f / 16f else 16f / 9f
+                                val fitW = minOf(maxWidth - 16.dp, (maxHeight - 8.dp) * ratio).coerceAtLeast(1.dp)
+                                val fitH = fitW / ratio
+                                val stageMod = Modifier.size(fitW, fitH)
                                 if (exo != null) {
                                     RealStage(
                                         exo = exo,
-                                        orientation = orientation,
                                         playing = playing,
                                         mediaReady = mediaReady,
                                         buffering = buffering,
                                         mediaError = mediaError,
+                                        modifier = stageMod,
                                         onToggle = onToggle,
                                         onRetry = onToggle,
                                     )
                                 } else {
-                                    SimStage(collection, episode, playing, orientation, onToggle)
+                                    SimStage(collection, episode, playing, modifier = stageMod, onToggle = onToggle)
                                 }
                             }
                             // 底部控制栏
-                            Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp)) {
+                            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                            Column(Modifier.widthIn(max = 1040.dp).fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp)) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Text(
                                         fmtClock(progressSec.toInt()),
@@ -409,6 +418,7 @@ fun PlayerScreen(
                                 }
                                 Spacer(Modifier.height(6.dp))
                             }
+                            }
                         }
                     }
                 }
@@ -453,40 +463,37 @@ private fun CenterNote(
 @Composable
 private fun RealStage(
     exo: ExoPlayer,
-    orientation: String,
     playing: Boolean,
     mediaReady: Boolean,
     buffering: Boolean,
     mediaError: String?,
+    modifier: Modifier = Modifier,
     onToggle: () -> Unit,
     onRetry: () -> Unit,
 ) {
-    val ratio = if (orientation == "portrait") 9f / 16f else 16f / 9f
-    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        Box(Modifier.fillMaxWidth().aspectRatio(ratio)) {
-            AndroidView(
-                factory = { ctx ->
-                    PlayerView(ctx).apply {
-                        useController = false
-                        player = exo
-                    }
-                },
-                update = { it.player = exo },
-                modifier = Modifier.matchParentSize()
-            )
-            // 播放中点击画面切换暂停/继续
-            Box(
-                Modifier
-                    .matchParentSize()
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                    ) { onToggle() }
-            )
-        }
+    Box(modifier.clip(RoundedCornerShape(20.dp)), contentAlignment = Alignment.Center) {
+        AndroidView(
+            factory = { ctx ->
+                PlayerView(ctx).apply {
+                    useController = false
+                    player = exo
+                }
+            },
+            update = { it.player = exo },
+            modifier = Modifier.matchParentSize()
+        )
+        // 播放中点击画面切换暂停/继续
+        Box(
+            Modifier
+                .matchParentSize()
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                ) { onToggle() }
+        )
         if (mediaError != null) {
             Box(
-                Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.72f)),
+                Modifier.matchParentSize().background(Color.Black.copy(alpha = 0.72f)),
                 contentAlignment = Alignment.Center
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -514,25 +521,21 @@ private fun SimStage(
     collection: CollectionItem,
     episode: EpisodeItem,
     playing: Boolean,
-    orientation: String,
+    modifier: Modifier = Modifier,
     onToggle: () -> Unit,
 ) {
     val from = parseColorSafe(episode.from ?: collection.from, Color(0xFFFFF0DC))
     val to = parseColorSafe(episode.to ?: collection.to, Color(0xFFFFD39E))
     val emoji = episode.emoji ?: collection.emoji
-    val ratio = if (orientation == "portrait") 9f / 16f else 16f / 9f
 
-    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .aspectRatio(ratio)
-                .clip(RoundedCornerShape(20.dp))
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                ) { onToggle() }
-        ) {
+    Box(
+        modifier
+            .clip(RoundedCornerShape(20.dp))
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+            ) { onToggle() }
+    ) {
             Box(Modifier.matchParentSize().background(Brush.linearGradient(listOf(from, to))))
             Box(
                 Modifier
@@ -575,6 +578,5 @@ private fun SimStage(
                     Text("▶️", fontSize = 54.sp)
                 }
             }
-        }
     }
 }
