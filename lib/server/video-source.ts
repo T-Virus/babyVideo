@@ -146,12 +146,17 @@ interface PlatformHint {
   page: number;
 }
 
+/** 精确匹配平台域名及其子域，避免 evilbilibili.com 之类仿冒域名被误判为平台链接 */
+function hostIs(host: string, domain: string): boolean {
+  return host === domain || host.endsWith(`.${domain}`);
+}
+
 function detectPlatform(u: URL): PlatformHint {
   const host = u.hostname.toLowerCase();
   const pathname = u.pathname;
   const page = Math.max(1, Number(u.searchParams.get("p") || 1) || 1);
 
-  if (host === "b23.tv" || host.endsWith("bilibili.com") || host.endsWith("bilibili.tv")) {
+  if (host === "b23.tv" || hostIs(host, "bilibili.com") || hostIs(host, "bilibili.tv")) {
     const text = u.toString();
     const bvid = text.match(/BV[0-9A-Za-z]{8,}/)?.[0];
     if (bvid) return { platform: "bilibili", bvid, page };
@@ -165,27 +170,27 @@ function detectPlatform(u: URL): PlatformHint {
     const id = pathname.split("/").filter(Boolean)[0];
     return { platform: "youtube", youtubeId: id, page };
   }
-  if (host.endsWith("youtube.com") || host.endsWith("youtube-nocookie.com")) {
+  if (hostIs(host, "youtube.com") || hostIs(host, "youtube-nocookie.com")) {
     const id =
       u.searchParams.get("v") ||
       pathname.match(/\/(?:embed|shorts|live)\/([0-9A-Za-z_-]{6,})/)?.[1];
     return { platform: "youtube", youtubeId: id || undefined, page };
   }
-  if (host.endsWith("v.qq.com")) {
+  if (hostIs(host, "v.qq.com")) {
     const id =
       pathname.match(/\/x\/(?:page|cover)\/(?:[^/]+\/)?([A-Za-z0-9]+)\.html/)?.[1] ||
       pathname.match(/\/([A-Za-z0-9]{8,})\.html/)?.[1];
     if (id) return { platform: "tencent", tencentId: id, page };
     return { platform: "tencent", page };
   }
-  if (host.endsWith("youku.com")) {
+  if (hostIs(host, "youku.com")) {
     const id =
       pathname.match(/id_([A-Za-z0-9=]+)\.html/)?.[1] ||
       pathname.match(/\/embed\/([A-Za-z0-9=]+)/)?.[1];
     if (id) return { platform: "youku", youkuId: id, page };
     return { platform: "youku", page };
   }
-  if (host.endsWith("douyin.com") || host === "v.douyin.com") {
+  if (hostIs(host, "douyin.com")) {
     const id = pathname.match(/\/(?:video|note)\/(\d+)/)?.[1];
     return { platform: "douyin", douyinId: id, page };
   }
@@ -267,8 +272,8 @@ function cleanEmbedUrl(raw: string): string {
     if (!isEmbeddableUrl(u)) return "";
     const host = u.hostname.toLowerCase();
     if (
-      host.endsWith("youtube.com") ||
-      host.endsWith("youtube-nocookie.com") ||
+      hostIs(host, "youtube.com") ||
+      hostIs(host, "youtube-nocookie.com") ||
       host === "youtu.be"
     ) {
       const id =

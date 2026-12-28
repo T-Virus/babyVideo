@@ -14,12 +14,11 @@ import {
 import { BabyApi } from '../common/Api';
 import {
   getAdminToken,
-  getDeviceId,
-  getDeviceToken,
+  getParentToken,
   getServerBase,
   initPrefs,
   setAdminToken,
-  setDeviceToken,
+  setParentToken,
   setServerBase
 } from '../common/Prefs';
 import { SetupView } from '../view/SetupView';
@@ -39,9 +38,9 @@ struct Index {
   @State ready: boolean = false;
   @State bootError: string = '';
   @State serverBase: string = '';
-  @State deviceId: string = '';
   @State adminToken: string = '';
-  @State deviceToken: string = '';
+  @State parentToken: string = '';
+  @State parentPinConfigured: boolean = true;
   @State collections: CollectionItem[] = [];
   @State episodes: EpisodeItem[] = [];
   @State settings: SettingsProfile = emptySettings();
@@ -103,15 +102,14 @@ struct Index {
     const ctx: common.UIAbilityContext = getContext(this) as common.UIAbilityContext;
     await initPrefs(ctx);
     this.serverBase = getServerBase();
-    this.deviceId = getDeviceId();
     this.adminToken = getAdminToken();
-    this.deviceToken = getDeviceToken();
+    this.parentToken = getParentToken();
     await this.refresh();
   }
 
   private async refresh(): Promise<void> {
     try {
-      const data: BootstrapData = await BabyApi.bootstrap(this.serverBase, this.deviceId, this.deviceToken);
+      const data: BootstrapData = await BabyApi.bootstrap(this.serverBase);
       this.applyBootstrap(data);
       this.ready = true;
       this.bootError = '';
@@ -143,28 +141,34 @@ struct Index {
 
   private async completeSetup(base: string, birthday: string, key: string): Promise<string> {
     const prev: string = this.serverBase;
+    const prevAdmin: string = this.adminToken;
+    const prevParent: string = this.parentToken;
     setServerBase(base);
     this.serverBase = getServerBase();
     // 切换服务端地址后旧令牌失效
     this.adminToken = '';
-    this.deviceToken = '';
+    this.parentToken = '';
     setAdminToken('');
-    setDeviceToken('');
+    setParentToken('');
     try {
       const token: string = await BabyApi.login(this.serverBase, key);
       this.adminToken = token;
       setAdminToken(token);
       const patch: SettingsPatch = { birthday: birthday };
-      await BabyApi.patchSettings(this.serverBase, this.deviceId, patch, this.adminToken, this.deviceToken);
-      const data: BootstrapData = await BabyApi.bootstrap(this.serverBase, this.deviceId, this.deviceToken);
+      await BabyApi.patchSettings(this.serverBase, patch, this.adminToken);
+      const data: BootstrapData = await BabyApi.bootstrap(this.serverBase);
       this.applyBootstrap(data);
       this.ready = true;
       this.bootError = '';
       return '';
     } catch (e) {
-      // 地址或授权密钥失败时回滚，避免卡在不可达的新地址上
+      // 地址或授权密钥失败时回滚，连同令牌一起恢复避免丢失家长门禁
       setServerBase(prev);
       this.serverBase = getServerBase();
+      this.adminToken = prevAdmin;
+      this.parentToken = prevParent;
+      setAdminToken(prevAdmin);
+      setParentToken(prevParent);
       return (e as Error).message;
     }
   }
@@ -182,18 +186,70 @@ struct Index {
     }
   }
 
+  private async refreshParentGate(): Promise<void> {
+    try {
+      const st = await BabyApi.parentAuthStatus(this.serverBase, this.parentToken);
+      this.parentPinConfigured = st.configured;
+      if (!st.authenticated && this.parentToken.length > 0) {
+        this.parentToken = '';
+        setParentToken('');
+      }
+    } catch (e) {
+      // 网络抖动时保留本地解锁状态，避免误锁
+    }
+  }
+
+  private saveParentToken(token: string): void {
+    this.parentToken = token;
+    this.parentPinConfigured = true;
+    setParentToken(token);
+  }
+
+  private async setupParentPin(pin: string): Promise<string> {
+    const v: string = pin.trim();
+    if (v.length < 6) {
+      return '访问密码至少 6 位';
+    }
+    try {
+      const token: string = await BabyApi.parentAuth(this.serverBase, 'setup', v);
+      if (token.length === 0) {
+        return '访问密码设置失败';
+      }
+      this.saveParentToken(token);
+      return '';
+    } catch (e) {
+      return (e as Error).message;
+    }
+  }
+
   private async verifyParentPin(pin: string): Promise<string> {
     const v: string = pin.trim();
     if (v.length < 6) {
-      return '家长密码至少 6 位';
+      return '访问密码至少 6 位';
     }
     try {
       const token: string = await BabyApi.parentAuth(this.serverBase, 'verify', v);
       if (token.length === 0) {
-        return '家长密码验证失败';
+        return '访问密码验证失败';
       }
-      this.adminToken = token;
-      setAdminToken(token);
+      this.saveParentToken(token);
+      return '';
+    } catch (e) {
+      return (e as Error).message;
+    }
+  }
+
+  private async changeParentPin(pin: string, newPin: string): Promise<string> {
+    const next: string = newPin.trim();
+    if (next.length < 6) {
+      return '新访问密码至少 6 位';
+    }
+    try {
+      const token: string = await BabyApi.parentAuth(this.serverBase, 'change', pin.trim(), next);
+      if (token.length === 0) {
+        return '访问密码修改失败';
+      }
+      this.saveParentToken(token);
       return '';
     } catch (e) {
       return (e as Error).message;
@@ -201,28 +257,17 @@ struct Index {
   }
 
   private logoutParent(): void {
-    this.adminToken = '';
-    setAdminToken('');
-  }
-
-  private saveDeviceToken(token: string): string {
-    const v: string = token.trim();
-    if (v.length === 0) {
-      return '设备凭证不能为空';
-    }
-    this.deviceToken = v;
-    setDeviceToken(v);
-    this.refresh();
-    return '';
+    this.parentToken = '';
+    setParentToken('');
   }
 
   private async patchSettings(patch: SettingsPatch): Promise<string> {
     if (this.adminToken.length === 0) {
-      return '请先输入家长密码或后台授权密钥';
+      return '请先输入后台授权密钥';
     }
     try {
       const s: SettingsProfile = await BabyApi.patchSettings(
-        this.serverBase, this.deviceId, patch, this.adminToken, this.deviceToken
+        this.serverBase, patch, this.adminToken
       );
       this.settings = s;
       this.dailyUsedSec = s.dailyUsedSec;
@@ -236,20 +281,26 @@ struct Index {
 
   private async changeBase(base: string): Promise<string> {
     const prev: string = this.serverBase;
+    const prevAdmin: string = this.adminToken;
+    const prevParent: string = this.parentToken;
     setServerBase(base);
     this.serverBase = getServerBase();
     this.adminToken = '';
-    this.deviceToken = '';
+    this.parentToken = '';
     setAdminToken('');
-    setDeviceToken('');
+    setParentToken('');
     try {
-      const data: BootstrapData = await BabyApi.bootstrap(this.serverBase, this.deviceId, this.deviceToken);
+      const data: BootstrapData = await BabyApi.bootstrap(this.serverBase);
       this.applyBootstrap(data);
       this.bootError = '';
       return '';
     } catch (e) {
       setServerBase(prev);
       this.serverBase = getServerBase();
+      this.adminToken = prevAdmin;
+      this.parentToken = prevParent;
+      setAdminToken(prevAdmin);
+      setParentToken(prevParent);
       return (e as Error).message;
     }
   }
@@ -272,11 +323,10 @@ struct Index {
     }
     const dayKey: string = this.settings.dayKey;
     const base: string = this.serverBase;
-    const dev: string = this.deviceId;
     // 串行上报，避免并发响应乱序
     this.usageQueue = this.usageQueue.then(async () => {
       try {
-        const res: UsageResult = await BabyApi.reportUsage(base, dev, sec, dayKey, this.deviceToken);
+        const res: UsageResult = await BabyApi.reportUsage(base, sec, dayKey);
         if (res.dailyLocked) {
           this.dailyLocked = true;
         }
@@ -379,21 +429,27 @@ struct Index {
         SettingsView({
           settings: this.settings,
           serverBase: this.serverBase,
-          deviceId: this.deviceId,
           dailyUsedSec: this.dailyUsedSec,
           hasAdminToken: this.adminToken.length > 0,
-          hasDeviceToken: this.deviceToken.length > 0,
+          hasParentToken: this.parentToken.length > 0,
+          parentPinConfigured: this.parentPinConfigured,
+          onRefreshGate: (): Promise<void> => {
+            return this.refreshParentGate();
+          },
           onUnlock: (key: string): Promise<string> => {
             return this.login(key);
+          },
+          onSetupPin: (pin: string): Promise<string> => {
+            return this.setupParentPin(pin);
           },
           onUnlockPin: (pin: string): Promise<string> => {
             return this.verifyParentPin(pin);
           },
+          onChangePin: (pin: string, newPin: string): Promise<string> => {
+            return this.changeParentPin(pin, newPin);
+          },
           onLock: (): void => {
             this.logoutParent();
-          },
-          onSaveDeviceToken: (token: string): string => {
-            return this.saveDeviceToken(token);
           },
           onPatch: (patch: SettingsPatch): Promise<string> => {
             return this.patchSettings(patch);
@@ -431,8 +487,6 @@ struct Index {
           allEpisodes: this.episodes,
           settings: this.settings,
           serverBase: this.serverBase,
-          deviceId: this.deviceId,
-          deviceToken: this.deviceToken,
           onUsage: (sec: number): void => {
             this.onUsage(sec);
           },

@@ -20,7 +20,7 @@ import {
   type Age,
   type Zone,
 } from "@/lib/core";
-import { apiJson, apiRequest, clientDeviceId } from "@/lib/client-api";
+import { apiJson, apiRequest } from "@/lib/client-api";
 
 const DEFAULT_BIRTHDAY = "2023-06-01";
 
@@ -43,7 +43,6 @@ interface BabyProfile {
   dailyLocked: boolean;
   remainDailySec: number;
   remainOnceSec: number;
-  deviceId: string;
   synced: boolean;
   settingsError: string;
   clearSettingsError: () => void;
@@ -65,7 +64,6 @@ interface ServerSettings {
   paceOnly: boolean;
   dailyUsedSec: number;
   dayKey: string;
-  deviceId: string;
 }
 
 const BabyContext = createContext<BabyProfile | null>(null);
@@ -81,7 +79,6 @@ export function BabyProvider({ children }: { children: ReactNode }) {
   const [newDayNotice, setNewDayNotice] = useState(false);
   const [synced, setSynced] = useState(false);
   const [settingsError, setSettingsError] = useState("");
-  const [deviceId, setDeviceId] = useState<string>("web");
   const dateRef = useRef(effectiveDate);
   const usageChainRef = useRef<Promise<void>>(Promise.resolve());
 
@@ -95,7 +92,6 @@ export function BabyProvider({ children }: { children: ReactNode }) {
       setDailyUsedSec(settings.dailyUsedSec);
       setEffectiveDate(settings.dayKey);
       dateRef.current = settings.dayKey;
-      setDeviceId(settings.deviceId);
       setSynced(true);
     } catch {
       /* 服务端暂不可用时沿用本地默认状态，不阻塞儿童端 */
@@ -104,7 +100,6 @@ export function BabyProvider({ children }: { children: ReactNode }) {
 
   // 从服务端拉取权威设置与今日用量（双端共用同一份配置）
   useEffect(() => {
-    setDeviceId(clientDeviceId());
     void loadServer();
   }, [loadServer]);
 
@@ -232,7 +227,6 @@ export function BabyProvider({ children }: { children: ReactNode }) {
       dailyLocked: isDailyLocked(dailyUsedSec, dailyLimitSec),
       remainDailySec: Math.max(0, dailyLimitSec - dailyUsedSec),
       remainOnceSec: Math.max(0, onceLimitSec - sessionUsedSec),
-      deviceId,
       synced,
       settingsError,
       clearSettingsError,
@@ -255,7 +249,6 @@ export function BabyProvider({ children }: { children: ReactNode }) {
       onceLimitSec,
       sessionUsedSec,
       paceOnly,
-      deviceId,
       synced,
       settingsError,
       clearSettingsError,

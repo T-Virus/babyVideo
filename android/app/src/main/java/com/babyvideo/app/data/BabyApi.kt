@@ -10,14 +10,13 @@ class ApiException(message: String) : Exception(message)
 
 /**
  * 双端共用的 REST 客户端：
- * 统一响应 { ok, data, error }；设备身份以 X-Device-Token 为准，
- * 后台写操作需 X-Admin-Token（由超长授权密钥换取），X-Device-Id 仅作兼容保留。
+ * 统一响应 { ok, data, error }；所有终端共享家庭额度，
+ * 后台写操作需 X-Admin-Token（由超长授权密钥换取），家长中心门禁用 X-Parent-Token。
  */
 class BabyApi(
     private val baseProvider: () -> String,
-    private val deviceProvider: () -> String,
     private val adminTokenProvider: () -> String = { "" },
-    private val deviceTokenProvider: () -> String = { "" },
+    private val parentTokenProvider: () -> String = { "" },
 ) {
 
     private fun request(path: String, method: String, body: JSONObject? = null): JSONObject {
@@ -29,11 +28,10 @@ class BabyApi(
                 connectTimeout = 8000
                 readTimeout = 15000
                 setRequestProperty("Accept", "application/json")
-                setRequestProperty("X-Device-Id", deviceProvider())
                 val adminToken = adminTokenProvider()
                 if (adminToken.isNotEmpty()) setRequestProperty("X-Admin-Token", adminToken)
-                val deviceToken = deviceTokenProvider()
-                if (deviceToken.isNotEmpty()) setRequestProperty("X-Device-Token", deviceToken)
+                val parentToken = parentTokenProvider()
+                if (parentToken.isNotEmpty()) setRequestProperty("X-Parent-Token", parentToken)
             }
             if (body != null) {
                 conn.doOutput = true
@@ -68,7 +66,10 @@ class BabyApi(
     fun login(key: String): String =
         request("/api/auth/login", "POST", JSONObject().put("key", key)).getString("token")
 
-    /** 家长密码解锁 / 设置 / 关闭，返回家长会话令牌 */
+    /** 家长中心访问密码门禁状态（configured / authenticated / lockedSec） */
+    fun parentAuthStatus(): JSONObject = request("/api/parent-auth", "GET")
+
+    /** 访问密码设置 / 解锁 / 修改，返回家长门禁令牌 */
     fun parentAuth(action: String, pin: String = "", newPin: String = ""): String {
         val body = JSONObject().put("action", action)
         if (pin.isNotEmpty()) body.put("pin", pin)

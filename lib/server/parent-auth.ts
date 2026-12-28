@@ -1,7 +1,8 @@
 // ============================================================
-// 家长中心密码（PIN）：防止儿童自行修改生日、观看时长等设置
+// 家长中心访问密码（PIN）：仅用于宝宝端进入家长中心的门禁
 // - 密码仅允许 6~32 位，scrypt 加盐哈希后存入 data/parent-pin.txt（0600）
-// - 与后台 512-bit 授权密钥分级：家长会话只能改观看设置，不能操作后台内容
+// - 可在宝宝端家长中心首次设置与自行修改；忘记密码时由后台授权密钥重设/关闭
+// - 访问密码只放行「进入家长中心」，不授予任何业务写权限（改设置仍须后台授权密钥）
 // - 独立 Cookie / X-Parent-Token，失败 5 次锁定 5 分钟，防暴力试探
 // ============================================================
 
@@ -9,8 +10,6 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { dataDir } from "@/lib/server/db";
-import { fail } from "@/lib/server/api";
-import { isAdmin } from "@/lib/server/auth";
 
 export const PARENT_COOKIE = "baby_parent";
 const PARENT_TOKEN_TTL_MS = 12 * 60 * 60 * 1000; // 12 小时
@@ -50,7 +49,7 @@ export function parentPinConfigured(): boolean {
 
 export function setParentPin(pin: string): void {
   const valid = validatePin(pin);
-  if (!valid) throw new Error("家长密码需为 6~32 位字符");
+  if (!valid) throw new Error("访问密码需为 6~32 位字符");
   const dir = dataDir();
   fs.mkdirSync(dir, { recursive: true });
   const salt = crypto.randomBytes(16).toString("hex");
@@ -79,7 +78,7 @@ export function clearParentPin(): void {
   }
 }
 
-// ---------- 家长会话令牌（与后台令牌使用独立签名密钥） ----------
+// ---------- 家长中心门禁会话令牌（与后台令牌使用独立签名密钥） ----------
 
 let cachedSecret: string | null = null;
 
@@ -111,9 +110,19 @@ function sign(payload: string): string {
     .digest("base64url");
 }
 
+// 令牌绑定当前密码摘要：修改或重设访问密码后，旧门禁令牌立即失效
+function pinDigest(): string {
+  try {
+    const raw = fs.readFileSync(pinFile(), "utf8").trim();
+    return raw ? crypto.createHash("sha256").update(raw).digest("hex").slice(0, 16) : "";
+  } catch {
+    return "";
+  }
+}
+
 export function issueParentToken(): string {
   const payload = Buffer.from(
-    JSON.stringify({ v: 1, role: "parent", exp: Date.now() + PARENT_TOKEN_TTL_MS }),
+    JSON.stringify({ v: 1, role: "parent", p: pinDigest(), exp: Date.now() + PARENT_TOKEN_TTL_MS }),
     "utf8"
   ).toString("base64url");
   return `${payload}.${sign(payload)}`;
@@ -128,19 +137,27 @@ export function verifyParentToken(token: string | null | undefined): boolean {
     const body = JSON.parse(Buffer.from(parts[0], "base64url").toString("utf8")) as {
       v?: number;
       role?: string;
+      p?: string;
       exp?: number;
     };
-    return body.v === 1 && body.role === "parent" && typeof body.exp === "number" && body.exp > Date.now();
+    const digest = pinDigest();
+    return (
+      body.v === 1 &&
+      body.role === "parent" &&
+      typeof body.p === "string" &&
+      body.p.length > 0 &&
+      digest.length > 0 &&
+      safeEqual(body.p, digest) &&
+      typeof body.exp === "number" &&
+      body.exp > Date.now()
+    );
   } catch {
     return false;
   }
 }
 
 export function parentTokenOf(req: Request): string | null {
-  const header =
-    req.headers.get("x-parent-token")?.trim() ||
-    // 原生端复用 X-Admin-Token 槽位保存家长令牌；后台令牌与家长令牌签名隔离，不会提权
-    req.headers.get("x-admin-token")?.trim();
+  const header = req.headers.get("x-parent-token")?.trim();
   if (header) return header;
   const cookie = req.headers.get("cookie") || "";
   for (const part of cookie.split(";")) {
@@ -148,15 +165,6 @@ export function parentTokenOf(req: Request): string | null {
     if (k === PARENT_COOKIE) return rest.join("=").trim();
   }
   return null;
-}
-
-/** 家长会话或后台授权均可修改观看设置 */
-export function isParentAuthorized(req: Request): boolean {
-  return isAdmin(req) || verifyParentToken(parentTokenOf(req));
-}
-
-export function requireParent(req: Request): ReturnType<typeof fail> | null {
-  return isParentAuthorized(req) ? null : fail("需要家长中心密码", 401);
 }
 
 export function parentCookieHeader(token: string): string {

@@ -1,13 +1,12 @@
 import { preferences } from '@kit.ArkData';
 import { common } from '@kit.AbilityKit';
 
-// 本地轻量配置：服务端地址与设备号（用量与观看设置按设备隔离）
+// 本地轻量配置：服务端地址与授权令牌（全部终端共享家庭额度）
 
 const STORE_NAME: string = 'baby_prefs';
 const KEY_BASE: string = 'baby.server.base';
-const KEY_DEVICE: string = 'baby.device.id';
 const KEY_ADMIN_TOKEN: string = 'baby.admin.token';
-const KEY_DEVICE_TOKEN: string = 'baby.device.token';
+const KEY_PARENT_TOKEN: string = 'baby.parent.token';
 
 export const DEFAULT_BASE: string = 'http://10.0.2.2:3000';
 
@@ -51,21 +50,6 @@ export function setServerBase(base: string): void {
   });
 }
 
-export function getDeviceId(): string {
-  if (store === null) {
-    return 'harmony';
-  }
-  let id: string = store.getSync(KEY_DEVICE, '') as string;
-  if (id.length === 0) {
-    id = 'harmony-' + Date.now().toString(36) + '-' + Math.floor(Math.random() * 1000000).toString(36);
-    store.putSync(KEY_DEVICE, id);
-    store.flush().then(() => {
-    }).catch(() => {
-    });
-  }
-  return id;
-}
-
 export function getAdminToken(): string {
   if (store === null) {
     return '';
@@ -83,18 +67,18 @@ export function setAdminToken(token: string): void {
   });
 }
 
-export function getDeviceToken(): string {
+export function getParentToken(): string {
   if (store === null) {
     return '';
   }
-  return store.getSync(KEY_DEVICE_TOKEN, '') as string;
+  return store.getSync(KEY_PARENT_TOKEN, '') as string;
 }
 
-export function setDeviceToken(token: string): void {
+export function setParentToken(token: string): void {
   if (store === null) {
     return;
   }
-  store.putSync(KEY_DEVICE_TOKEN, token);
+  store.putSync(KEY_PARENT_TOKEN, token);
   store.flush().then(() => {
   }).catch(() => {
   });

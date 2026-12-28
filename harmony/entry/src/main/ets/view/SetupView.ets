@@ -135,7 +135,7 @@ export struct SetupView {
             .onClick(() => {
               this.submit();
             })
-          Text('内容保存在家庭服务端，本机只保留设备凭证')
+          Text('内容保存在家庭服务端，全部终端共享家庭额度')
             .fontSize(14).fontColor(COLOR_MUTED).textAlign(TextAlign.Center).width('100%').margin({ top: 14 })
         }
         .width('100%').constraintSize({ maxWidth: 560 })

@@ -26,6 +26,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -163,7 +164,7 @@ fun SetupScreen(
             }
             Spacer(Modifier.height(14.dp))
             Text(
-                "内容保存在家庭服务端，本机只保留设备凭证",
+                "内容保存在家庭服务端，全部终端共享家庭额度",
                 fontSize = 14.sp,
                 color = MutedColor,
                 textAlign = TextAlign.Center,
@@ -792,7 +793,11 @@ fun SettingsScreen(vm: BabyViewModel, onBack: () -> Unit) {
     var baseInput by remember { mutableStateOf(vm.serverBase) }
     var keyInput by remember { mutableStateOf("") }
     var pinInput by remember { mutableStateOf("") }
-    var deviceTokenInput by remember { mutableStateOf("") }
+    var newPinInput by remember { mutableStateOf("") }
+    var confirmPinInput by remember { mutableStateOf("") }
+    var editingPin by remember { mutableStateOf(false) }
+
+    LaunchedEffect(Unit) { vm.refreshParentGate() }
 
     fun save(action: suspend () -> String?, successText: String, onSuccess: () -> Unit = {}) {
         if (busy) return
@@ -851,32 +856,106 @@ fun SettingsScreen(vm: BabyViewModel, onBack: () -> Unit) {
                     Spacer(Modifier.height(8.dp))
                 }
 
-                // 家长中心解锁
+                // 家长中心访问密码门禁：未解锁时仅展示密码设置/输入，不渲染任何设置项
+                if (!vm.hasParentToken) {
+                    SectionCard {
+                        if (vm.parentPinConfigured) {
+                            SectionTitle("🔒", "请输入访问密码")
+                            Spacer(Modifier.height(10.dp))
+                            Text(
+                                "家长中心仅限大人进入，输入访问密码后才能查看和操作",
+                                fontSize = 14.sp, color = SubColor, lineHeight = 20.sp
+                            )
+                            Spacer(Modifier.height(12.dp))
+                            KidField(pinInput, { pinInput = it }, "访问密码（6~32 位）", keyboardType = KeyboardType.Password)
+                            Spacer(Modifier.height(12.dp))
+                            PillButton("解锁家长中心", modifier = Modifier.fillMaxWidth(), enabled = !busy && pinInput.length >= 6) {
+                                save({ vm.verifyParentPin(pinInput) }, "家长中心已解锁") { pinInput = "" }
+                            }
+                        } else {
+                            SectionTitle("🔑", "设置家长中心访问密码")
+                            Spacer(Modifier.height(10.dp))
+                            Text(
+                                "设置 6~32 位访问密码，之后进入家长中心都需要输入，可随时在家长中心内修改",
+                                fontSize = 14.sp, color = SubColor, lineHeight = 20.sp
+                            )
+                            Spacer(Modifier.height(12.dp))
+                            KidField(newPinInput, { newPinInput = it }, "访问密码（6~32 位）", keyboardType = KeyboardType.Password)
+                            Spacer(Modifier.height(10.dp))
+                            KidField(confirmPinInput, { confirmPinInput = it }, "确认访问密码", keyboardType = KeyboardType.Password)
+                            Spacer(Modifier.height(12.dp))
+                            PillButton(
+                                "设置密码并进入",
+                                modifier = Modifier.fillMaxWidth(),
+                                enabled = !busy && newPinInput.length >= 6 && newPinInput == confirmPinInput
+                            ) {
+                                save({ vm.setupParentPin(newPinInput) }, "访问密码已设置") {
+                                    newPinInput = ""
+                                    confirmPinInput = ""
+                                }
+                            }
+                        }
+                    }
+                    return@Column
+                }
+
+                // 访问密码管理（宝宝端家长中心内可修改）
                 SectionCard {
-                    SectionTitle("🔒", "家长中心解锁")
+                    SectionTitle("🔑", "家长中心访问密码", if (vm.parentPinConfigured) "已开启" else "未设置")
+                    Spacer(Modifier.height(10.dp))
+                    Text(
+                        "孩子进入家长中心需输入访问密码；修改密码需验证当前密码",
+                        fontSize = 14.sp, color = SubColor, lineHeight = 20.sp
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        SmallButton(if (editingPin) "取消" else "修改密码") {
+                            editingPin = !editingPin
+                            pinInput = ""
+                            newPinInput = ""
+                            confirmPinInput = ""
+                        }
+                        SmallButton("锁定") {
+                            vm.logoutParent()
+                            editingPin = false
+                        }
+                    }
+                    if (editingPin) {
+                        Spacer(Modifier.height(12.dp))
+                        KidField(pinInput, { pinInput = it }, "当前访问密码", keyboardType = KeyboardType.Password)
+                        Spacer(Modifier.height(10.dp))
+                        KidField(newPinInput, { newPinInput = it }, "新访问密码（6~32 位）", keyboardType = KeyboardType.Password)
+                        Spacer(Modifier.height(10.dp))
+                        KidField(confirmPinInput, { confirmPinInput = it }, "确认新密码", keyboardType = KeyboardType.Password)
+                        Spacer(Modifier.height(12.dp))
+                        PillButton(
+                            "保存新密码",
+                            modifier = Modifier.fillMaxWidth(),
+                            enabled = !busy && pinInput.isNotEmpty() && newPinInput.length >= 6 && newPinInput == confirmPinInput
+                        ) {
+                            save({ vm.changeParentPin(pinInput, newPinInput) }, "访问密码已修改") {
+                                editingPin = false
+                                pinInput = ""
+                                newPinInput = ""
+                                confirmPinInput = ""
+                            }
+                        }
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
+
+                // 后台授权（修改生日/时长等设置沿用后台授权密钥约定）
+                SectionCard {
+                    SectionTitle("🔒", "后台授权")
                     Spacer(Modifier.height(10.dp))
                     if (vm.hasAdminToken) {
-                        Text("已解锁，可修改生日与观看时长", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF2E7D55))
-                        Spacer(Modifier.height(10.dp))
-                        PillButton("锁定家长中心", modifier = Modifier.fillMaxWidth()) {
-                            vm.logoutParent()
-                            pinInput = ""
-                            keyInput = ""
-                        }
+                        Text("已授权，可修改生日与观看时长", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF2E7D55))
                     } else {
                         Text(
-                            "修改设置前请输入家长密码（可在 /admin 或 Web 家长中心设置）",
+                            "修改生日与观看时长需粘贴后台授权密钥（见服务端 data/admin-key.txt）",
                             fontSize = 14.sp, color = SubColor, lineHeight = 20.sp
                         )
                         Spacer(Modifier.height(12.dp))
-                        KidField(pinInput, { pinInput = it }, "家长密码（6~32 位）", keyboardType = KeyboardType.Password)
-                        Spacer(Modifier.height(12.dp))
-                        PillButton("家长密码解锁", modifier = Modifier.fillMaxWidth(), enabled = !busy && pinInput.length >= 6) {
-                            save({ vm.verifyParentPin(pinInput) }, "家长中心已解锁") { pinInput = "" }
-                        }
-                        Spacer(Modifier.height(14.dp))
-                        Text("或使用后台授权密钥", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = SubColor)
-                        Spacer(Modifier.height(8.dp))
                         KidField(keyInput, { keyInput = it }, "粘贴后台授权密钥", keyboardType = KeyboardType.Password)
                         Spacer(Modifier.height(12.dp))
                         PillButton("验证授权密钥", modifier = Modifier.fillMaxWidth(), enabled = !busy && keyInput.isNotBlank()) {
@@ -1036,24 +1115,6 @@ fun SettingsScreen(vm: BabyViewModel, onBack: () -> Unit) {
                         }
                     }
                 }
-                Spacer(Modifier.height(12.dp))
-
-                // 专属设备凭证
-                SectionCard {
-                    SectionTitle("📱", "专属设备凭证")
-                    Spacer(Modifier.height(8.dp))
-                    Text(
-                        if (vm.hasDeviceToken) "已绑定独立每日额度（无法自行重置）" else "未绑定，使用家庭默认额度",
-                        fontSize = 14.sp, color = SubColor
-                    )
-                    Spacer(Modifier.height(12.dp))
-                    KidField(deviceTokenInput, { deviceTokenInput = it }, "在管理后台「设备管理」签发的 deviceToken")
-                    Spacer(Modifier.height(12.dp))
-                    PillButton("绑定凭证", modifier = Modifier.fillMaxWidth(), enabled = !busy && deviceTokenInput.isNotBlank()) {
-                        save({ vm.saveDeviceToken(deviceTokenInput) }, "设备凭证已保存") { deviceTokenInput = "" }
-                    }
-                }
-
                 Spacer(Modifier.height(18.dp))
                 Text(
                     "时长调小后不会补回，也不会退回已看时长；每天 0 点自动重新开始。",
@@ -1061,14 +1122,6 @@ fun SettingsScreen(vm: BabyViewModel, onBack: () -> Unit) {
                     color = MutedColor,
                     textAlign = TextAlign.Center,
                     lineHeight = 20.sp,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    if (vm.hasDeviceToken) "设备凭证：已绑定独立额度" else "设备凭证：未绑定（使用家庭默认额度）",
-                    fontSize = 13.sp,
-                    color = MutedColor,
-                    textAlign = TextAlign.Center,
                     modifier = Modifier.fillMaxWidth()
                 )
                 Spacer(Modifier.height(28.dp))

@@ -18,30 +18,6 @@ export default function BirthdayView({ from }: { from: string }) {
   const [day, setDay] = useState(1);
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
-  const [gateChecked, setGateChecked] = useState(false);
-  const [gateAllowed, setGateAllowed] = useState(false);
-
-  // 从家长中心进入修改生日时同样需要家长密码解锁
-  useEffect(() => {
-    if (from !== "settings") {
-      setGateChecked(true);
-      setGateAllowed(true);
-      return;
-    }
-    let alive = true;
-    fetch("/api/parent-auth", { cache: "no-store" })
-      .then((r) => r.json())
-      .then((j: { data?: { authenticated?: boolean } }) => {
-        if (alive) setGateAllowed(Boolean(j.data?.authenticated));
-      })
-      .catch(() => {})
-      .finally(() => {
-        if (alive) setGateChecked(true);
-      });
-    return () => {
-      alive = false;
-    };
-  }, [from]);
 
   // 进入生日页时回显已保存的生日
   useEffect(() => {
@@ -81,33 +57,6 @@ export default function BirthdayView({ from }: { from: string }) {
     }
     router.push(back);
   };
-
-  if (!gateChecked) {
-    return (
-      <main className="min-h-[100dvh] bg-[#FFF9F0] flex items-center justify-center">
-        <span className="k-spinner" style={{ borderTopColor: "#4DA8FF" }} />
-      </main>
-    );
-  }
-
-  if (!gateAllowed) {
-    return (
-      <main className="min-h-[100dvh] bg-[#FFF9F0] text-[#263238] flex items-center justify-center p-5 sm:p-6">
-        <div className="kid-card kid-card-lg w-full max-w-md px-6 py-10 text-center animate-pop">
-          <div className="mx-auto w-20 h-20 rounded-full bg-[#E8F3FF] flex items-center justify-center text-[36px]">
-            🔒
-          </div>
-          <h1 className="mt-4 text-[22px] font-bold">请先解锁家长中心</h1>
-          <p className="mt-2 text-[15px] font-semibold text-[#5B6470]">
-            输入家长密码后才能修改宝宝生日
-          </p>
-          <Link href="/settings" className="k-btn k-btn-primary k-btn-block mt-6">
-            返回家长中心
-          </Link>
-        </div>
-      </main>
-    );
-  }
 
   return (
     <main className="min-h-[100dvh] bg-[#FFF9F0] text-[#263238] flex items-center justify-center p-5 sm:p-6 overflow-y-auto">

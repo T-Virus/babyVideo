@@ -42,6 +42,11 @@ data class EpisodeItem(
     val to: String?,
     val source: String,
     val playable: Boolean,
+    val videoUrl: String = "",
+    val videoKind: String = "",
+    val videoPlatform: String = "",
+    val videoEmbed: String = "",
+    val videoStream: String = "",
 )
 
 data class SettingsProfile(
@@ -146,6 +151,11 @@ fun parseEpisode(o: JSONObject): EpisodeItem = EpisodeItem(
     to = if (o.isNull("to")) null else o.str("to"),
     source = o.str("source"),
     playable = o.optBoolean("playable", false),
+    videoUrl = o.str("videoUrl"),
+    videoKind = o.str("videoKind"),
+    videoPlatform = o.str("videoPlatform"),
+    videoEmbed = o.str("videoEmbed"),
+    videoStream = o.str("videoStream"),
 )
 
 fun parseSettings(o: JSONObject): SettingsProfile = SettingsProfile(

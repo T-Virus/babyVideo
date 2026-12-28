@@ -28,11 +28,12 @@ class BabyViewModel(app: Application) : AndroidViewModel(app) {
     private val prefs = Prefs(app)
     private var adminTokenState by mutableStateOf(prefs.adminToken)
         private set
+    private var parentTokenState by mutableStateOf(prefs.parentToken)
+        private set
     private val api = BabyApi(
         { prefs.serverBase },
-        { prefs.deviceId },
         { adminTokenState },
-        { prefs.deviceToken },
+        { parentTokenState },
     )
     private val usageMutex = Mutex()
 
@@ -63,9 +64,10 @@ class BabyViewModel(app: Application) : AndroidViewModel(app) {
     val remainDailySec: Int get() = (dailyLimitSec - dailyUsedSec).coerceAtLeast(0)
     val remainOnceSec: Int get() = (onceLimitSec - sessionUsedSec).coerceAtLeast(0)
     val configured: Boolean get() = !data?.settings?.birthday.isNullOrBlank()
-    val deviceId: String get() = prefs.deviceId
     val hasAdminToken: Boolean get() = adminTokenState.isNotEmpty()
-    val hasDeviceToken: Boolean get() = prefs.deviceToken.isNotEmpty()
+    val hasParentToken: Boolean get() = parentTokenState.isNotEmpty()
+    var parentPinConfigured by mutableStateOf(true)
+        private set
 
     val settings: SettingsProfile? get() = data?.settings
     val age: Age get() = data?.settings?.age ?: Age(0, 0)
@@ -203,15 +205,6 @@ class BabyViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** 填入后台签发的专属设备凭证，随后重新 bootstrap 同步独立限额 */
-    fun saveDeviceToken(token: String): String? {
-        val v = token.trim()
-        if (v.isEmpty()) return "设备凭证不能为空"
-        prefs.deviceToken = v
-        refresh()
-        return null
-    }
-
     /**
      * 保存设置到服务端；返回 null 表示成功，否则返回错误文案。
      * key 首次设置或令牌失效时必填；newBase 不为空时先切换服务端地址。
@@ -228,30 +221,37 @@ class BabyViewModel(app: Application) : AndroidViewModel(app) {
             return "生日格式必须为 YYYY-MM-DD 且为有效日期"
         }
         val previousBase = prefs.serverBase
+        val previousAdmin = prefs.adminToken
+        val previousParent = prefs.parentToken
+        fun rollbackBase() {
+            if (newBase == null) return
+            prefs.serverBase = previousBase
+            serverBase = previousBase
+            // 连同令牌一起恢复，避免切换失败后丢失家长门禁
+            prefs.adminToken = previousAdmin
+            adminTokenState = previousAdmin
+            prefs.parentToken = previousParent
+            parentTokenState = previousParent
+        }
         if (newBase != null) {
             prefs.serverBase = newBase
             serverBase = prefs.serverBase
             // 切换服务端后旧令牌失效
             prefs.adminToken = ""
             adminTokenState = ""
-            prefs.deviceToken = ""
+            prefs.parentToken = ""
+            parentTokenState = ""
         }
         if (!key.isNullOrBlank()) {
             val err = login(key)
             if (err != null) {
-                if (newBase != null) {
-                    prefs.serverBase = previousBase
-                    serverBase = prefs.serverBase
-                }
+                rollbackBase()
                 return err
             }
         }
         if (adminTokenState.isEmpty()) {
-            if (newBase != null) {
-                prefs.serverBase = previousBase
-                serverBase = prefs.serverBase
-            }
-            return "请先输入家长密码或后台授权密钥"
+            rollbackBase()
+            return "请先输入后台授权密钥"
         }
         return try {
             val s = withContext(Dispatchers.IO) {
@@ -266,33 +266,80 @@ class BabyViewModel(app: Application) : AndroidViewModel(app) {
             null
         } catch (e: Exception) {
             // 地址切换失败时回滚，避免卡在不可达的新地址上
-            if (newBase != null) {
-                prefs.serverBase = previousBase
-                serverBase = prefs.serverBase
-            }
+            rollbackBase()
             e.message ?: "保存失败"
         }
     }
 
-    /** 用家长密码换取家长会话令牌；令牌与后台授权共用本机槽位，但服务端权限不同 */
-    suspend fun verifyParentPin(pin: String): String? {
-        val value = pin.trim()
-        if (value.length < 6) return "家长密码至少 6 位"
-        return try {
-            val token = withContext(Dispatchers.IO) { api.parentAuth("verify", pin = value) }
-            if (token.isEmpty()) return "家长密码验证失败"
-            prefs.adminToken = token
-            adminTokenState = token
-            null
-        } catch (e: Exception) {
-            e.message ?: "家长密码验证失败"
+    /** 进入家长中心时向服务端复核门禁状态，过期则清除本地解锁 */
+    suspend fun refreshParentGate() {
+        try {
+            val st = withContext(Dispatchers.IO) { api.parentAuthStatus() }
+            parentPinConfigured = st.optBoolean("configured", false)
+            if (!st.optBoolean("authenticated", false) && parentTokenState.isNotEmpty()) {
+                prefs.parentToken = ""
+                parentTokenState = ""
+            }
+        } catch (_: Exception) {
+            // 网络抖动时保留本地解锁状态，避免误锁
         }
     }
 
-    /** 退出家长中心解锁（同时清除后台授权令牌） */
+    private fun saveParentToken(token: String) {
+        prefs.parentToken = token
+        parentTokenState = token
+        parentPinConfigured = true
+    }
+
+    /** 首次设置家长中心访问密码（无需后台授权密钥） */
+    suspend fun setupParentPin(pin: String): String? {
+        val value = pin.trim()
+        if (value.length < 6) return "访问密码至少 6 位"
+        return try {
+            val token = withContext(Dispatchers.IO) { api.parentAuth("setup", pin = value) }
+            if (token.isEmpty()) return "访问密码设置失败"
+            saveParentToken(token)
+            null
+        } catch (e: Exception) {
+            e.message ?: "访问密码设置失败"
+        }
+    }
+
+    /** 输入访问密码解锁家长中心 */
+    suspend fun verifyParentPin(pin: String): String? {
+        val value = pin.trim()
+        if (value.length < 6) return "访问密码至少 6 位"
+        return try {
+            val token = withContext(Dispatchers.IO) { api.parentAuth("verify", pin = value) }
+            if (token.isEmpty()) return "访问密码验证失败"
+            saveParentToken(token)
+            null
+        } catch (e: Exception) {
+            e.message ?: "访问密码验证失败"
+        }
+    }
+
+    /** 在家长中心内修改访问密码 */
+    suspend fun changeParentPin(pin: String, newPin: String): String? {
+        val current = pin.trim()
+        val next = newPin.trim()
+        if (next.length < 6) return "新访问密码至少 6 位"
+        return try {
+            val token = withContext(Dispatchers.IO) {
+                api.parentAuth("change", pin = current, newPin = next)
+            }
+            if (token.isEmpty()) return "访问密码修改失败"
+            saveParentToken(token)
+            null
+        } catch (e: Exception) {
+            e.message ?: "访问密码修改失败"
+        }
+    }
+
+    /** 锁定家长中心门禁，不影响后台授权令牌 */
     fun logoutParent() {
-        prefs.adminToken = ""
-        adminTokenState = ""
+        prefs.parentToken = ""
+        parentTokenState = ""
     }
 
     companion object {

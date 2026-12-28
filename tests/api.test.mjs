@@ -7,6 +7,7 @@ import os from "node:os";
 import path from "node:path";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { DatabaseSync } from "node:sqlite";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const port = 3100 + (process.pid % 800);
@@ -31,6 +32,13 @@ async function req(urlPath, { method = "GET", body, headers = {} } = {}) {
 }
 
 const adminHeaders = () => ({ "X-Admin-Token": adminToken });
+
+// 测试隔离：所有终端共享家庭额度，用例之间直接清空测试数据库中的今日用量
+function clearUsage() {
+  const db = new DatabaseSync(path.join(tmp, "baby.sqlite"));
+  db.exec("DELETE FROM daily_usage");
+  db.close();
+}
 
 before(async () => {
   server = spawn(
@@ -94,8 +102,6 @@ test("写接口未授权一律 401", async () => {
     ["/api/settings", { method: "PATCH", body: { birthday: "2020-01-01" } }],
     ["/api/collections", { method: "POST", body: { title: "恶意合集" } }],
     ["/api/episodes", { method: "POST", body: { title: "恶意分集", collectionId: "c1" } }],
-    ["/api/devices", { method: "GET" }],
-    ["/api/devices/pair", { method: "POST", body: { label: "x" } }],
   ];
   for (const [urlPath, opts] of writes) {
     const r = await req(urlPath, opts);
@@ -104,12 +110,24 @@ test("写接口未授权一律 401", async () => {
   }
 });
 
-test("自报 X-Device-Id 无效，未配对设备统一落到 default", async () => {
+test("自报设备标识与设备凭证一律忽略，所有终端共享 default 家庭额度", async () => {
   const r = await req("/api/bootstrap?deviceId=fake-1", {
-    headers: { "X-Device-Id": "fake-1" },
+    headers: { "X-Device-Id": "fake-1", "X-Device-Token": "forged-token" },
   });
   assert.equal(r.status, 200);
   assert.equal(r.json.data.settings.deviceId, "default");
+
+  const usage = await req("/api/usage", {
+    method: "POST",
+    headers: { "X-Device-Id": "fake-2", "X-Device-Token": "forged-token" },
+    body: { sec: 12 },
+  });
+  assert.equal(usage.status, 200);
+  assert.equal(usage.json.data.deviceId, "default");
+
+  const other = await req("/api/bootstrap", { headers: { "X-Device-Id": "fake-3" } });
+  assert.equal(other.json.data.settings.dailyUsedSec, usage.json.data.usedSec);
+  clearUsage();
 });
 
 test("超长授权密钥登录后可修改设置；客户端 dayKey 伪造被忽略", async () => {
@@ -173,31 +191,20 @@ test("AI 爬虫 / 探测路径被拦截，正常请求携带安全响应头", as
   assert.equal(normal.headers.get("x-robots-tag"), "noindex, nofollow, noarchive, noimageindex");
 });
 
-test("后台签发设备凭证后拥有独立设备身份与用量", async () => {
+test("不提供设备管理接口，设备配对路由全部 404", async () => {
+  const list = await req("/api/devices", { headers: adminHeaders() });
+  assert.equal(list.status, 404);
   const pair = await req("/api/devices/pair", {
     method: "POST",
     headers: adminHeaders(),
     body: { label: "测试平板" },
   });
-  assert.equal(pair.status, 201);
-  const { deviceId, token } = pair.json.data;
-  assert.ok(deviceId.startsWith("dev-"));
-  assert.ok(token.length >= 32);
-
-  const devHeaders = { "X-Device-Token": token, "X-Device-Id": "spoofed" };
-  const boot = await req("/api/bootstrap", { headers: devHeaders });
-  assert.equal(boot.json.data.settings.deviceId, deviceId);
-  assert.equal(boot.json.data.settings.dailyUsedSec, 0);
-
-  const usage = await req("/api/usage", { method: "POST", headers: devHeaders, body: { sec: 45 } });
-  assert.equal(usage.json.data.usedSec, 45);
-  const def = await req("/api/usage");
-  assert.notEqual(def.json.data.usedSec, 45);
-
-  const del = await req(`/api/devices/${deviceId}`, { method: "DELETE", headers: adminHeaders() });
-  assert.equal(del.status, 200);
-  const afterDel = await req("/api/bootstrap", { headers: devHeaders });
-  assert.equal(afterDel.json.data.settings.deviceId, "default");
+  assert.equal(pair.status, 404);
+  const del = await req("/api/devices/dev-1", {
+    method: "DELETE",
+    headers: adminHeaders(),
+  });
+  assert.equal(del.status, 404);
 });
 
 test("每日上限耗尽后闸门返回 DailyLock，且无法靠伪造日期绕过", async () => {
@@ -220,6 +227,7 @@ test("每日上限耗尽后闸门返回 DailyLock，且无法靠伪造日期绕�
   assert.equal(ep.status, 201);
   const playable = ep.json.data;
 
+  clearUsage();
   const full = await req("/api/usage", { method: "POST", body: { sec: 600 } });
   assert.equal(full.json.data.usedSec, 300);
   assert.equal(full.json.data.dailyLocked, true);
@@ -230,6 +238,12 @@ test("每日上限耗尽后闸门返回 DailyLock，且无法靠伪造日期绕�
   });
   assert.equal(gate.status, 200);
   assert.equal(gate.json.data.result, "DailyLock");
+  clearUsage();
+  await req("/api/settings", {
+    method: "POST",
+    headers: adminHeaders(),
+    body: { resetLimits: true },
+  });
 });
 
 // ---------------- 外链视频接入（直链 / HLS / 网页解析 / 纯净内嵌 / 代理） ----------------
@@ -612,6 +626,13 @@ test("平台链接识别：B站/YouTube/腾讯/优酷/抖音生成纯净内嵌�
       assert.ok(res.json.data.embedUrl.includes(token), `${c.url} 缺少 ${token}`);
     }
   }
+  // 仿冒域名不得被误判为平台链接（否则会套用平台 Referer 与内嵌地址）
+  const spoof = await req("/api/video/resolve", {
+    method: "POST",
+    headers: adminHeaders(),
+    body: { url: "https://evilbilibili.com/video/BV1GJ411x7h7" },
+  });
+  assert.notEqual(spoof.json.data?.platform, "bilibili");
 });
 
 // ---------------- 删除合集级联清理分集 ----------------
@@ -645,14 +666,12 @@ test("删除合集级联清理分集，不给三端留孤儿数据", async () =>
 // ---------------- 所有外链视频源受同一观看时长闸门约束 ----------------
 
 test("直链/HLS/网页解析/平台内嵌均受每日与单次观看时长限制", async () => {
-  const pair = await req("/api/devices/pair", {
+  clearUsage();
+  await req("/api/settings", {
     method: "POST",
     headers: adminHeaders(),
-    body: { label: "外链时长闸门测试" },
+    body: { resetLimits: true },
   });
-  assert.equal(pair.status, 201);
-  const { deviceId, token } = pair.json.data;
-  const devHeaders = { "X-Device-Token": token };
 
   const col = await req("/api/collections", {
     method: "POST",
@@ -691,7 +710,6 @@ test("直链/HLS/网页解析/平台内嵌均受每日与单次观看时长限�
   const gate = (episodeId, sessionUsedSec = 0) =>
     req("/api/gate/evaluate", {
       method: "POST",
-      headers: devHeaders,
       body: { episodeId, sessionUsedSec },
     });
 
@@ -705,7 +723,6 @@ test("直链/HLS/网页解析/平台内嵌均受每日与单次观看时长限�
   // 单次上限耗尽（探索档 15 分钟）：全部转为 OnceLimit
   const once = await req("/api/usage", {
     method: "POST",
-    headers: devHeaders,
     body: { sec: 900 },
   });
   assert.equal(once.json.data.usedSec, 900);
@@ -717,7 +734,6 @@ test("直链/HLS/网页解析/平台内嵌均受每日与单次观看时长限�
   // 每日上限耗尽（探索档 30 分钟）：全部转为 DailyLock
   const daily = await req("/api/usage", {
     method: "POST",
-    headers: devHeaders,
     body: { sec: 900 },
   });
   assert.equal(daily.json.data.usedSec, 1800);
@@ -726,17 +742,12 @@ test("直链/HLS/网页解析/平台内嵌均受每日与单次观看时长限�
     const g = await gate(ep.id);
     assert.equal(g.json.data.result, "DailyLock", `${ep.videoKind} 每日到点须拦截`);
   }
-
-  const del = await req(`/api/devices/${deviceId}`, {
-    method: "DELETE",
-    headers: adminHeaders(),
-  });
-  assert.equal(del.status, 200);
+  clearUsage();
 });
 
-// ---------------- 家长中心密码（两级鉴权） ----------------
+// ---------------- 家长中心访问密码（仅门禁，不授予写权限） ----------------
 
-test("家长中心密码：设置/解锁/改密/重置与权限隔离", async () => {
+test("家长中心访问密码：宝宝端设置/解锁/改密/后台重设与权限隔离", async () => {
   const init = await req("/api/parent-auth");
   assert.equal(init.status, 200);
   assert.equal(init.json.data.configured, false);
@@ -749,21 +760,18 @@ test("家长中心密码：设置/解锁/改密/重置与权限隔离", async ()
       body,
     });
 
-  // 无授权 / 错误密钥不能设置或关闭密码
-  assert.equal((await post({ action: "setup", pin: "123456" })).status, 401);
-  assert.equal((await post({ action: "setup", pin: "123456", adminKey: WRONG_KEY })).status, 401);
+  // 首次设置访问密码无需后台授权密钥，短密码仍被拒绝
   assert.equal((await post({ action: "setup", pin: "123" })).json.ok, false);
-
-  // 后台授权设置家长密码
-  const setup = await post({ action: "setup", pin: "246810" }, adminHeaders());
+  const setup = await post({ action: "setup", pin: "246810" });
   assert.equal(setup.status, 200);
   assert.equal(setup.json.data.configured, true);
   assert.equal(setup.json.data.authenticated, true);
   const parentToken = setup.json.data.token;
   assert.ok(parentToken.length > 20);
   assert.ok((setup.headers.get("set-cookie") || "").includes("baby_parent="));
+  assert.equal((await post({ action: "setup", pin: "999999" })).status, 400);
 
-  // 错误密码限流（用独立 IP 避免影响其他用例）
+  // 错误密码限流（独立 IP 避免影响其他用例）
   const bruteHeaders = { "X-Forwarded-For": "10.9.8.7" };
   for (let i = 0; i < 5; i++) {
     const wrong = await post({ action: "verify", pin: "000000" }, bruteHeaders);
@@ -772,23 +780,34 @@ test("家长中心密码：设置/解锁/改密/重置与权限隔离", async ()
   const locked = await post({ action: "verify", pin: "246810" }, bruteHeaders);
   assert.equal(locked.status, 429);
   assert.ok(locked.json.error.includes("秒后重试"));
+  // 锁定期内不能通过 change 分支绕过限流试探当前密码
+  const changeBypass = await post(
+    { action: "change", pin: "246810", newPin: "111111" },
+    bruteHeaders
+  );
+  assert.equal(changeBypass.status, 429);
 
-  // 正确密码换取家长会话，后台会话仍为未授权
+  // 正确密码换取门禁会话，后台会话仍为未授权
   const verify = await post({ action: "verify", pin: "246810" });
   assert.equal(verify.status, 200);
   assert.equal(verify.json.data.authenticated, true);
   const session = await req("/api/auth/session");
   assert.equal(session.json.data.authenticated, false);
 
-  // 家长会话可改观看设置，但不能操作后台内容
+  // 门禁令牌不能修改观看设置，也不能操作后台内容（含原生端 X-Admin-Token 槽位）
   const parentHeaders = { "X-Parent-Token": verify.json.data.token };
   const patch = await req("/api/settings", {
     method: "PATCH",
     headers: parentHeaders,
     body: { dailyLimitMin: 25 },
   });
-  assert.equal(patch.status, 200);
-  assert.equal(patch.json.data.dailyLimitSec, 1500);
+  assert.equal(patch.status, 401);
+  const nativePatch = await req("/api/settings", {
+    method: "POST",
+    headers: { "X-Admin-Token": parentToken },
+    body: { dailyLimitMin: 20 },
+  });
+  assert.equal(nativePatch.status, 401);
   const forbidden = await req("/api/collections", {
     method: "POST",
     headers: parentHeaders,
@@ -796,16 +815,17 @@ test("家长中心密码：设置/解锁/改密/重置与权限隔离", async ()
   });
   assert.equal(forbidden.status, 401);
 
-  // 原生端复用 X-Admin-Token 槽位携带家长令牌：同样只能改设置
-  const nativePatch = await req("/api/settings", {
-    method: "POST",
-    headers: { "X-Admin-Token": parentToken },
-    body: { dailyLimitMin: 20 },
+  // 后台授权密钥仍可修改观看设置
+  const adminPatch = await req("/api/settings", {
+    method: "PATCH",
+    headers: adminHeaders(),
+    body: { dailyLimitMin: 25 },
   });
-  assert.equal(nativePatch.status, 200);
-  assert.equal(nativePatch.json.data.dailyLimitSec, 1200);
+  assert.equal(adminPatch.status, 200);
+  assert.equal(adminPatch.json.data.dailyLimitSec, 1500);
 
-  // 修改密码后旧密码失效
+  // 在宝宝端家长中心修改访问密码：旧密码失效，新密码生效
+  assert.equal((await post({ action: "change", pin: "000000", newPin: "135790" })).status, 401);
   const changed = await post(
     { action: "change", pin: "246810", newPin: "135790" },
     parentHeaders
@@ -813,10 +833,59 @@ test("家长中心密码：设置/解锁/改密/重置与权限隔离", async ()
   assert.equal(changed.status, 200);
   assert.equal((await post({ action: "verify", pin: "246810" })).status, 401);
   assert.equal((await post({ action: "verify", pin: "135790" })).status, 200);
+  // 改密后旧门禁令牌立即失效（含已保存的原生端令牌）
+  const stale = await req("/api/parent-auth", { headers: parentHeaders });
+  assert.equal(stale.json.data.authenticated, false);
 
-  // 后台授权可关闭密码
+  // 忘记密码：仅后台授权可重设或关闭门禁
+  assert.equal((await post({ action: "change", newPin: "975318" })).status, 401);
+  const reset = await post({ action: "change", newPin: "975318", adminKey: ADMIN_KEY });
+  assert.equal(reset.status, 200);
+  assert.equal((await post({ action: "verify", pin: "975318" })).status, 200);
+  const resetStale = await req("/api/parent-auth", {
+    headers: { "X-Parent-Token": changed.json.data.token },
+  });
+  assert.equal(resetStale.json.data.authenticated, false);
   assert.equal((await post({ action: "disable" })).status, 401);
   const disabled = await post({ action: "disable" }, adminHeaders());
   assert.equal(disabled.status, 200);
   assert.equal(disabled.json.data.configured, false);
+});
+
+test("本地媒体 Range：支持后缀 bytes=-N（ExoPlayer 探测尾部 moov）与非法范围 416", async () => {
+  const payload = Buffer.from("0123456789abcdefghijklmnopqrstuvwxyz"); // 36 字节
+  const form = new FormData();
+  form.append("kind", "cover");
+  form.append("file", new Blob([payload], { type: "image/png" }), "range.png");
+  const up = await fetch(`${base}/api/upload`, {
+    method: "POST",
+    headers: { "User-Agent": "babyvideo-api-test", ...adminHeaders() },
+    body: form,
+  });
+  assert.equal(up.status, 201);
+  const { url } = (await up.json()).data;
+
+  const suffix = await fetch(`${base}${url}`, {
+    headers: { "User-Agent": "babyvideo-api-test", Range: "bytes=-5" },
+  });
+  assert.equal(suffix.status, 206);
+  assert.equal(suffix.headers.get("content-range"), "bytes 31-35/36");
+  assert.equal(await suffix.text(), "vwxyz");
+
+  const mid = await fetch(`${base}${url}`, {
+    headers: { "User-Agent": "babyvideo-api-test", Range: "bytes=10-14" },
+  });
+  assert.equal(mid.status, 206);
+  assert.equal(await mid.text(), "abcde");
+
+  const openEnd = await fetch(`${base}${url}`, {
+    headers: { "User-Agent": "babyvideo-api-test", Range: "bytes=32-" },
+  });
+  assert.equal(openEnd.status, 206);
+  assert.equal(await openEnd.text(), "wxyz");
+
+  const bad = await fetch(`${base}${url}`, {
+    headers: { "User-Agent": "babyvideo-api-test", Range: "bytes=-0" },
+  });
+  assert.equal(bad.status, 416);
 });

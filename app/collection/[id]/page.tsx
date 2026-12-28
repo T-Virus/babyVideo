@@ -274,8 +274,8 @@ export default function CollectionPage() {
               <p className="mt-1.5 text-[15px] sm:text-[16px] text-[#5B6470]">
                 请前往管理后台添加分集并绑定本地视频
               </p>
-              <Link href="/admin" className="k-btn k-btn-primary mt-6">
-                🔑 前往管理后台
+              <Link href="/settings" className="k-btn k-btn-primary mt-6">
+                🔒 前往家长中心
               </Link>
             </div>
           )}

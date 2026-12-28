@@ -3,7 +3,6 @@
 // 供 Next.js API 与未来的 Android / 鸿蒙双端共用同一份权威数据
 // ============================================================
 
-import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -150,16 +149,8 @@ function openDb(): DatabaseSync {
       updated_at INTEGER NOT NULL,
       PRIMARY KEY (device_id, day_key)
     );
-    CREATE TABLE IF NOT EXISTS devices (
-      device_id TEXT PRIMARY KEY,
-      token TEXT NOT NULL UNIQUE,
-      label TEXT NOT NULL DEFAULT '',
-      paired_at INTEGER NOT NULL,
-      last_seen INTEGER NOT NULL
-    );
     CREATE INDEX IF NOT EXISTS idx_episodes_collection ON episodes(collection_id, no);
     CREATE INDEX IF NOT EXISTS idx_daily_usage_day ON daily_usage(day_key);
-    CREATE INDEX IF NOT EXISTS idx_devices_token ON devices(token);
   `);
   // 渐进迁移：为旧库补上外链视频字段（SQLite 无 ADD COLUMN IF NOT EXISTS）
   const epCols = db.prepare("PRAGMA table_info(episodes)").all() as unknown as { name: string }[];
@@ -479,56 +470,4 @@ export function resetDailyUsage(
   getDb()
     .prepare("DELETE FROM daily_usage WHERE device_id = ? AND day_key = ?")
     .run(deviceId, dayKey);
-}
-
-// ---------- 设备凭证（由后台授权密钥签发，客户端不可自报 deviceId） ----------
-
-export interface DeviceRow {
-  deviceId: string;
-  label: string;
-  pairedAt: number;
-  lastSeen: number;
-}
-
-export function pairDevice(label: string): { deviceId: string; token: string } {
-  const now = Date.now();
-  const deviceId = `dev-${crypto.randomBytes(6).toString("hex")}`;
-  const token = crypto.randomBytes(32).toString("hex");
-  getDb().prepare(`
-    INSERT INTO devices (device_id, token, label, paired_at, last_seen)
-    VALUES (?, ?, ?, ?, ?)
-  `).run(deviceId, token, label.slice(0, 60), now, now);
-  return { deviceId, token };
-}
-
-export function deviceIdByToken(token: string): string | null {
-  const db = getDb();
-  const row = db.prepare("SELECT device_id FROM devices WHERE token = ?").get(token) as
-    | { device_id: string }
-    | undefined;
-  if (!row) return null;
-  db.prepare("UPDATE devices SET last_seen = ? WHERE device_id = ?").run(Date.now(), row.device_id);
-  return row.device_id;
-}
-
-export function listDevices(): DeviceRow[] {
-  const rows = getDb()
-    .prepare("SELECT device_id, label, paired_at, last_seen FROM devices ORDER BY paired_at DESC")
-    .all() as unknown as {
-    device_id: string;
-    label: string;
-    paired_at: number;
-    last_seen: number;
-  }[];
-  return rows.map((r) => ({
-    deviceId: r.device_id,
-    label: r.label,
-    pairedAt: r.paired_at,
-    lastSeen: r.last_seen,
-  }));
-}
-
-export function unpairDevice(deviceId: string): boolean {
-  const info = getDb().prepare("DELETE FROM devices WHERE device_id = ?").run(deviceId);
-  return Number(info.changes) > 0;
 }

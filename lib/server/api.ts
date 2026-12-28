@@ -1,6 +1,6 @@
 // ============================================================
-// API 公共层：统一响应、参数校验、设备与日期上下文
-// 设备身份由 X-Device-Token 决定；日期仅取服务端当天
+// API 公共层：统一响应、参数校验与日期上下文
+// 全部终端共享同一家庭额度（default），客户端自报的设备标识一律不采信；日期仅取服务端当天
 // ============================================================
 
 import { NextResponse } from "next/server";
@@ -14,7 +14,7 @@ import {
   type VideoKind,
 } from "@/lib/data";
 import type { Zone } from "@/lib/core";
-import { DEFAULT_DEVICE_ID, deviceIdByToken } from "@/lib/server/db";
+import { DEFAULT_DEVICE_ID } from "@/lib/server/db";
 
 export function ok<T>(data: T, status = 200): NextResponse {
   return NextResponse.json({ ok: true, data }, { status });
@@ -24,14 +24,9 @@ export function fail(error: string, status = 400): NextResponse {
   return NextResponse.json({ ok: false, error }, { status });
 }
 
-// 设备身份只认后台签发并绑定过的 X-Device-Token；自报的 X-Device-Id / deviceId 一律忽略
-// 未配对客户端统一落到 default（同一家庭共享额度，无法靠换 ID 或清缓存重置限额）
-export function deviceIdOf(req: Request): string {
-  const token = req.headers.get("x-device-token")?.trim();
-  if (token) {
-    const bound = deviceIdByToken(token);
-    if (bound) return bound;
-  }
+// 不提供设备配对/凭证管理，所有终端统一落到 default 共享家庭额度
+// 客户端自报的 X-Device-Id、X-Device-Token 或 deviceId 参数一律忽略，无法通过换 ID 重置限额
+export function deviceIdOf(_req?: Request): string {
   return DEFAULT_DEVICE_ID;
 }
 
@@ -90,10 +85,10 @@ export function parseCollectionPatch(
   const patch: Partial<Omit<Collection, "id">> = {};
   if (raw.title !== undefined) {
     const title = str(raw.title);
-    if (!title) return null;
+    if (!title || title.length > 120) return null;
     patch.title = title;
   }
-  if (raw.desc !== undefined) patch.desc = str(raw.desc);
+  if (raw.desc !== undefined) patch.desc = str(raw.desc).slice(0, 1000);
   if (raw.cat !== undefined) {
     const cat = Array.isArray(raw.cat)
       ? raw.cat.filter((x): x is string => typeof x === "string" && CATEGORIES.some((c) => c.id === x))
@@ -161,7 +156,7 @@ export function parseEpisodePatch(
   const patch: Partial<Omit<Episode, "id">> = {};
   if (raw.title !== undefined) {
     const title = str(raw.title);
-    if (!title) return null;
+    if (!title || title.length > 120) return null;
     patch.title = title;
   }
   if (raw.collectionId !== undefined) {

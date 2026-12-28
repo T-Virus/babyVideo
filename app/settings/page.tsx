@@ -76,7 +76,7 @@ export default function SettingsPage() {
               后台管理
             </h2>
             <p className="mt-0.5 text-[14px] text-[#5B6470]">
-              管理视频内容与设备凭证；忘记家长密码时可在此重置
+              管理视频内容与访问密码重设（需后台授权密钥）
             </p>
           </div>
           <Link

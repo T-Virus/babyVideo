@@ -180,8 +180,8 @@ export default function HomePage() {
               >
                 ↻ 刷新内容
               </button>
-              <Link href="/admin" className="k-btn k-btn-outline">
-                🔑 前往管理后台
+              <Link href="/settings" className="k-btn k-btn-outline">
+                🔒 前往家长中心
               </Link>
             </div>
           </section>

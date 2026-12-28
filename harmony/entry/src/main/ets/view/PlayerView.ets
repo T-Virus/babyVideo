@@ -39,8 +39,6 @@ export struct PlayerView {
   @Prop allEpisodes: EpisodeItem[] = [];
   @Prop settings: SettingsProfile = emptySettings();
   @Prop serverBase: string = '';
-  @Prop deviceId: string = '';
-  @Prop deviceToken: string = '';
   onUsage: (sec: number) => void = () => {};
   onGateSync: (usedSec: number, dailyLimitSec: number, onceLimitSec: number, dailyLocked: boolean) => void = () => {};
   onBack: () => void = () => {};
@@ -94,7 +92,7 @@ export struct PlayerView {
     if (file.startsWith('http://') || file.startsWith('https://')) {
       return file;
     }
-    return this.serverBase + file;
+    return this.serverBase.replace(/\/+$/, '') + (file.startsWith('/') ? file : '/' + file);
   }
 
   private ratio(): number {
@@ -165,11 +163,9 @@ export struct PlayerView {
     try {
       const res: GateData = await BabyApi.evaluateGate(
         this.serverBase,
-        this.deviceId,
         this.episode.id,
         0,
-        this.settings.dayKey,
-        this.deviceToken
+        this.settings.dayKey
       );
       const ctx: GateContext = res.context;
       this.localDailyUsed = ctx.dailyUsedSec;

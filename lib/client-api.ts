@@ -1,27 +1,10 @@
-// 浏览器端统一 API 客户端；设备身份以服务端签发的 X-Device-Token 为准，X-Device-Id 仅作兼容保留
-
-const KEY_DEVICE = "baby.device.id";
-
-export function clientDeviceId(): string {
-  if (typeof window === "undefined") return "web";
-  try {
-    let id = localStorage.getItem(KEY_DEVICE);
-    if (!id) {
-      id = `web-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
-      localStorage.setItem(KEY_DEVICE, id);
-    }
-    return id;
-  } catch {
-    return "web";
-  }
-}
+// 浏览器端统一 API 客户端；所有终端共享家庭默认额度，无需设备标识
 
 export async function apiRequest<T>(
   url: string,
   init: RequestInit = {}
 ): Promise<T> {
   const headers = new Headers(init.headers);
-  headers.set("X-Device-Id", clientDeviceId());
   if (init.body && !(init.body instanceof FormData) && !headers.has("Content-Type")) {
     headers.set("Content-Type", "application/json");
   }

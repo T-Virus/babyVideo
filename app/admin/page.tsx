@@ -15,7 +15,8 @@ import {
 import { useContent } from "@/lib/content-context";
 import { Cover } from "@/components/Cover";
 import { CollectionForm, EpisodeForm } from "@/components/admin-forms";
-import { AdminGate, DevicePanel, ParentPinPanel } from "@/components/admin-gate";
+import { AdminGate, ParentPinPanel } from "@/components/admin-gate";
+import { ParentPinGate } from "@/components/parent-pin-gate";
 import { VideoPreviewModal } from "@/components/video-preview";
 import { useParentAuth } from "@/lib/parent-auth";
 
@@ -52,7 +53,6 @@ function AdminConsole() {
     boundCountOf,
   } = useContent();
   const { logout } = useParentAuth();
-  const [showDevices, setShowDevices] = useState(false);
   const [showParentPin, setShowParentPin] = useState(false);
 
   const [activeCat, setActiveCat] = useState<string>("all");
@@ -273,14 +273,7 @@ function AdminConsole() {
             className="h-9 px-2.5 rounded-xl text-[11px] sm:text-xs font-bold text-slate-500 hover:bg-slate-100 transition whitespace-nowrap"
             title="设置或重设家长中心密码"
           >
-            家长密码
-          </button>
-          <button
-            onClick={() => setShowDevices(true)}
-            className="h-9 px-2.5 rounded-xl text-[11px] sm:text-xs font-bold text-slate-500 hover:bg-slate-100 transition whitespace-nowrap"
-            title="签发与管理专属设备凭证"
-          >
-            设备管理
+            访问密码
           </button>
           <button
             onClick={() => void logout()}
@@ -333,11 +326,11 @@ function AdminConsole() {
           </div>
         </aside>
 
-        {/* 内容与列表（内部滚动） */}
-        <section className="flex-1 min-w-0 min-h-0 overflow-y-auto overscroll-contain">
-            <div className="bg-white rounded-2xl border border-slate-200/70 overflow-hidden">
-              {/* 工具栏 */}
-              <div className="p-3 sm:p-4 border-b border-slate-100 flex flex-wrap items-center gap-2.5">
+        {/* 内容与列表：上方工具栏/结果条固定，仅列表行在内部滚动 */}
+        <section className="flex-1 min-w-0 min-h-0 flex flex-col overflow-hidden">
+            <div className="bg-white rounded-2xl border border-slate-200/70 flex-1 min-h-0 flex flex-col overflow-hidden">
+              {/* 工具栏（固定） */}
+              <div className="shrink-0 p-3 sm:p-4 border-b border-slate-100 flex flex-wrap items-center gap-2.5">
                 <div className="flex bg-slate-100 p-1 rounded-xl shrink-0">
                   <button
                     onClick={() => switchTab("collections")}
@@ -423,8 +416,8 @@ function AdminConsole() {
                 )}
               </div>
 
-              {/* 结果提示条 */}
-              <div className="px-4 py-2 bg-slate-50/70 border-b border-slate-100 flex items-center justify-between gap-2 text-[11px] text-slate-400 flex-wrap">
+              {/* 结果提示条（固定） */}
+              <div className="shrink-0 px-4 py-2 bg-slate-50/70 border-b border-slate-100 flex items-center justify-between gap-2 text-[11px] text-slate-400 flex-wrap">
                 <span>
                   共 <b className="text-slate-600">{filtered.length}</b> 条结果
                   {activeCat !== "all" && (
@@ -439,11 +432,13 @@ function AdminConsole() {
                 </span>
               </div>
 
+              {/* 列表滚动区：仅列表行滚动，上方工具栏与表头保持固定 */}
+              <div className="flex-1 min-h-0 overflow-auto overscroll-contain">
               {/* 列表：大屏表格 / 窄屏卡片自适应 */}
-              <div className="hidden lg:block overflow-x-auto">
+              <div className="hidden lg:block">
                 {tab === "collections" ? (
                   <table className="w-full text-sm min-w-[780px]">
-                    <thead>
+                    <thead className="sticky top-0 z-10 bg-white shadow-[0_1px_0_#f1f5f9]">
                       <tr className="text-left text-[11px] text-slate-400 bg-white border-b border-slate-100">
                         <th className="px-4 py-3 font-bold">封面 / 合集</th>
                         <th className="px-4 py-3 font-bold">分类</th>
@@ -581,7 +576,7 @@ function AdminConsole() {
                   </table>
                 ) : (
                   <table className="w-full text-sm min-w-[760px]">
-                    <thead>
+                    <thead className="sticky top-0 z-10 bg-white shadow-[0_1px_0_#f1f5f9]">
                       <tr className="text-left text-[11px] text-slate-400 bg-white border-b border-slate-100">
                         <th className="px-4 py-3 font-bold">封面 / 分集</th>
                         <th className="px-4 py-3 font-bold">所属合集</th>
@@ -1043,11 +1038,11 @@ function AdminConsole() {
                   </div>
                 </div>
               )}
+              </div>
             </div>
           </section>
       </div>
 
-      {showDevices && <DevicePanel onClose={() => setShowDevices(false)} />}
       {showParentPin && <ParentPinPanel onClose={() => setShowParentPin(false)} />}
 
       {colForm.open && (
@@ -1227,9 +1222,11 @@ function CatButton({
 
 export default function AdminPage() {
   return (
-    <AdminGate>
-      <AdminConsole />
-    </AdminGate>
+    <ParentPinGate mode="authorize">
+      <AdminGate>
+        <AdminConsole />
+      </AdminGate>
+    </ParentPinGate>
   );
 }
 

@@ -40,6 +40,11 @@ export interface EpisodeItem {
   to?: string;
   source: string;
   playable: boolean;
+  videoUrl?: string;
+  videoKind?: string;
+  videoPlatform?: string;
+  videoEmbed?: string;
+  videoStream?: string;
 }
 
 export interface SettingsProfile {

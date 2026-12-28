@@ -21,6 +21,8 @@
   --success: #34c759;
   --warning: #ffb020;
   --error: #ff6b6b;
+  --scroll-thumb: rgba(77, 168, 255, 0.45);
+  --scroll-thumb-hover: rgba(77, 168, 255, 0.75);
   --shadow-card: 0 8px 24px rgba(38, 50, 56, 0.08);
   --shadow-btn: 0 6px 16px rgba(77, 168, 255, 0.28);
   --shadow-modal: 0 16px 40px rgba(38, 50, 56, 0.16);
@@ -324,11 +326,29 @@ body {
   }
 }
 
+/* ---------- 滚动条：统一宝宝 APP 主蓝系配色（主蓝 #4DA8FF） ---------- */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--scroll-thumb) transparent;
+}
 ::-webkit-scrollbar {
-  width: 10px;
-  height: 10px;
+  width: 8px;
+  height: 8px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: #e3d5c0;
+  background: var(--scroll-thumb);
+  border: 2px solid transparent;
+  background-clip: padding-box;
   border-radius: 999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: var(--scroll-thumb-hover);
+  border: 2px solid transparent;
+  background-clip: padding-box;
+}
+::-webkit-scrollbar-corner {
+  background: transparent;
 }

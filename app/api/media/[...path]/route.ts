@@ -36,9 +36,24 @@ export async function GET(req: Request, { params }: Ctx) {
         headers: { "Content-Range": `bytes */${size}` },
       });
     }
-    const start = m[1] ? Number(m[1]) : 0;
-    const end = m[2] ? Math.min(Number(m[2]), size - 1) : size - 1;
-    if (!Number.isFinite(start) || !Number.isFinite(end) || start > end || start >= size) {
+    let start: number;
+    let end: number;
+    if (m[1] === "" && m[2] !== "") {
+      // 后缀范围 bytes=-N：返回文件最后 N 字节（ExoPlayer 探测 MP4 尾部 moov 常用）
+      const suffix = Number(m[2]);
+      if (!Number.isFinite(suffix) || suffix <= 0 || size <= 0) {
+        return new Response("Range Not Satisfiable", {
+          status: 416,
+          headers: { "Content-Range": `bytes */${size}` },
+        });
+      }
+      start = Math.max(0, size - suffix);
+      end = size - 1;
+    } else {
+      start = m[1] ? Number(m[1]) : 0;
+      end = m[2] ? Math.min(Number(m[2]), size - 1) : size - 1;
+    }
+    if (!Number.isFinite(start) || !Number.isFinite(end) || start > end || start >= size || size <= 0) {
       return new Response("Range Not Satisfiable", {
         status: 416,
         headers: { "Content-Range": `bytes */${size}` },

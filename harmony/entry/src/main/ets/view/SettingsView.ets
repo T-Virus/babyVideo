@@ -14,7 +14,7 @@ import {
 } from '../common/Theme';
 
 // ============================================================
-// 家长中心：后台授权 / 生日 / 每日时长 / 单次时长 / 只看慢节奏 / 服务端 / 设备凭证
+// 家长中心：后台授权 / 生日 / 每日时长 / 单次时长 / 只看慢节奏 / 服务端
 // 按《3～5 岁儿童视频 APP 统一设计规范》重构，与 Web、Android 端保持一致
 // ============================================================
 
@@ -38,14 +38,16 @@ export struct SettingsView {
   @StorageProp('winWidth') winWidth: number = 360;
   @Prop settings: SettingsProfile = emptySettings();
   @Prop serverBase: string = '';
-  @Prop deviceId: string = '';
   @Prop dailyUsedSec: number = 0;
   @Prop hasAdminToken: boolean = false;
-  @Prop hasDeviceToken: boolean = false;
+  @Prop hasParentToken: boolean = false;
+  @Prop parentPinConfigured: boolean = true;
+  onRefreshGate: () => Promise<void> = (): Promise<void> => Promise.resolve();
   onUnlock: (key: string) => Promise<string> = (): Promise<string> => Promise.resolve('');
+  onSetupPin: (pin: string) => Promise<string> = (): Promise<string> => Promise.resolve('');
   onUnlockPin: (pin: string) => Promise<string> = (): Promise<string> => Promise.resolve('');
+  onChangePin: (pin: string, newPin: string) => Promise<string> = (): Promise<string> => Promise.resolve('');
   onLock: () => void = () => {};
-  onSaveDeviceToken: (token: string) => string = (): string => '';
   onPatch: (patch: SettingsPatch) => Promise<string> = () => Promise.resolve('');
   onChangeBase: (base: string) => Promise<string> = () => Promise.resolve('');
   onBack: () => void = () => {};
@@ -59,7 +61,13 @@ export struct SettingsView {
   @State baseInput: string = '';
   @State keyInput: string = '';
   @State pinInput: string = '';
-  @State deviceTokenInput: string = '';
+  @State newPinInput: string = '';
+  @State confirmPinInput: string = '';
+  @State editingPin: boolean = false;
+
+  aboutToAppear(): void {
+    this.onRefreshGate();
+  }
 
   private perRow(): number {
     return this.winWidth >= 600 ? 6 : 4;
@@ -127,6 +135,24 @@ export struct SettingsView {
     }
   }
 
+  private async setupPin(): Promise<void> {
+    if (this.busy || this.newPinInput.trim().length < 6 || this.newPinInput !== this.confirmPinInput) {
+      return;
+    }
+    this.busy = true;
+    this.errMsg = '';
+    this.okMsg = '';
+    const msg: string = await this.onSetupPin(this.newPinInput);
+    this.busy = false;
+    if (msg.length > 0) {
+      this.errMsg = msg;
+    } else {
+      this.okMsg = '访问密码已设置';
+      this.newPinInput = '';
+      this.confirmPinInput = '';
+    }
+  }
+
   private async unlockPin(): Promise<void> {
     if (this.busy || this.pinInput.trim().length < 6) {
       return;
@@ -144,13 +170,24 @@ export struct SettingsView {
     }
   }
 
-  private saveDeviceToken(): void {
-    const msg: string = this.onSaveDeviceToken(this.deviceTokenInput);
+  private async changePin(): Promise<void> {
+    if (this.busy || this.pinInput.trim().length === 0 ||
+      this.newPinInput.trim().length < 6 || this.newPinInput !== this.confirmPinInput) {
+      return;
+    }
+    this.busy = true;
+    this.errMsg = '';
+    this.okMsg = '';
+    const msg: string = await this.onChangePin(this.pinInput, this.newPinInput);
+    this.busy = false;
     if (msg.length > 0) {
       this.errMsg = msg;
     } else {
-      this.okMsg = '设备凭证已保存';
-      this.deviceTokenInput = '';
+      this.okMsg = '访问密码已修改';
+      this.editingPin = false;
+      this.pinInput = '';
+      this.newPinInput = '';
+      this.confirmPinInput = '';
     }
   }
 
@@ -329,6 +366,48 @@ export struct SettingsView {
         this.Header()
 
         Scroll() {
+          if (!this.hasParentToken) {
+            Column({ space: 12 }) {
+              if (this.errMsg.length > 0) {
+                this.Banner('⚠️ ' + this.errMsg, '#FFF0F0', '#C94A4A')
+              }
+              if (this.okMsg.length > 0) {
+                this.Banner('✓ ' + this.okMsg, '#EAF8F0', '#2E7D55')
+              }
+              Column() {
+                if (this.parentPinConfigured) {
+                  this.SectionTitle('🔒', '请输入访问密码', '')
+                  Text('家长中心仅限大人进入，输入访问密码后才能查看和操作')
+                    .fontSize(14).fontColor(COLOR_SUB).lineHeight(20).margin({ top: 10 })
+                  this.Field('访问密码（6~32 位）', this.pinInput, true, (v: string) => {
+                    this.pinInput = v;
+                  })
+                  this.PrimaryButton('解锁家长中心', !this.busy && this.pinInput.trim().length >= 6, () => {
+                    this.unlockPin();
+                  })
+                } else {
+                  this.SectionTitle('🔑', '设置家长中心访问密码', '')
+                  Text('设置 6~32 位访问密码，之后进入家长中心都需要输入，可随时在家长中心内修改')
+                    .fontSize(14).fontColor(COLOR_SUB).lineHeight(20).margin({ top: 10 })
+                  this.Field('访问密码（6~32 位）', this.newPinInput, true, (v: string) => {
+                    this.newPinInput = v;
+                  })
+                  this.Field('确认访问密码', this.confirmPinInput, true, (v: string) => {
+                    this.confirmPinInput = v;
+                  })
+                  this.PrimaryButton('设置密码并进入',
+                    !this.busy && this.newPinInput.trim().length >= 6 && this.newPinInput === this.confirmPinInput,
+                    () => {
+                      this.setupPin();
+                    })
+                }
+              }
+              .width('100%').padding(16).backgroundColor(COLOR_CARD).borderRadius(24)
+              .shadow({ radius: 16, color: '#14263238', offsetX: 0, offsetY: 6 })
+              .alignItems(HorizontalAlign.Start)
+            }
+            .width('100%').padding({ left: 16, right: 16, bottom: 28 })
+          } else {
           Column({ space: 12 }) {
             if (this.errMsg.length > 0) {
               this.Banner('⚠️ ' + this.errMsg, '#FFF0F0', '#C94A4A')
@@ -337,28 +416,55 @@ export struct SettingsView {
               this.Banner('✓ ' + this.okMsg, '#EAF8F0', '#2E7D55')
             }
 
-            // 家长中心解锁
+            // 访问密码管理（宝宝端家长中心内可修改）
             Column() {
-              this.SectionTitle('🔒', '家长中心解锁', '')
-              if (this.hasAdminToken) {
-                Text('已解锁，可修改生日与观看时长')
-                  .fontSize(15).fontWeight(FontWeight.SemiBold).fontColor('#2E7D55').margin({ top: 10 })
-                this.PrimaryButton('锁定家长中心', true, () => {
-                  this.onLock();
+              this.SectionTitle('🔑', '家长中心访问密码', this.parentPinConfigured ? '已开启' : '未设置')
+              Text('孩子进入家长中心需输入访问密码；修改密码需验证当前密码')
+                .fontSize(14).fontColor(COLOR_SUB).lineHeight(20).margin({ top: 10 })
+              Row({ space: 8 }) {
+                this.SmallButton(this.editingPin ? '取消' : '修改密码', () => {
+                  this.editingPin = !this.editingPin;
                   this.pinInput = '';
-                  this.keyInput = '';
+                  this.newPinInput = '';
+                  this.confirmPinInput = '';
                 })
-              } else {
-                Text('修改设置前请输入家长密码（可在 /admin 或 Web 家长中心设置）')
-                  .fontSize(14).fontColor(COLOR_SUB).lineHeight(20).margin({ top: 10 })
-                this.Field('家长密码（6~32 位）', this.pinInput, true, (v: string) => {
+                this.SmallButton('锁定', () => {
+                  this.onLock();
+                  this.editingPin = false;
+                })
+              }
+              .margin({ top: 10 })
+              if (this.editingPin) {
+                this.Field('当前访问密码', this.pinInput, true, (v: string) => {
                   this.pinInput = v;
                 })
-                this.PrimaryButton('家长密码解锁', !this.busy && this.pinInput.trim().length >= 6, () => {
-                  this.unlockPin();
+                this.Field('新访问密码（6~32 位）', this.newPinInput, true, (v: string) => {
+                  this.newPinInput = v;
                 })
-                Text('或使用后台授权密钥')
-                  .fontSize(13).fontWeight(FontWeight.SemiBold).fontColor(COLOR_SUB).margin({ top: 14 })
+                this.Field('确认新密码', this.confirmPinInput, true, (v: string) => {
+                  this.confirmPinInput = v;
+                })
+                this.PrimaryButton('保存新密码',
+                  !this.busy && this.pinInput.trim().length > 0 &&
+                  this.newPinInput.trim().length >= 6 && this.newPinInput === this.confirmPinInput,
+                  () => {
+                    this.changePin();
+                  })
+              }
+            }
+            .width('100%').padding(16).backgroundColor(COLOR_CARD).borderRadius(24)
+            .shadow({ radius: 16, color: '#14263238', offsetX: 0, offsetY: 6 })
+            .alignItems(HorizontalAlign.Start)
+
+            // 后台授权（修改生日/时长等设置沿用后台授权密钥约定）
+            Column() {
+              this.SectionTitle('🔒', '后台授权', '')
+              if (this.hasAdminToken) {
+                Text('已授权，可修改生日与观看时长')
+                  .fontSize(15).fontWeight(FontWeight.SemiBold).fontColor('#2E7D55').margin({ top: 10 })
+              } else {
+                Text('修改生日与观看时长需粘贴后台授权密钥（见服务端 data/admin-key.txt）')
+                  .fontSize(14).fontColor(COLOR_SUB).lineHeight(20).margin({ top: 10 })
                 this.Field('粘贴后台授权密钥', this.keyInput, true, (v: string) => {
                   this.keyInput = v;
                 })
@@ -488,29 +594,12 @@ export struct SettingsView {
             .shadow({ radius: 16, color: '#14263238', offsetX: 0, offsetY: 6 })
             .alignItems(HorizontalAlign.Start)
 
-            // 专属设备凭证
-            Column() {
-              this.SectionTitle('📱', '专属设备凭证', '')
-              Text(this.hasDeviceToken ? '已绑定独立每日额度（无法自行重置）' : '未绑定，使用家庭默认额度')
-                .fontSize(14).fontColor(COLOR_SUB).margin({ top: 8 })
-              this.Field('在管理后台「设备管理」签发的 deviceToken', this.deviceTokenInput, false, (v: string) => {
-                this.deviceTokenInput = v;
-              })
-              this.PrimaryButton('绑定凭证', !this.busy && this.deviceTokenInput.trim().length > 0, () => {
-                this.saveDeviceToken();
-              })
-            }
-            .width('100%').padding(16).backgroundColor(COLOR_CARD).borderRadius(24)
-            .shadow({ radius: 16, color: '#14263238', offsetX: 0, offsetY: 6 })
-            .alignItems(HorizontalAlign.Start)
-
             Text('时长调小后不会补回，也不会退回已看时长；每天 0 点自动重新开始。')
               .fontSize(14).fontColor(COLOR_MUTED).width('100%').textAlign(TextAlign.Center)
               .lineHeight(20).margin({ top: 6 })
-            Text(this.hasDeviceToken ? '设备凭证：已绑定独立额度' : '设备凭证：未绑定（使用家庭默认额度）')
-              .fontSize(13).fontColor(COLOR_MUTED).width('100%').textAlign(TextAlign.Center)
           }
           .width('100%').padding({ left: 16, right: 16, bottom: 28 })
+          }
         }
         .width('100%').layoutWeight(1).scrollBar(BarState.Off)
       }

@@ -15,7 +15,7 @@ import {
 } from './Models';
 
 // 双端共用的 REST 客户端：统一响应 { ok, data, error }；
-// 设备身份以 X-Device-Token 为准，后台写操作需 X-Admin-Token（由授权密钥换取），X-Device-Id 仅作兼容保留
+// 全部终端共享家庭额度，后台写操作需 X-Admin-Token（由授权密钥换取），家长中心门禁用 X-Parent-Token
 
 interface LoginData {
   token: string;
@@ -33,6 +33,18 @@ interface ParentAuthEnvelope {
   error?: string;
 }
 
+export interface ParentAuthStatus {
+  configured: boolean;
+  authenticated: boolean;
+  lockedSec: number;
+}
+
+interface ParentAuthStatusEnvelope {
+  ok: boolean;
+  data?: ParentAuthStatus;
+  error?: string;
+}
+
 export class ApiError extends Error {
   constructor(message: string) {
     super(message);
@@ -43,23 +55,21 @@ export class ApiError extends Error {
 async function send(
   url: string,
   method: http.RequestMethod,
-  deviceId: string,
   body: string,
   adminToken: string = '',
-  deviceToken: string = ''
+  parentToken: string = ''
 ): Promise<string> {
   const req: http.HttpRequest = http.createHttp();
   try {
     const headers: Record<string, string> = {
       'Accept': 'application/json',
-      'Content-Type': 'application/json',
-      'X-Device-Id': deviceId
+      'Content-Type': 'application/json'
     };
     if (adminToken.length > 0) {
       headers['X-Admin-Token'] = adminToken;
     }
-    if (deviceToken.length > 0) {
-      headers['X-Device-Token'] = deviceToken;
+    if (parentToken.length > 0) {
+      headers['X-Parent-Token'] = parentToken;
     }
     const options: http.HttpRequestOptions = {
       method: method,
@@ -100,7 +110,6 @@ export class BabyApi {
     const text: string = await send(
       base + '/api/auth/login',
       http.RequestMethod.POST,
-      '',
       JSON.stringify({ key: key })
     );
     const env: LoginEnvelope = JSON.parse(text) as LoginEnvelope;
@@ -110,27 +119,50 @@ export class BabyApi {
     return env.data.token;
   }
 
-  /** 家长密码解锁 / 设置 / 关闭，返回家长会话令牌 */
-  static async parentAuth(base: string, action: string, pin: string = ''): Promise<string> {
+  /** 家长中心访问密码门禁状态 */
+  static async parentAuthStatus(base: string, parentToken: string = ''): Promise<ParentAuthStatus> {
+    const text: string = await send(
+      base + '/api/parent-auth',
+      http.RequestMethod.GET,
+      '',
+      '',
+      parentToken
+    );
+    const env: ParentAuthStatusEnvelope = JSON.parse(text) as ParentAuthStatusEnvelope;
+    if (!env.ok || env.data === undefined) {
+      throw new ApiError(env.error ?? '门禁状态获取失败');
+    }
+    return env.data;
+  }
+
+  /** 访问密码设置 / 解锁 / 修改，返回家长门禁令牌 */
+  static async parentAuth(
+    base: string,
+    action: string,
+    pin: string = '',
+    newPin: string = ''
+  ): Promise<string> {
     const body: Record<string, string> = { action: action };
     if (pin.length > 0) {
       body.pin = pin;
     }
+    if (newPin.length > 0) {
+      body.newPin = newPin;
+    }
     const text: string = await send(
       base + '/api/parent-auth',
       http.RequestMethod.POST,
-      '',
       JSON.stringify(body)
     );
     const env: ParentAuthEnvelope = JSON.parse(text) as ParentAuthEnvelope;
     if (!env.ok || env.data === undefined) {
-      throw new ApiError(env.error ?? '家长密码验证失败');
+      throw new ApiError(env.error ?? '访问密码操作失败');
     }
     return env.data.token;
   }
 
-  static async bootstrap(base: string, deviceId: string, deviceToken: string = ''): Promise<BootstrapData> {
-    const text: string = await send(base + '/api/bootstrap', http.RequestMethod.GET, deviceId, '', '', deviceToken);
+  static async bootstrap(base: string): Promise<BootstrapData> {
+    const text: string = await send(base + '/api/bootstrap', http.RequestMethod.GET, '');
     const env: BootstrapEnvelope = JSON.parse(text) as BootstrapEnvelope;
     if (!env.ok || env.data === undefined) {
       throw new ApiError(env.error ?? 'bootstrap 响应异常');
@@ -140,11 +172,9 @@ export class BabyApi {
 
   static async evaluateGate(
     base: string,
-    deviceId: string,
     episodeId: string,
     sessionUsedSec: number,
-    dayKey: string,
-    deviceToken: string = ''
+    dayKey: string
   ): Promise<GateData> {
     const body: GateRequest = {
       episodeId: episodeId,
@@ -154,10 +184,7 @@ export class BabyApi {
     const text: string = await send(
       base + '/api/gate/evaluate',
       http.RequestMethod.POST,
-      deviceId,
-      JSON.stringify(body),
-      '',
-      deviceToken
+      JSON.stringify(body)
     );
     const env: GateEnvelope = JSON.parse(text) as GateEnvelope;
     if (!env.ok || env.data === undefined) {
@@ -168,19 +195,14 @@ export class BabyApi {
 
   static async reportUsage(
     base: string,
-    deviceId: string,
     sec: number,
-    dayKey: string,
-    deviceToken: string = ''
+    dayKey: string
   ): Promise<UsageResult> {
     const body: UsageRequest = { sec: sec, dayKey: dayKey };
     const text: string = await send(
       base + '/api/usage',
       http.RequestMethod.POST,
-      deviceId,
-      JSON.stringify(body),
-      '',
-      deviceToken
+      JSON.stringify(body)
     );
     const env: UsageEnvelope = JSON.parse(text) as UsageEnvelope;
     if (!env.ok || env.data === undefined) {
@@ -191,19 +213,15 @@ export class BabyApi {
 
   static async patchSettings(
     base: string,
-    deviceId: string,
     patch: SettingsPatch,
-    adminToken: string = '',
-    deviceToken: string = ''
+    adminToken: string = ''
   ): Promise<SettingsProfile> {
     // 服务端同时提供 POST 别名（鸿蒙 http 的 RequestMethod 不含 PATCH）
     const text: string = await send(
       base + '/api/settings',
       http.RequestMethod.POST,
-      deviceId,
       JSON.stringify(patch),
-      adminToken,
-      deviceToken
+      adminToken
     );
     const env: SettingsEnvelope = JSON.parse(text) as SettingsEnvelope;
     if (!env.ok || env.data === undefined) {
