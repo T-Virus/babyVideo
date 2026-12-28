@@ -7,12 +7,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import {
-  COLLECTIONS as SEED_COLLECTIONS,
-  EPISODES as SEED_EPISODES,
-  type Collection,
-  type Episode,
-} from "@/lib/data";
+import type { Collection, Episode } from "@/lib/data";
 
 export const DEFAULT_BIRTHDAY = "2023-06-01";
 export const DEFAULT_DEVICE_ID = "default";
@@ -71,6 +66,11 @@ interface EpisodeRow {
   sort_order: number;
   created_at: number;
   updated_at: number;
+  video_url: string;
+  video_kind: string;
+  video_platform: string;
+  video_embed: string;
+  video_stream: string;
 }
 
 declare global {
@@ -161,62 +161,25 @@ function openDb(): DatabaseSync {
     CREATE INDEX IF NOT EXISTS idx_daily_usage_day ON daily_usage(day_key);
     CREATE INDEX IF NOT EXISTS idx_devices_token ON devices(token);
   `);
+  // 渐进迁移：为旧库补上外链视频字段（SQLite 无 ADD COLUMN IF NOT EXISTS）
+  const epCols = db.prepare("PRAGMA table_info(episodes)").all() as unknown as { name: string }[];
+  const have = new Set(epCols.map((c) => c.name));
+  const addColumn = (name: string, ddl: string) => {
+    if (!have.has(name)) db.exec(`ALTER TABLE episodes ADD COLUMN ${name} ${ddl}`);
+  };
+  addColumn("video_url", "TEXT NOT NULL DEFAULT ''");
+  addColumn("video_kind", "TEXT NOT NULL DEFAULT ''");
+  addColumn("video_platform", "TEXT NOT NULL DEFAULT ''");
+  addColumn("video_embed", "TEXT NOT NULL DEFAULT ''");
+  addColumn("video_stream", "TEXT NOT NULL DEFAULT ''");
   return db;
 }
 
 function getDb(): DatabaseSync {
   if (!globalThis.__babyDb) {
-    const db = openDb();
-    seedIfEmpty(db);
-    globalThis.__babyDb = db;
+    globalThis.__babyDb = openDb();
   }
   return globalThis.__babyDb;
-}
-
-function seedIfEmpty(db: DatabaseSync): void {
-  const row = db.prepare("SELECT COUNT(*) AS n FROM collections").get() as { n: number };
-  if (row.n > 0) return;
-  db.exec("BEGIN IMMEDIATE");
-  try {
-    insertSeed(db);
-    db.exec("COMMIT");
-  } catch (err) {
-    db.exec("ROLLBACK");
-    throw err;
-  }
-}
-
-// 仅执行插入，事务由调用方管理，避免嵌套 BEGIN
-function insertSeed(db: DatabaseSync): void {
-  const now = Date.now();
-  const insCol = db.prepare(`
-    INSERT INTO collections (
-      id, title, desc, cat, zones, min_age, max_age, pace, orientation,
-      cover, emoji, from_color, to_color, source, playable, sort_order, created_at, updated_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `);
-  const insEp = db.prepare(`
-    INSERT INTO episodes (
-      id, collection_id, no, title, duration, pace, orientation, file, cover,
-      emoji, from_color, to_color, source, playable, sort_order, created_at, updated_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `);
-
-  SEED_COLLECTIONS.forEach((c, i) => {
-    insCol.run(
-      c.id, c.title, c.desc, JSON.stringify(c.cat), JSON.stringify(c.zones),
-      c.minAge, c.maxAge, c.pace, c.orientation ?? "landscape",
-      c.cover, c.emoji, c.from, c.to, c.source, c.playable ? 1 : 0, i, now, now
-    );
-  });
-  SEED_EPISODES.forEach((e, i) => {
-    insEp.run(
-      e.id, e.collectionId, e.no, e.title, e.duration, e.pace,
-      e.orientation ?? null, e.file, e.cover ?? "",
-      e.emoji ?? null, e.from ?? null, e.to ?? null,
-      e.source, e.playable ? 1 : 0, i, now, now
-    );
-  });
 }
 
 function parseJsonArray<T>(raw: string, fallback: T[]): T[] {
@@ -249,6 +212,9 @@ function rowToCollection(r: CollectionRow): Collection {
 }
 
 function rowToEpisode(r: EpisodeRow): Episode {
+  // 外链分集：对外统一返回服务端代理播放地址 /api/video/<id>，双端无需感知外链细节
+  const vk = r.video_kind || (r.video_url ? "page" : "");
+  const external = Boolean(r.video_url && vk && vk !== "local");
   const ep: Episode = {
     id: r.id,
     collectionId: r.collection_id,
@@ -256,10 +222,17 @@ function rowToEpisode(r: EpisodeRow): Episode {
     title: r.title,
     duration: r.duration,
     pace: r.pace as Episode["pace"],
-    file: r.file,
+    file: external ? `/api/video/${r.id}` : r.file,
     source: r.source,
     playable: Boolean(r.playable),
   };
+  if (external) {
+    ep.videoUrl = r.video_url;
+    ep.videoKind = vk as Episode["videoKind"];
+    if (r.video_platform) ep.videoPlatform = r.video_platform;
+    if (r.video_embed) ep.videoEmbed = r.video_embed;
+    if (r.video_stream) ep.videoStream = r.video_stream;
+  }
   if (r.orientation) ep.orientation = r.orientation as Episode["orientation"];
   if (r.cover) ep.cover = r.cover;
   if (r.emoji) ep.emoji = r.emoji;
@@ -325,8 +298,18 @@ export function updateCollection(id: string, patch: Partial<Collection>): Collec
 }
 
 export function deleteCollection(id: string): boolean {
-  const info = getDb().prepare("DELETE FROM collections WHERE id = ?").run(id);
-  return Number(info.changes) > 0;
+  const db = getDb();
+  // 与后台确认文案一致：删除合集时级联清理其下分集，避免孤儿分集残留
+  db.exec("BEGIN");
+  try {
+    db.prepare("DELETE FROM episodes WHERE collection_id = ?").run(id);
+    const info = db.prepare("DELETE FROM collections WHERE id = ?").run(id);
+    db.exec("COMMIT");
+    return Number(info.changes) > 0;
+  } catch (e) {
+    db.exec("ROLLBACK");
+    throw e;
+  }
 }
 
 // ---------- 分集 ----------
@@ -351,37 +334,60 @@ export function createEpisode(input: Omit<Episode, "id">): Episode {
   const db = getDb();
   const id = uid("ep");
   const now = Date.now();
+  const videoUrl = input.videoUrl ?? "";
+  const videoKind = videoUrl
+    ? input.videoKind && input.videoKind !== "local"
+      ? input.videoKind
+      : "page"
+    : "";
+  // 外链与本地文件互斥：外链分集不落本地 file，读取时统一映射为 /api/video/<id>
+  const external = Boolean(videoUrl);
+  const localFile = external || input.file.startsWith("/api/video/") ? "" : input.file;
   db.prepare(`
     INSERT INTO episodes (
       id, collection_id, no, title, duration, pace, orientation, file, cover,
-      emoji, from_color, to_color, source, playable, sort_order, created_at, updated_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      emoji, from_color, to_color, source, playable, sort_order, created_at, updated_at,
+      video_url, video_kind, video_platform, video_embed, video_stream
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `).run(
     id, input.collectionId, input.no, input.title, input.duration, input.pace,
-    input.orientation ?? null, input.file, input.cover ?? "",
+    input.orientation ?? null, localFile, input.cover ?? "",
     input.emoji ?? null, input.from ?? null, input.to ?? null,
-    input.source, input.playable ? 1 : 0, now, now, now
+    input.source, input.playable ? 1 : 0, now, now, now,
+    videoUrl, videoKind, input.videoPlatform ?? "", input.videoEmbed ?? "", input.videoStream ?? ""
   );
-  return { ...input, id };
+  return getEpisode(id)!;
 }
 
 export function updateEpisode(id: string, patch: Partial<Episode>): Episode | null {
   const current = getEpisode(id);
   if (!current) return null;
   const next: Episode = { ...current, ...patch, id };
+  const videoUrl = next.videoUrl ?? "";
+  const videoKind = videoUrl
+    ? next.videoKind && next.videoKind !== "local"
+      ? next.videoKind
+      : "page"
+    : "";
+  const external = Boolean(videoUrl);
+  const localFile =
+    external || next.file.startsWith("/api/video/") ? "" : next.file;
   getDb().prepare(`
     UPDATE episodes SET
       collection_id = ?, no = ?, title = ?, duration = ?, pace = ?, orientation = ?,
       file = ?, cover = ?, emoji = ?, from_color = ?, to_color = ?, source = ?,
-      playable = ?, updated_at = ?
+      playable = ?, updated_at = ?,
+      video_url = ?, video_kind = ?, video_platform = ?, video_embed = ?, video_stream = ?
     WHERE id = ?
   `).run(
     next.collectionId, next.no, next.title, next.duration, next.pace,
-    next.orientation ?? null, next.file, next.cover ?? "",
+    next.orientation ?? null, localFile, next.cover ?? "",
     next.emoji ?? null, next.from ?? null, next.to ?? null,
-    next.source, next.playable ? 1 : 0, Date.now(), id
+    next.source, next.playable ? 1 : 0, Date.now(),
+    videoUrl, videoKind, next.videoPlatform ?? "", next.videoEmbed ?? "", next.videoStream ?? "",
+    id
   );
-  return next;
+  return getEpisode(id);
 }
 
 export function deleteEpisode(id: string): boolean {
@@ -473,19 +479,6 @@ export function resetDailyUsage(
   getDb()
     .prepare("DELETE FROM daily_usage WHERE device_id = ? AND day_key = ?")
     .run(deviceId, dayKey);
-}
-
-export function resetDemoData(): void {
-  const db = getDb();
-  db.exec("BEGIN IMMEDIATE");
-  try {
-    db.exec("DELETE FROM episodes; DELETE FROM collections;");
-    insertSeed(db);
-    db.exec("COMMIT");
-  } catch (err) {
-    db.exec("ROLLBACK");
-    throw err;
-  }
 }
 
 // ---------- 设备凭证（由后台授权密钥签发，客户端不可自报 deviceId） ----------

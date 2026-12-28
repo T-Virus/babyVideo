@@ -130,6 +130,20 @@ export function clearCookieHeader(): string {
   return `${ADMIN_COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0`;
 }
 
+// ---------- 外链视频代理签名（仅允许代理已解析/已播放列表派生的地址） ----------
+
+export function mediaSignature(payload: string): string {
+  return crypto
+    .createHmac("sha256", adminSecret())
+    .update(`media:${payload}`)
+    .digest("base64url");
+}
+
+export function verifyMediaSignature(payload: string, signature: string): boolean {
+  if (!signature) return false;
+  return safeEqual(signature, mediaSignature(payload));
+}
+
 // ---------- 登录失败限流（进程内，阻止自动化脚本暴力试探） ----------
 
 const attempts = new Map<string, { count: number; resetAt: number }>();

@@ -19,6 +19,7 @@ export async function GET(req: Request) {
       (e) =>
         e.title.toLowerCase().includes(q) ||
         e.file.toLowerCase().includes(q) ||
+        (e.videoUrl ?? "").toLowerCase().includes(q) ||
         e.source.toLowerCase().includes(q)
     );
   }

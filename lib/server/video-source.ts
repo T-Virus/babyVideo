@@ -1,0 +1,1192 @@
+// ============================================================
+// 外链视频接入：解析（直链 / HLS / 平台页面 / 纯净内嵌）+ 服务端代理
+// - 后台填写任意视频资源或平台分享链接，由服务端解析出可播放的视频源
+// - 播放统一走本服务代理：补齐 Referer/UA、转发 Range、改写 HLS 播放列表
+// - 内嵌回退仅渲染平台播放器视频区域：禁止跳转/弹窗，参数关闭推荐、弹幕、相关视频
+// - 代理地址使用 HMAC 签名，避免成为开放代理
+// ============================================================
+
+import crypto from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
+import { probeVideoDuration } from "@/lib/server/media-meta";
+import { uploadRoot } from "@/lib/server/upload";
+import { mediaSignature, verifyMediaSignature } from "@/lib/server/auth";
+
+export type ExternalVideoKind = "direct" | "hls" | "page" | "embed";
+
+export interface ResolvedExternalVideo {
+  url: string; // 规范化后的原始链接
+  kind: ExternalVideoKind;
+  platform: string; // bilibili / youtube / tencent / youku / douyin / generic / ""
+  sourceLabel: string; // 供后台展示的来源描述
+  title: string;
+  durationSec: number | null;
+  coverUrl: string; // 远端封面图
+  cover: string; // 已下载到本地的封面地址（/api/media/covers/...）
+  embedUrl: string; // 纯净内嵌播放器地址
+  streamUrl: string; // 解析出的真实视频源（播放时会重新解析的平台链接仅作参考）
+  note: string;
+}
+
+export class VideoResolveError extends Error {}
+
+const DESKTOP_UA =
+  "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+
+const MEDIA_EXT = /\.(mp4|m4v|webm|mov|ogv|ogg|mkv|flv|ts)(?:[?#]|$)/i;
+const HLS_EXT = /\.m3u8(?:[?#]|$)/i;
+const MAX_HTML_BYTES = 2 * 1024 * 1024;
+const MAX_PLAYLIST_BYTES = 2 * 1024 * 1024;
+const MAX_COVER_BYTES = 5 * 1024 * 1024;
+
+function baseHeaders(extra: Record<string, string> = {}): Record<string, string> {
+  return {
+    "User-Agent": DESKTOP_UA,
+    "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.6",
+    ...extra,
+  };
+}
+
+function fetchWithTimeout(
+  url: string,
+  init: RequestInit = {},
+  ms = 9000
+): Promise<Response> {
+  return fetch(url, {
+    redirect: "follow",
+    ...init,
+    signal: AbortSignal.timeout(ms),
+  });
+}
+
+/** 从后台输入（可能是分享文案）中提取并规范化 http(s) 链接 */
+export function extractUrl(input: string): string {
+  const text = String(input || "").trim();
+  if (!text) throw new VideoResolveError("请填写视频链接");
+  let candidate = "";
+  const m = text.match(/https?:\/\/[^\s<>"'`，。；、）)】]+/i);
+  if (m) candidate = m[0];
+  else if (/^\/\//.test(text)) candidate = `https:${text.split(/\s/)[0]}`;
+  else if (/^[\w-]+(\.[\w-]+)+(\/|$)/.test(text)) candidate = `https://${text.split(/\s/)[0]}`;
+  if (!candidate) throw new VideoResolveError("请输入合法的 http(s) 视频链接");
+  candidate = candidate.replace(/[.,;:!?]+$/g, "");
+  try {
+    const u = new URL(candidate);
+    if (u.protocol !== "http:" && u.protocol !== "https:") {
+      throw new Error("bad protocol");
+    }
+    return u.toString();
+  } catch {
+    throw new VideoResolveError("请输入合法的 http(s) 视频链接");
+  }
+}
+
+function decodeEscaped(s: string): string {
+  return s
+    .replace(/\\u002[fF]/g, "/")
+    .replace(/\\u0026/gi, "&")
+    .replace(/\\u003[dD]/gi, "=")
+    .replace(/\\u003[fF]/gi, "?")
+    .replace(/\\\//g, "/")
+    .replace(/&amp;/g, "&")
+    .replace(/&#x2F;/gi, "/")
+    .replace(/&quot;/g, '"');
+}
+
+function absUrl(raw: string, base: string): string {
+  const s = decodeEscaped(String(raw || "")).trim();
+  if (!s || /^(data|javascript|blob):/i.test(s)) return "";
+  try {
+    const u = new URL(s, base);
+    return u.protocol === "http:" || u.protocol === "https:" ? u.toString() : "";
+  } catch {
+    return "";
+  }
+}
+
+/** 安全读取响应体前 max 字节后取消，避免被超大文件拖垮内存 */
+async function readLimited(res: Response, max: number): Promise<Buffer> {
+  if (!res.body) return Buffer.alloc(0);
+  const reader = res.body.getReader();
+  const chunks: Buffer[] = [];
+  let total = 0;
+  try {
+    while (total < max) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (value && value.length > 0) {
+        chunks.push(Buffer.from(value));
+        total += value.length;
+      }
+    }
+  } catch {
+    // 读取中断时返回已拿到的部分
+  } finally {
+    try {
+      await reader.cancel();
+    } catch {
+      // ignore
+    }
+  }
+  return Buffer.concat(chunks).subarray(0, max);
+}
+
+// ---------- 平台识别 ----------
+
+interface PlatformHint {
+  platform: string;
+  bvid?: string;
+  avid?: string;
+  bangumi?: string;
+  youtubeId?: string;
+  tencentId?: string;
+  youkuId?: string;
+  douyinId?: string;
+  page: number;
+}
+
+function detectPlatform(u: URL): PlatformHint {
+  const host = u.hostname.toLowerCase();
+  const pathname = u.pathname;
+  const page = Math.max(1, Number(u.searchParams.get("p") || 1) || 1);
+
+  if (host === "b23.tv" || host.endsWith("bilibili.com") || host.endsWith("bilibili.tv")) {
+    const text = u.toString();
+    const bvid = text.match(/BV[0-9A-Za-z]{8,}/)?.[0];
+    if (bvid) return { platform: "bilibili", bvid, page };
+    const avid = pathname.match(/\/video\/av(\d+)/i)?.[1];
+    if (avid) return { platform: "bilibili", avid, page };
+    const bangumi = pathname.match(/\/bangumi\/play\/(ep\d+|ss\d+)/i)?.[1];
+    if (bangumi) return { platform: "bilibili", bangumi, page };
+    return { platform: "bilibili", page };
+  }
+  if (host === "youtu.be") {
+    const id = pathname.split("/").filter(Boolean)[0];
+    return { platform: "youtube", youtubeId: id, page };
+  }
+  if (host.endsWith("youtube.com") || host.endsWith("youtube-nocookie.com")) {
+    const id =
+      u.searchParams.get("v") ||
+      pathname.match(/\/(?:embed|shorts|live)\/([0-9A-Za-z_-]{6,})/)?.[1];
+    return { platform: "youtube", youtubeId: id || undefined, page };
+  }
+  if (host.endsWith("v.qq.com")) {
+    const id =
+      pathname.match(/\/x\/(?:page|cover)\/(?:[^/]+\/)?([A-Za-z0-9]+)\.html/)?.[1] ||
+      pathname.match(/\/([A-Za-z0-9]{8,})\.html/)?.[1];
+    if (id) return { platform: "tencent", tencentId: id, page };
+    return { platform: "tencent", page };
+  }
+  if (host.endsWith("youku.com")) {
+    const id =
+      pathname.match(/id_([A-Za-z0-9=]+)\.html/)?.[1] ||
+      pathname.match(/\/embed\/([A-Za-z0-9=]+)/)?.[1];
+    if (id) return { platform: "youku", youkuId: id, page };
+    return { platform: "youku", page };
+  }
+  if (host.endsWith("douyin.com") || host === "v.douyin.com") {
+    const id = pathname.match(/\/(?:video|note)\/(\d+)/)?.[1];
+    return { platform: "douyin", douyinId: id, page };
+  }
+  return { platform: "", page };
+}
+
+function platformReferer(platform: string, fallbackUrl: string): string {
+  const map: Record<string, string> = {
+    bilibili: "https://www.bilibili.com/",
+    youtube: "https://www.youtube.com/",
+    tencent: "https://v.qq.com/",
+    youku: "https://www.youku.com/",
+    douyin: "https://www.douyin.com/",
+  };
+  if (platform && map[platform]) return map[platform];
+  try {
+    return `${new URL(fallbackUrl).origin}/`;
+  } catch {
+    return "";
+  }
+}
+
+export function refererForUrl(url: string, platform?: string): string {
+  return platformReferer(platform || "", url);
+}
+
+function labelOfPlatform(platform: string): string {
+  const map: Record<string, string> = {
+    bilibili: "B站",
+    youtube: "YouTube",
+    tencent: "腾讯视频",
+    youku: "优酷",
+    douyin: "抖音",
+    generic: "网页视频",
+  };
+  return map[platform] || "外链";
+}
+
+// ---------- 纯净内嵌地址 ----------
+
+export function youtubeEmbedUrl(id: string): string {
+  const u = new URL(`https://www.youtube-nocookie.com/embed/${encodeURIComponent(id)}`);
+  u.searchParams.set("autoplay", "0");
+  u.searchParams.set("rel", "0");
+  u.searchParams.set("modestbranding", "1");
+  u.searchParams.set("iv_load_policy", "3");
+  u.searchParams.set("controls", "0");
+  u.searchParams.set("disablekb", "1");
+  u.searchParams.set("playsinline", "1");
+  u.searchParams.set("fs", "1");
+  return u.toString();
+}
+
+const EMBED_HOST_HINTS = [
+  /(^|\.)youtube(-nocookie)?\.com$/i,
+  /(^|\.)youtu\.be$/i,
+  /(^|\.)bilibili\.com$/i,
+  /(^|\.)v\.qq\.com$/i,
+  /(^|\.)youku\.com$/i,
+  /(^|\.)douyin\.com$/i,
+  /(^|\.)iqiyi\.com$/i,
+  /(^|\.)vimeo\.com$/i,
+  /(^|\.)dailymotion\.com$/i,
+  /(^|\.)ixigua\.com$/i,
+  /(^|\.)kuaishou\.com$/i,
+];
+
+function isEmbeddableUrl(u: URL): boolean {
+  const host = u.hostname.toLowerCase();
+  if (EMBED_HOST_HINTS.some((re) => re.test(host))) return true;
+  return /\/(?:embed|player|iframe)(?:\/|$)/i.test(u.pathname);
+}
+
+/** 清洗内嵌地址：关闭弹幕/相关推荐/自动播放，只保留视频播放器本体 */
+function cleanEmbedUrl(raw: string): string {
+  try {
+    const u = new URL(decodeEscaped(raw));
+    if (u.protocol !== "http:" && u.protocol !== "https:") return "";
+    if (!isEmbeddableUrl(u)) return "";
+    const host = u.hostname.toLowerCase();
+    if (
+      host.endsWith("youtube.com") ||
+      host.endsWith("youtube-nocookie.com") ||
+      host === "youtu.be"
+    ) {
+      const id =
+        u.pathname.match(/\/embed\/([^/?#]+)/)?.[1] ||
+        u.searchParams.get("v") ||
+        u.pathname.replace(/^\//, "").split("/")[0];
+      if (id) return youtubeEmbedUrl(id);
+      return "";
+    }
+    u.searchParams.set("danmaku", "0");
+    // 由播放组件在点击播放时统一切换为 autoplay=1
+    u.searchParams.set("autoplay", "0");
+    return u.toString();
+  } catch {
+    return "";
+  }
+}
+
+// ---------- 视频时长探测（远端 Range 抓取 moov/mvhd 或解析 m3u8） ----------
+
+async function probeRemoteDuration(
+  url: string,
+  referer: string,
+  isHls: boolean
+): Promise<number | null> {
+  if (isHls) return probeHlsDuration(url, referer);
+  try {
+    const res = await fetchWithTimeout(
+      url,
+      {
+        headers: baseHeaders({
+          Referer: referer,
+          Accept: "*/*",
+          Range: "bytes=0-6291455",
+          "Accept-Encoding": "identity",
+        }),
+      },
+      8000
+    );
+    if (!res.ok) {
+      await res.body?.cancel().catch(() => {});
+      return null;
+    }
+    const ct = (res.headers.get("content-type") || "").toLowerCase();
+    if (ct.includes("mpegurl")) return probeHlsDuration(url, referer);
+    let total = Number(res.headers.get("content-length") || 0);
+    const contentRange = res.headers.get("content-range");
+    if (res.status === 206 && contentRange) {
+      const m = contentRange.match(/\/(\d+)\s*$/);
+      if (m) total = Number(m[1]);
+    }
+    // 响应支持 Range 时只读取头部片段（faststart 的 mp4 头部即含 moov）
+    if (res.status === 206 || total <= 6 * 1024 * 1024) {
+      const buf = await readLimited(res, 6 * 1024 * 1024);
+      const sec = probeVideoDuration(buf);
+      if (sec) return Math.max(1, Math.round(sec));
+      // moov 在尾部且已拿到完整文件时，上面已解析过，无需再请求
+      if (total > 0 && buf.length >= total) return null;
+    } else {
+      await res.body?.cancel().catch(() => {});
+    }
+    // 再尝试尾部 1.5MB（moov 位于文件末尾的 mp4）
+    const tailRange = total > 0 ? `bytes=${Math.max(0, total - 1536 * 1024)}-${total - 1}` : "bytes=-1572864";
+    const tail = await fetchWithTimeout(
+      url,
+      {
+        headers: baseHeaders({
+          Referer: referer,
+          Accept: "*/*",
+          Range: tailRange,
+          "Accept-Encoding": "identity",
+        }),
+      },
+      8000
+    );
+    if (!tail.ok) {
+      await tail.body?.cancel().catch(() => {});
+      return null;
+    }
+    if (tail.status !== 206) {
+      await tail.body?.cancel().catch(() => {});
+      return null;
+    }
+    const tailBuf = await readLimited(tail, 1572864);
+    const sec = probeVideoDuration(tailBuf);
+    return sec ? Math.max(1, Math.round(sec)) : null;
+  } catch {
+    return null;
+  }
+}
+
+async function probeHlsDuration(
+  url: string,
+  referer: string,
+  depth = 0
+): Promise<number | null> {
+  try {
+    const res = await fetchWithTimeout(
+      url,
+      { headers: baseHeaders({ Referer: referer, Accept: "*/*" }) },
+      8000
+    );
+    if (!res.ok) {
+      await res.body?.cancel().catch(() => {});
+      return null;
+    }
+    const text = (await readLimited(res, MAX_PLAYLIST_BYTES)).toString("utf8");
+    if (!text.includes("#EXTM3U")) return null;
+    if (/#EXT-X-STREAM-INF/i.test(text)) {
+      const lines = text.split(/\r?\n/);
+      let best = "";
+      let bestBw = -1;
+      for (let i = 0; i < lines.length; i += 1) {
+        if (!lines[i].startsWith("#EXT-X-STREAM-INF")) continue;
+        const bw = Number(lines[i].match(/BANDWIDTH=(\d+)/)?.[1] || 0);
+        const next = lines.slice(i + 1).find((l) => l.trim() && !l.startsWith("#"));
+        if (next && bw > bestBw) {
+          bestBw = bw;
+          best = next.trim();
+        }
+      }
+      if (best && depth < 2) {
+        return probeHlsDuration(absUrl(best, url), referer, depth + 1);
+      }
+    }
+    let total = 0;
+    let found = false;
+    for (const m of text.matchAll(/#EXTINF:([\d.]+)/g)) {
+      const v = Number(m[1]);
+      if (Number.isFinite(v) && v > 0) {
+        total += v;
+        found = true;
+      }
+    }
+    return found && total > 0 ? Math.max(1, Math.round(total)) : null;
+  } catch {
+    return null;
+  }
+}
+
+// ---------- 封面下载 ----------
+
+async function downloadCover(coverUrl: string, referer: string): Promise<string> {
+  if (!coverUrl) return "";
+  const abs = absUrl(coverUrl, "https://example.invalid/");
+  if (!abs) return "";
+  try {
+    const res = await fetchWithTimeout(
+      abs,
+      { headers: baseHeaders({ Referer: referer, Accept: "image/*,*/*;q=0.8" }) },
+      7000
+    );
+    if (!res.ok) {
+      await res.body?.cancel().catch(() => {});
+      return "";
+    }
+    const ct = (res.headers.get("content-type") || "").toLowerCase().split(";")[0].trim();
+    if (!ct.startsWith("image/")) {
+      await res.body?.cancel().catch(() => {});
+      return "";
+    }
+    const buf = await readLimited(res, MAX_COVER_BYTES + 1);
+    if (buf.length === 0 || buf.length > MAX_COVER_BYTES) return "";
+    const extMap: Record<string, string> = {
+      "image/jpeg": ".jpg",
+      "image/jpg": ".jpg",
+      "image/png": ".png",
+      "image/webp": ".webp",
+      "image/gif": ".gif",
+    };
+    const ext = extMap[ct] || ".jpg";
+    const dir = path.join(/*turbopackIgnore: true*/ uploadRoot(), "covers");
+    fs.mkdirSync(dir, { recursive: true });
+    const name = `remote-${Date.now().toString(36)}-${crypto.randomBytes(3).toString("hex")}${ext}`;
+    await fs.promises.writeFile(path.join(/*turbopackIgnore: true*/ dir, name), buf);
+    return `/api/media/covers/${name}`;
+  } catch {
+    return "";
+  }
+}
+
+// ---------- 各平台解析 ----------
+
+async function biliJson(url: string): Promise<Record<string, unknown> | null> {
+  try {
+    const res = await fetchWithTimeout(
+      url,
+      {
+        headers: baseHeaders({
+          Referer: "https://www.bilibili.com/",
+          Origin: "https://www.bilibili.com",
+          Accept: "application/json, text/plain, */*",
+        }),
+      },
+      8000
+    );
+    if (!res.ok) {
+      await res.body?.cancel().catch(() => {});
+      return null;
+    }
+    const json = (await res.json()) as { code?: number; data?: Record<string, unknown> };
+    return json && json.code === 0 && json.data ? json.data : null;
+  } catch {
+    return null;
+  }
+}
+
+interface RawResolution {
+  kind: ExternalVideoKind;
+  platform: string;
+  title?: string;
+  durationSec?: number | null;
+  coverUrl?: string;
+  embedUrl?: string;
+  streamUrl?: string;
+  note?: string;
+}
+
+async function resolveBilibili(hint: PlatformHint): Promise<RawResolution | null> {
+  if (hint.bangumi) {
+    const kind = hint.bangumi.startsWith("ep") ? "ep_id" : "season_id";
+    const id = hint.bangumi.replace(/^(ep|ss)/i, "");
+    return {
+      kind: "embed",
+      platform: "bilibili",
+      embedUrl: `https://player.bilibili.com/player.html?${kind}=${encodeURIComponent(id)}&autoplay=0&danmaku=0&high_quality=1`,
+      note: "B站番剧/剧集使用纯净内嵌播放",
+    };
+  }
+  if (!hint.bvid && !hint.avid) return null;
+  const query = hint.bvid ? `bvid=${encodeURIComponent(hint.bvid)}` : `aid=${hint.avid}`;
+  const view = await biliJson(`https://api.bilibili.com/x/web-interface/view?${query}`);
+  const pages = Array.isArray(view?.pages) ? (view?.pages as Record<string, unknown>[]) : [];
+  const p = Math.min(Math.max(1, hint.page || 1), Math.max(1, pages.length));
+  const pageInfo = pages[p - 1] || {};
+  const cid = Number(pageInfo.cid || view?.cid || 0);
+  const bvid = String(view?.bvid || hint.bvid || "");
+  const title = String(view?.title || pageInfo.part || "").slice(0, 120);
+  const durationRaw = Number(pageInfo.duration || view?.duration || 0);
+  const durationSec = durationRaw > 0 ? Math.round(durationRaw) : null;
+  const pic = String(view?.pic || "").replace(/^http:\/\//i, "https://");
+  const embedUrl = bvid
+    ? `https://player.bilibili.com/player.html?bvid=${encodeURIComponent(bvid)}&page=${p}&high_quality=1&danmaku=0&autoplay=0`
+    : "";
+  if (view && bvid && cid) {
+    const playParams = `bvid=${encodeURIComponent(bvid)}&cid=${cid}&qn=64&fnval=1&fnver=0&fourk=0&platform=html5&high_quality=1`;
+    const play = await biliJson(`https://api.bilibili.com/x/player/playurl?${playParams}`);
+    const durl = Array.isArray(play?.durl) ? (play.durl as Record<string, unknown>[]) : [];
+    const stream = String(durl[0]?.url || "");
+    if (stream) {
+      return {
+        kind: "page",
+        platform: "bilibili",
+        title,
+        durationSec,
+        coverUrl: pic,
+        embedUrl,
+        streamUrl: stream,
+        note: "播放时实时解析 B 站视频源并代理输出，仅播放视频画面",
+      };
+    }
+  }
+  if (embedUrl) {
+    return {
+      kind: "embed",
+      platform: "bilibili",
+      title,
+      durationSec,
+      coverUrl: pic,
+      embedUrl,
+      note: "未取到直链，将使用纯净内嵌播放（已关闭弹幕与推荐）",
+    };
+  }
+  return null;
+}
+
+async function youtubeInfo(id: string): Promise<{ title: string; coverUrl: string }> {
+  const fallbackCover = `https://i.ytimg.com/vi/${encodeURIComponent(id)}/hqdefault.jpg`;
+  try {
+    const res = await fetchWithTimeout(
+      `https://www.youtube.com/oembed?url=${encodeURIComponent(
+        `https://www.youtube.com/watch?v=${id}`
+      )}&format=json`,
+      { headers: baseHeaders({ Accept: "application/json" }) },
+      3500
+    );
+    if (res.ok) {
+      const j = (await res.json()) as { title?: string; thumbnail_url?: string };
+      return {
+        title: String(j.title || "").slice(0, 120),
+        coverUrl: String(j.thumbnail_url || fallbackCover),
+      };
+    }
+    await res.body?.cancel().catch(() => {});
+  } catch {
+    // 网络不可达时忽略
+  }
+  return { title: "", coverUrl: fallbackCover };
+}
+
+// ---------- 通用网页抽取 ----------
+
+interface ParsedPage {
+  title: string;
+  coverUrl: string;
+  durationSec: number | null;
+  directCandidates: string[];
+  embedCandidates: string[];
+}
+
+function htmlAttr(tag: string, name: string): string {
+  const m = tag.match(
+    new RegExp(`${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s>]+))`, "i")
+  );
+  return decodeEscaped(m?.[1] ?? m?.[2] ?? m?.[3] ?? "").trim();
+}
+
+function parseIsoDuration(raw: string): number | null {
+  const m = raw
+    .trim()
+    .match(/^PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+(?:\.\d+)?)S)?$/i);
+  if (!m) return null;
+  const sec =
+    Number(m[1] || 0) * 3600 + Number(m[2] || 0) * 60 + Number(m[3] || 0);
+  return sec > 0 ? Math.max(1, Math.round(sec)) : null;
+}
+
+function parsePage(html: string, baseUrl: string): ParsedPage {
+  const metas = new Map<string, string>();
+  for (const m of html.matchAll(/<meta\b[^>]*>/gi)) {
+    const tag = m[0];
+    const key = (
+      htmlAttr(tag, "property") ||
+      htmlAttr(tag, "name") ||
+      htmlAttr(tag, "itemprop")
+    ).toLowerCase();
+    const content = htmlAttr(tag, "content");
+    if (key && content && !metas.has(key)) metas.set(key, content);
+  }
+
+  let title = metas.get("og:title") || metas.get("twitter:title") || "";
+  if (!title) {
+    const tm = html.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
+    if (tm) title = decodeEscaped(tm[1].replace(/<[^>]+>/g, "")).trim();
+  }
+  title = title.replace(/\s+/g, " ").slice(0, 120);
+
+  const coverUrl = absUrl(
+    metas.get("og:image") || metas.get("twitter:image") || "",
+    baseUrl
+  );
+
+  let durationSec: number | null = null;
+  const durRaw =
+    metas.get("og:video:duration") ||
+    metas.get("video:duration") ||
+    metas.get("duration") ||
+    "";
+  if (durRaw) {
+    if (/^PT/i.test(durRaw)) durationSec = parseIsoDuration(durRaw);
+    else {
+      const n = Number(durRaw);
+      if (Number.isFinite(n) && n > 0 && n < 24 * 3600) durationSec = Math.round(n);
+    }
+  }
+  if (!durationSec) {
+    const iso = html.match(/"duration"\s*:\s*"(PT[^"]+)"/);
+    if (iso) durationSec = parseIsoDuration(iso[1]);
+  }
+
+  const direct: string[] = [];
+  const seen = new Set<string>();
+  const addDirect = (raw: string) => {
+    const abs = absUrl(raw, baseUrl);
+    if (!abs || seen.has(abs)) return;
+    if (/\.(?:js|css|png|jpe?g|webp|gif|svg|ico|json|html?|php)(?:[?#]|$)/i.test(abs)) return;
+    seen.add(abs);
+    direct.push(abs);
+  };
+
+  for (const key of [
+    "og:video",
+    "og:video:url",
+    "og:video:secure_url",
+    "twitter:player:stream",
+  ]) {
+    const v = metas.get(key);
+    if (v) addDirect(v);
+  }
+  for (const m of html.matchAll(
+    /<script[^>]*application\/ld\+json[^>]*>([\s\S]*?)<\/script>/gi
+  )) {
+    const block = decodeEscaped(m[1]);
+    for (const vm of block.matchAll(/"contentUrl"\s*:\s*"([^"]+)"/g)) {
+      addDirect(vm[1]);
+    }
+  }
+  for (const m of html.matchAll(/<(?:video|source)\b[^>]*>/gi)) {
+    const src = htmlAttr(m[0], "src");
+    if (src) addDirect(src);
+    const dataSrc = htmlAttr(m[0], "data-src");
+    if (dataSrc) addDirect(dataSrc);
+  }
+  const keyPatterns = [
+    /"play_addr"\s*:\s*\{[\s\S]{0,400}?"url_list"\s*:\s*\[\s*"([^"]+)"/g,
+    /"playAddr"\s*:\s*\{[\s\S]{0,400}?"url_list"\s*:\s*\[\s*"([^"]+)"/g,
+    /"(?:mainM3u8|hlsUrl|m3u8Url|masterUrl|playUrl|play_url|playApi|videoUrl|video_url|srcUrl|contentUrl)"\s*:\s*"([^"]+)"/g,
+  ];
+  for (const re of keyPatterns) {
+    for (const m of html.matchAll(re)) addDirect(decodeEscaped(m[1]));
+  }
+
+  const embeds: string[] = [];
+  const embedSeen = new Set<string>();
+  const addEmbed = (raw: string) => {
+    const abs = absUrl(raw, baseUrl);
+    if (!abs || embedSeen.has(abs)) return;
+    embedSeen.add(abs);
+    embeds.push(abs);
+  };
+  for (const key of ["og:video:iframe", "twitter:player", "embedurl"]) {
+    const v = metas.get(key);
+    if (v) addEmbed(v);
+  }
+  for (const m of html.matchAll(/<iframe\b[^>]*>/gi)) {
+    const src = htmlAttr(m[0], "src");
+    if (src) addEmbed(src);
+    const dataSrc = htmlAttr(m[0], "data-src");
+    if (dataSrc) addEmbed(dataSrc);
+  }
+
+  return { title, coverUrl, durationSec, directCandidates: direct, embedCandidates: embeds };
+}
+
+type CandidateCheck =
+  | { ok: true; kind: "direct" | "hls" }
+  | { ok: false };
+
+async function inspectMediaCandidate(
+  candidate: string,
+  referer: string
+): Promise<CandidateCheck> {
+  if (!/^https?:\/\//i.test(candidate)) return { ok: false };
+  if (HLS_EXT.test(candidate)) return { ok: true, kind: "hls" };
+  try {
+    const res = await fetchWithTimeout(
+      candidate,
+      {
+        headers: baseHeaders({
+          Referer: referer,
+          Accept: "*/*",
+          Range: "bytes=0-4095",
+          "Accept-Encoding": "identity",
+        }),
+      },
+      7000
+    );
+    const ct = (res.headers.get("content-type") || "").toLowerCase();
+    const finalUrl = res.url || candidate;
+    if (ct.includes("mpegurl") || HLS_EXT.test(finalUrl)) {
+      await res.body?.cancel().catch(() => {});
+      return { ok: true, kind: "hls" };
+    }
+    if (ct.startsWith("video/") || MEDIA_EXT.test(finalUrl)) {
+      await res.body?.cancel().catch(() => {});
+      return { ok: true, kind: "direct" };
+    }
+    if (res.ok) {
+      const buf = await readLimited(res, 4096);
+      const head = buf.subarray(0, 64).toString("latin1");
+      if (head.includes("#EXTM3U")) return { ok: true, kind: "hls" };
+      if (buf.length >= 12 && buf.toString("latin1", 4, 8) === "ftyp") {
+        return { ok: true, kind: "direct" };
+      }
+      if (buf.length >= 4 && buf.readUInt32BE(0) === 0x1a45dfa3) {
+        return { ok: true, kind: "direct" };
+      }
+      return { ok: false };
+    }
+    await res.body?.cancel().catch(() => {});
+    return { ok: false };
+  } catch {
+    return { ok: false };
+  }
+}
+
+// ---------- 解析主流程 ----------
+
+async function followRedirects(url: string): Promise<string> {
+  try {
+    const res = await fetchWithTimeout(
+      url,
+      { headers: baseHeaders({ Referer: `${new URL(url).origin}/` }) },
+      8000
+    );
+    const finalUrl = res.url || url;
+    await res.body?.cancel().catch(() => {});
+    return finalUrl;
+  } catch {
+    return url;
+  }
+}
+
+interface ResolveOptions {
+  saveCover?: boolean;
+}
+
+async function resolveCore(input: string, opts: ResolveOptions = {}): Promise<ResolvedExternalVideo> {
+  let normalized = extractUrl(input);
+  let u = new URL(normalized);
+  let hint = detectPlatform(u);
+
+  const needsShortResolve =
+    (hint.platform === "bilibili" && !hint.bvid && !hint.avid && !hint.bangumi) ||
+    (hint.platform === "douyin" && !hint.douyinId) ||
+    (hint.platform === "tencent" && !hint.tencentId) ||
+    (hint.platform === "youku" && !hint.youkuId);
+  if (needsShortResolve && /^https?:$/.test(u.protocol)) {
+    const finalUrl = await followRedirects(normalized);
+    if (finalUrl && finalUrl !== normalized) {
+      normalized = finalUrl;
+      u = new URL(normalized);
+      hint = detectPlatform(u);
+    }
+  }
+
+  let raw: RawResolution | null = null;
+
+  // 1) 已知平台专用解析
+  if (hint.platform === "youtube" && hint.youtubeId) {
+    const info = await youtubeInfo(hint.youtubeId);
+    raw = {
+      kind: "embed",
+      platform: "youtube",
+      title: info.title,
+      coverUrl: info.coverUrl,
+      embedUrl: youtubeEmbedUrl(hint.youtubeId),
+      note: "YouTube 通过纯净内嵌播放（已关闭推荐与平台标识，仅显示视频画面）",
+    };
+  } else if (hint.platform === "bilibili") {
+    raw = await resolveBilibili(hint);
+  } else if (hint.platform === "tencent" && hint.tencentId) {
+    raw = {
+      kind: "embed",
+      platform: "tencent",
+      embedUrl: `https://v.qq.com/txp/iframe/player.html?vid=${encodeURIComponent(
+        hint.tencentId
+      )}&autoplay=0`,
+      note: "腾讯视频通过纯净内嵌播放，仅显示视频画面",
+    };
+  } else if (hint.platform === "youku" && hint.youkuId) {
+    raw = {
+      kind: "embed",
+      platform: "youku",
+      embedUrl: `https://player.youku.com/embed/${encodeURIComponent(
+        hint.youkuId
+      )}?autoplay=0`,
+      note: "优酷通过纯净内嵌播放，仅显示视频画面",
+    };
+  } else if (hint.platform === "douyin" && hint.douyinId) {
+    raw = {
+      kind: "embed",
+      platform: "douyin",
+      embedUrl: `https://open.douyin.com/player/video?vid=${encodeURIComponent(
+        hint.douyinId
+      )}&autoplay=0`,
+      note: "抖音通过纯净内嵌播放，仅显示视频画面",
+    };
+  }
+
+  // 2) 直链 / HLS 扩展名
+  if (!raw) {
+    const extKind: "hls" | "direct" | "" = HLS_EXT.test(u.pathname)
+      ? "hls"
+      : MEDIA_EXT.test(u.pathname)
+      ? "direct"
+      : "";
+    if (extKind) {
+      const referer = platformReferer(hint.platform, normalized);
+      const durationSec = await probeRemoteDuration(normalized, referer, extKind === "hls");
+      raw = {
+        kind: extKind,
+        platform: hint.platform,
+        title: decodeURIComponent(u.pathname.split("/").filter(Boolean).pop() || "").slice(0, 120),
+        durationSec,
+        streamUrl: normalized,
+        note:
+          extKind === "hls"
+            ? "HLS 流由服务端代理并改写分片地址，仅输出视频源"
+            : "视频直链由服务端代理转发（自动补齐请求头与 Range）",
+      };
+    }
+  }
+
+  // 3) 通用探测：未知资源或网页链接
+  if (!raw) {
+    let res: Response | null = null;
+    try {
+      res = await fetchWithTimeout(
+        normalized,
+        { headers: baseHeaders({ Referer: `${u.origin}/` }) },
+        10000
+      );
+    } catch {
+      res = null;
+    }
+    if (!res) {
+      throw new VideoResolveError("链接无法访问，请检查网络或链接是否正确");
+    }
+    if (!res.ok && res.status >= 400) {
+      await res.body?.cancel().catch(() => {});
+      throw new VideoResolveError(`链接无法访问（HTTP ${res.status}）`);
+    }
+    const ct = (res.headers.get("content-type") || "").toLowerCase();
+    const finalUrl = res.url || normalized;
+    const isHtml = ct.includes("text/html") || ct.includes("application/xhtml") || ct === "";
+    if (!isHtml) {
+      if (ct.startsWith("video/") || ct.includes("mpegurl")) {
+        await res.body?.cancel().catch(() => {});
+        const isHls = ct.includes("mpegurl") || HLS_EXT.test(finalUrl);
+        const referer = `${u.origin}/`;
+        const durationSec = await probeRemoteDuration(finalUrl, referer, isHls);
+        raw = {
+          kind: isHls ? "hls" : "direct",
+          platform: hint.platform,
+          title: decodeURIComponent(
+            new URL(finalUrl).pathname.split("/").filter(Boolean).pop() || ""
+          ).slice(0, 120),
+          durationSec,
+          streamUrl: finalUrl,
+          note: isHls ? "HLS 流由服务端代理并改写分片地址" : "视频资源由服务端代理转发",
+        };
+      } else {
+        const buf = await readLimited(res, 4096);
+        const head = buf.subarray(0, 64).toString("latin1");
+        const isHls = head.includes("#EXTM3U");
+        const isMp4 = buf.length >= 12 && buf.toString("latin1", 4, 8) === "ftyp";
+        const isWebm = buf.length >= 4 && buf.readUInt32BE(0) === 0x1a45dfa3;
+        if (isHls || isMp4 || isWebm) {
+          const referer = `${u.origin}/`;
+          const durationSec = await probeRemoteDuration(finalUrl, referer, isHls);
+          raw = {
+            kind: isHls ? "hls" : "direct",
+            platform: hint.platform,
+            durationSec,
+            streamUrl: finalUrl,
+            note: isHls ? "HLS 流由服务端代理并改写分片地址" : "视频资源由服务端代理转发",
+          };
+        } else {
+          throw new VideoResolveError(
+            "该链接不是可识别的视频资源（需要 MP4 / WebM / M3U8 或平台视频页面）"
+          );
+        }
+      }
+    } else {
+      const html = (await readLimited(res, MAX_HTML_BYTES)).toString("utf8");
+      const parsed = parsePage(html, finalUrl);
+      const pageReferer = `${u.origin}/`;
+      for (const candidate of parsed.directCandidates.slice(0, 8)) {
+        const check = await inspectMediaCandidate(candidate, pageReferer);
+        if (!check.ok) continue;
+        const durationSec =
+          parsed.durationSec ??
+          (await probeRemoteDuration(candidate, pageReferer, check.kind === "hls"));
+        let embedUrl = "";
+        for (const em of parsed.embedCandidates) {
+          const clean = cleanEmbedUrl(em);
+          if (clean) {
+            embedUrl = clean;
+            break;
+          }
+        }
+        raw = {
+          kind: "page",
+          platform: hint.platform || "generic",
+          title: parsed.title,
+          durationSec,
+          coverUrl: parsed.coverUrl,
+          embedUrl,
+          streamUrl: candidate,
+          note: "已从网页解析出视频源，播放时由服务端代理输出",
+        };
+        break;
+      }
+      if (!raw) {
+        for (const em of parsed.embedCandidates) {
+          const clean = cleanEmbedUrl(em);
+          if (clean) {
+            raw = {
+              kind: "embed",
+              platform: hint.platform || "generic",
+              title: parsed.title,
+              durationSec: parsed.durationSec,
+              coverUrl: parsed.coverUrl,
+              embedUrl: clean,
+              note: "未解析出视频直链，使用纯净内嵌播放（仅显示视频画面）",
+            };
+            break;
+          }
+        }
+      }
+      if (!raw) {
+        throw new VideoResolveError(
+          "未能从该网页解析出视频源或可内嵌播放器，请改用视频直链（.mp4 / .m3u8）"
+        );
+      }
+    }
+  }
+
+  const platform = raw.platform || "";
+  const coverUrl = raw.coverUrl || "";
+  let cover = "";
+  if (opts.saveCover && coverUrl) {
+    cover = await downloadCover(coverUrl, platformReferer(platform, normalized));
+  }
+  const kind = raw.kind;
+  const sourceLabel =
+    kind === "direct"
+      ? "外链直链"
+      : kind === "hls"
+      ? "外链 HLS"
+      : `${kind === "embed" ? "平台内嵌" : "平台解析"} · ${labelOfPlatform(platform || "generic")}`;
+  return {
+    url: normalized,
+    kind,
+    platform: platform || (kind === "direct" || kind === "hls" ? "" : "generic"),
+    sourceLabel,
+    title: raw.title || "",
+    durationSec: raw.durationSec && raw.durationSec > 0 ? Math.round(raw.durationSec) : null,
+    coverUrl,
+    cover,
+    embedUrl: raw.embedUrl || "",
+    streamUrl: raw.streamUrl || "",
+    note: raw.note || "",
+  };
+}
+
+export async function resolveExternalVideo(
+  input: string,
+  opts: ResolveOptions = { saveCover: true }
+): Promise<ResolvedExternalVideo> {
+  return resolveCore(input, opts);
+}
+
+// ---------- 播放期解析（带短缓存，兼容平台地址时效） ----------
+
+const playCache = new Map<string, { at: number; stream: string }>();
+const PLAY_CACHE_TTL_MS = 2 * 60 * 1000;
+const PLAY_CACHE_MAX = 120;
+
+export async function resolvePlaybackStream(url: string): Promise<string> {
+  const now = Date.now();
+  const hit = playCache.get(url);
+  if (hit && now - hit.at < PLAY_CACHE_TTL_MS) return hit.stream;
+  let stream = "";
+  try {
+    const resolved = await resolveCore(url, { saveCover: false });
+    if (
+      resolved.streamUrl &&
+      (resolved.kind === "direct" || resolved.kind === "hls" || resolved.kind === "page")
+    ) {
+      stream = resolved.streamUrl;
+    }
+  } catch {
+    stream = "";
+  }
+  if (stream) {
+    if (playCache.size >= PLAY_CACHE_MAX) playCache.clear();
+    playCache.set(url, { at: now, stream });
+  }
+  return stream;
+}
+
+// ---------- 签名代理与 HLS 改写 ----------
+
+export function signedStreamUrl(target: string, referer = ""): string {
+  const u = Buffer.from(target, "utf8").toString("base64url");
+  const r = referer ? Buffer.from(referer, "utf8").toString("base64url") : "";
+  const sig = mediaSignature(`${target}\n${referer}`);
+  return `/api/video/stream?u=${u}${r ? `&r=${r}` : ""}&s=${sig}`;
+}
+
+export function verifyStreamParams(
+  u: string,
+  r: string,
+  s: string
+): { url: string; referer: string } | null {
+  try {
+    if (!u || !s) return null;
+    const target = Buffer.from(u, "base64url").toString("utf8");
+    if (!/^https?:\/\//i.test(target) || target.length > 4096) return null;
+    const referer = r ? Buffer.from(r, "base64url").toString("utf8") : "";
+    if (referer && !/^https?:\/\//i.test(referer)) return null;
+    if (!verifyMediaSignature(`${target}\n${referer}`, s)) return null;
+    return { url: target, referer };
+  } catch {
+    return null;
+  }
+}
+
+function guessContentType(url: string, ct: string): string {
+  if (ct && ct !== "application/octet-stream") return ct;
+  const ext = (url.split(/[?#]/)[0].match(/\.([a-z0-9]+)$/i)?.[1] || "").toLowerCase();
+  const map: Record<string, string> = {
+    mp4: "video/mp4",
+    m4v: "video/x-m4v",
+    webm: "video/webm",
+    mov: "video/quicktime",
+    ogv: "video/ogg",
+    ogg: "video/ogg",
+    ts: "video/mp2t",
+    m3u8: "application/vnd.apple.mpegurl",
+  };
+  return map[ext] || "application/octet-stream";
+}
+
+function rewritePlaylist(text: string, playlistUrl: string, referer: string): string {
+  return text
+    .split(/\r?\n/)
+    .map((line) => {
+      const t = line.trim();
+      if (!t) return line;
+      if (t.startsWith("#")) {
+        // #EXT-X-KEY / #EXT-X-MAP / #EXT-X-MEDIA 等标签里的 URI 同步改写
+        return line.replace(/URI="([^"]+)"/g, (_m, uri: string) => {
+          const abs = absUrl(uri, playlistUrl);
+          if (!abs) return `URI="${uri}"`;
+          return `URI="${signedStreamUrl(abs, referer)}"`;
+        });
+      }
+      const abs = absUrl(t, playlistUrl);
+      if (!abs) return line;
+      return signedStreamUrl(abs, referer);
+    })
+    .join("\n");
+}
+
+/**
+ * 代理远端视频源：转发 Range、补齐 Referer/UA、HLS 播放列表改写为签名分片地址
+ */
+export async function proxyRemote(
+  target: string,
+  req: Request,
+  referer = ""
+): Promise<Response> {
+  let targetUrl: URL;
+  try {
+    targetUrl = new URL(target);
+  } catch {
+    return new Response("Bad target", { status: 400 });
+  }
+  if (targetUrl.protocol !== "http:" && targetUrl.protocol !== "https:") {
+    return new Response("Bad target", { status: 400 });
+  }
+  const headers = baseHeaders({
+    Referer: referer || `${targetUrl.origin}/`,
+    Accept: "*/*",
+    "Accept-Encoding": "identity",
+  });
+  const range = req.headers.get("range");
+  if (range) headers.Range = range;
+
+  let upstream: Response;
+  try {
+    upstream = await fetch(target, {
+      method: "GET",
+      redirect: "follow",
+      headers,
+      signal: req.signal,
+    });
+  } catch {
+    return new Response("Upstream fetch failed", { status: 502 });
+  }
+  if (!upstream.ok && upstream.status !== 206) {
+    await upstream.body?.cancel().catch(() => {});
+    return new Response(`Upstream error ${upstream.status}`, { status: 502 });
+  }
+
+  const ct = (upstream.headers.get("content-type") || "").toLowerCase();
+  const finalUrl = upstream.url || target;
+  const looksPlaylist =
+    ct.includes("mpegurl") ||
+    HLS_EXT.test(finalUrl) ||
+    (/octet-stream/.test(ct) && HLS_EXT.test(target));
+
+  if (looksPlaylist) {
+    const buf = await readLimited(upstream, MAX_PLAYLIST_BYTES);
+    const text = buf.toString("utf8");
+    if (text.trimStart().startsWith("#EXTM3U")) {
+      const rewritten = rewritePlaylist(text, finalUrl, referer);
+      return new Response(rewritten, {
+        status: 200,
+        headers: {
+          "Content-Type": "application/vnd.apple.mpegurl; charset=utf-8",
+          "Cache-Control": "no-store",
+          "Access-Control-Allow-Origin": "*",
+        },
+      });
+    }
+    return new Response(new Uint8Array(buf), {
+      status: 200,
+      headers: {
+        "Content-Type": guessContentType(finalUrl, ct),
+        "Cache-Control": "no-store",
+        "Access-Control-Allow-Origin": "*",
+      },
+    });
+  }
+
+  const outHeaders = new Headers();
+  outHeaders.set("Content-Type", guessContentType(finalUrl, ct));
+  const len = upstream.headers.get("content-length");
+  if (len) outHeaders.set("Content-Length", len);
+  const cr = upstream.headers.get("content-range");
+  if (cr) outHeaders.set("Content-Range", cr);
+  outHeaders.set("Accept-Ranges", upstream.headers.get("accept-ranges") || "bytes");
+  outHeaders.set("Cache-Control", "private, max-age=0, no-store");
+  outHeaders.set("Access-Control-Allow-Origin", "*");
+  outHeaders.set("X-Content-Type-Options", "nosniff");
+  return new Response(upstream.body, { status: upstream.status, headers: outHeaders });
+}

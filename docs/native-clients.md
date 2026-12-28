@@ -15,8 +15,8 @@ npm run build
 npm run start        # http://localhost:3000
 ```
 
-- 数据库与上传文件位于 `data/`（已 gitignore），首次启动自动建表并写入 14 个合集 / 33 个分集演示数据。
-- 管理后台 `/admin` 上传的封面与视频，通过 `/api/media/...` 提供给原生端播放。
+- 数据库与上传文件位于 `data/`（已 gitignore），首次启动自动建表，**不写入任何演示数据**，内容全部由后台上传导入。
+- 管理后台 `/admin` 上传的封面与视频，通过 `/api/media/...` 提供给原生端播放；后台填写的外链视频由服务端解析并统一以 `/api/video/<分集ID>` 代理输出，原生端与浏览器共用同一播放地址。
 - **后台授权密钥（无 PIN）**：未设置 `BABY_ADMIN_KEY` 时，首次启动自动生成 512-bit 复杂随机密钥（64 字节 → 86 字符 base64url）写入 `data/admin-key.txt`（权限 0600）；设置 `BABY_ADMIN_KEY` 可覆盖。粘贴到 `/admin` 或原生端调用 `/api/auth/login` 换取 7 天签名令牌（Web 写 HttpOnly Cookie，原生端保存后用 `X-Admin-Token`）；也可在写接口直接传 `X-Admin-Key: <授权密钥>`。
 - **AI 攻击拦截**：`proxy.ts` + `lib/server/ai-guard.ts` 在所有页面与 API 前拦截 AI/LLM 爬虫、漏洞扫描器 UA、常见探测路径（`.env`/`.git`/`wp-*`/`xmlrpc.php` 等），并按 IP 分级限流（读 600/分、写 120/分、登录 30/分）；返回 403/429 与 `X-Robots-Tag: noindex, nofollow`。浏览器与 Android/鸿蒙原生端不受影响，本机 curl 诊断放行。
 
@@ -38,17 +38,20 @@ npm run start        # http://localhost:3000
 | `/api/devices`、`/api/devices/[id]` | GET / DELETE（需后台令牌） | — | 设备列表 / 解绑 |
 | `/api/collections`、`/api/episodes` | GET / POST / PATCH / DELETE | 管理端使用 | 合集 / 分集 CRUD |
 | `/api/upload` | POST | multipart：`kind=cover\|video`、`file` | `{ url, name, size, kind, durationSec? }` |
+| `/api/video/resolve` | POST（需后台令牌） | `{ url }`（直链 / HLS / 平台分享链接或文案） | 解析结果 `{ url, kind, platform, sourceLabel, title, durationSec, coverUrl, cover, embedUrl, streamUrl, note }` |
+| `/api/video/[id]` | GET | 分集 ID，支持 `Range`（206） | 外链视频代理流；HLS 播放列表自动改写为签名分片；`kind=embed` 返回 415 |
+| `/api/video/stream` | GET | `u`（base64url 目标）、`r`（Referer）、`s`（HMAC 签名） | 仅代理已解析 / HLS 派生的签名地址，未签名或伪造签名返回 403 |
 | `/api/media/[...path]` | GET | 支持 `Range`（206） | 封面 / 视频流 |
-| `/api/reset-demo` | POST | — | 恢复演示数据 |
 
 ### 原生端兼容约定
 
 - **`/api/settings` 同时提供 `POST` 别名**：Android `HttpURLConnection` 不支持 `PATCH`，鸿蒙 `http.RequestMethod` 也不含 `PATCH`；原生端统一用 `POST /api/settings`，与 `PATCH` 行为完全一致。
-- **后台授权**：所有写接口（设置、合集/分集 CRUD、上传、重置演示数据）需 `X-Admin-Token`（或 `X-Admin-Key` 直传授权密钥）或后台 Cookie；原生端在引导页或设置页粘贴授权密钥调用 `/api/auth/login` 换取令牌并本地保存，切换服务端地址时清除令牌。
+- **后台授权**：所有写接口（设置、合集/分集 CRUD、上传）需 `X-Admin-Token`（或 `X-Admin-Key` 直传授权密钥）或后台 Cookie；原生端在引导页或设置页粘贴授权密钥调用 `/api/auth/login` 换取令牌并本地保存，切换服务端地址时清除令牌。
 - **设备身份以服务端凭证为准**：`X-Device-Id` 与 `deviceId` 参数不再被采信；未配对客户端统一落到 `default` 共享家庭额度，无法靠换 ID 或清缓存重置限额。在 `/admin` →「设备管理」签发 `deviceToken` 后，原生端填入「设置 → 专属设备凭证」，之后请求带 `X-Device-Token` 即拥有独立限额。
 - **时间以服务端为准**：请求体里的 `dayKey` 一律忽略，服务端只按当天记账；原生端回到前台时若本地日期与 `settings.dayKey` 不一致会重新 `bootstrap`。
 - **闸门是唯一权威**：两端起播前必须调用 `/api/gate/evaluate`；本地 `Core` 规则只用于首页/合集页的展示过滤，不参与最终放行。三端共用 `shared/rule-vectors.tsv` 校验规则一致性。
-- **演示数据兼容**：`file` 以 `/api/media/` 或 `http(s)://` 开头时走真实播放器；`/data/baby/...` 等演示路径走封面动效模拟播放（与 Web 端逻辑一致）。
+- **媒体播放**：`file` 以 `/api/media/`、`/api/video/` 或 `http(s)://` 开头时走真实播放器；其他空/非流媒体路径仅显示封面，不进入模拟播放。
+- **外链视频**：后台解析后外链分集的 `file` 统一为 `/api/video/<分集ID>`，同时附带 `videoKind`（`direct` / `hls` / `page` / `embed`）、`videoPlatform`、`videoEmbed` 等字段；代理会自动补齐 `Referer`/`User-Agent`、透传 `Range`，HLS 播放列表改写为签名分片地址。Android ExoPlayer 可直接播放直链与 HLS；HarmonyOS `Video` 组件对 HLS 的支持取决于系统解码能力，直链代理通用。`videoKind=embed` 的平台内嵌（仅视频画面、无平台 UI）目前只在 Web 播放页受支持；原生端请求 `/api/video/<id>` 会收到 415 并显示「视频加载失败」，这类分集建议改用直链 / HLS 或在 Web 播放页观看。
 
 ## 3. Android 工程（`android/`）
 

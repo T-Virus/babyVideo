@@ -7,6 +7,7 @@ import {
   getCategory,
   coverOf,
   fmtDuration,
+  videoKindLabel,
   type Collection,
   type Episode,
   type Zone,
@@ -14,12 +15,14 @@ import {
 import { useContent } from "@/lib/content-context";
 import { Cover } from "@/components/Cover";
 import { CollectionForm, EpisodeForm } from "@/components/admin-forms";
-import { AdminGate } from "@/components/admin-gate";
+import { AdminGate, DevicePanel } from "@/components/admin-gate";
+import { VideoPreviewModal } from "@/components/video-preview";
+import { useParentAuth } from "@/lib/parent-auth";
 
 const ZONE_COLOR: Record<Zone, string> = {
-  启蒙: "#1dd1a1",
-  探索: "#ff9f43",
-  进阶: "#54a0ff",
+  启蒙: "#2E8B62",
+  探索: "#2F80ED",
+  进阶: "#6A5AE0",
 };
 
 type BindFilter = "all" | "bound" | "pending";
@@ -47,8 +50,9 @@ function AdminConsole() {
     deleteEpisode,
     episodesOf,
     boundCountOf,
-    resetDemo,
   } = useContent();
+  const { logout } = useParentAuth();
+  const [showDevices, setShowDevices] = useState(false);
 
   const [activeCat, setActiveCat] = useState<string>("all");
   const [tab, setTab] = useState<"collections" | "episodes">("collections");
@@ -67,6 +71,7 @@ function AdminConsole() {
   }>({ open: false });
 
   const [confirmState, setConfirmState] = useState<ConfirmState>(null);
+  const [previewEp, setPreviewEp] = useState<Episode | null>(null);
   const [apiError, setApiError] = useState("");
   const searchRef = useRef<HTMLInputElement>(null);
 
@@ -79,8 +84,6 @@ function AdminConsole() {
       .catch((e) => setApiError(e instanceof Error ? e.message : "操作失败，请重试"));
   };
 
-  const bound = episodes.filter((e) => e.file && e.playable).length;
-  const pending = episodes.length - bound;
   const tokens = q.trim().toLowerCase().split(/\s+/).filter(Boolean);
   const hit = (text: string) => {
     const s = text.toLowerCase();
@@ -105,7 +108,12 @@ function AdminConsole() {
           .map((cat) => `${cat!.emoji} ${cat!.name}`)
           .join(" ");
         const epsText = episodesOf(c.id)
-          .map((e) => `第${e.no}集 ${e.title} ${e.file ?? ""}`)
+          .map(
+            (e) =>
+              `第${e.no}集 ${e.title} ${e.videoUrl ?? e.file ?? ""} ${
+                e.videoUrl ? videoKindLabel(e.videoKind, e.videoPlatform) : ""
+              }`
+          )
           .join(" ");
         return hit(
           [
@@ -114,7 +122,7 @@ function AdminConsole() {
             catNames,
             c.zones.join(" "),
             `${c.minAge} ${c.maxAge} 月`,
-            c.cover ? "已上传封面" : "内置演示封面",
+            c.cover ? "已上传封面" : "默认封面",
             epsText,
           ].join(" ")
         );
@@ -140,6 +148,8 @@ function AdminConsole() {
             c?.title ?? "",
             c?.emoji ?? "",
             e.file ?? "",
+            e.videoUrl ?? "",
+            e.videoUrl ? videoKindLabel(e.videoKind, e.videoPlatform) : "",
             e.pace,
             canPlay ? "已绑定" : "待绑定",
           ].join(" ")
@@ -162,13 +172,6 @@ function AdminConsole() {
   const switchTab = (next: "collections" | "episodes") => {
     setTab(next);
     if (next === "collections") setBindFilter("all");
-  };
-
-  const jumpTo = (kind: BindFilter) => {
-    setTab("episodes");
-    setBindFilter(kind);
-    setActiveCat("all");
-    setQ("");
   };
 
   const openAddEpisode = (collectionId?: string) => {
@@ -205,174 +208,125 @@ function AdminConsole() {
     setConfirmState({
       title: "删除分集",
       desc: `确定删除「第 ${e.no} 集 · ${e.title}」吗？`,
-      detail: "已绑定的本地视频信息会一并移除，删除后不可恢复。",
+      detail: "已绑定的视频信息（本地文件或外链配置）会一并移除，删除后不可恢复。",
       confirmLabel: "确认删除",
       danger: true,
       onConfirm: () => runApi(() => deleteEpisode(e.id)),
     });
   };
 
-  const onResetDemo = () => {
-    setConfirmState({
-      title: "恢复演示数据",
-      desc: "确定恢复为初始演示数据吗？",
-      detail: "新建的合集、分集及封面修改将被清除，且不可恢复。",
-      confirmLabel: "确认恢复",
-      danger: true,
-      onConfirm: () => runApi(() => resetDemo()),
-    });
-  };
-
   return (
-    <main className="min-h-screen bg-[#f4f6fa] text-slate-700">
+    <main className="admin-shell bg-[#f4f6fa] text-slate-700">
       {(apiError || error) && (
-        <div className="bg-red-50 border-b border-red-200 text-red-600 text-xs font-bold px-4 py-2.5 flex items-center gap-2">
+        <div className="shrink-0 bg-red-50 border-b border-red-200 text-red-600 text-xs font-bold px-4 py-2 flex items-center gap-2">
           <span>⚠️ {apiError || error}</span>
           <button onClick={() => { setApiError(""); void refresh(); }} className="ml-auto underline">
             重试
           </button>
         </div>
       )}
-      {/* 顶部栏 */}
-      <header className="sticky top-0 z-20 bg-white/95 backdrop-blur border-b border-slate-200/80">
-        <div className="max-w-[1360px] mx-auto px-3 sm:px-5 min-h-14 sm:min-h-16 py-2.5 flex items-center gap-2 sm:gap-3 flex-wrap">
-          <div className="flex items-center gap-2.5">
-            <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-orange-400 to-amber-500 flex items-center justify-center text-lg">
-              🎬
-            </div>
-            <div>
-              <h1 className="text-base font-extrabold text-slate-800 leading-tight">
-                宝宝动画
-              </h1>
-              <p className="text-[11px] text-slate-400 leading-tight">
-                内容管理后台
-              </p>
-            </div>
+      {/* 固定头部横条 */}
+      <header className="shrink-0 h-14 sm:h-16 bg-white border-b border-slate-200/80 px-3 sm:px-5 flex items-center gap-2 sm:gap-3 overflow-x-auto [&::-webkit-scrollbar]:hidden">
+        <div className="flex items-center gap-2.5 shrink-0">
+          <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-orange-400 to-amber-500 flex items-center justify-center text-lg">
+            🎬
           </div>
+          <div>
+            <h1 className="text-base font-extrabold text-slate-800 leading-tight">
+              宝宝动画
+            </h1>
+            <p className="text-[11px] text-slate-400 leading-tight">
+              内容管理后台
+            </p>
+          </div>
+        </div>
 
-          <div className="h-6 w-px bg-slate-200 mx-1 hidden md:block" />
-          <span className="text-xs text-slate-400 hidden md:block">
-            上传分类视频 · 管理合集与分集
+        <div className="ml-auto flex items-center gap-1.5 sm:gap-2 shrink-0">
+          <button
+            onClick={() => setColForm({ open: true })}
+            className="h-9 px-2.5 sm:px-4 rounded-xl bg-orange-500 text-white text-[11px] sm:text-xs font-bold hover:bg-orange-600 transition whitespace-nowrap"
+            title="先创建合集"
+          >
+            ＋ 新建合集
+          </button>
+          <button
+            onClick={() => openAddEpisode()}
+            className="h-9 px-2.5 sm:px-3.5 rounded-xl bg-blue-500 text-white text-[11px] sm:text-xs font-bold hover:bg-blue-600 transition whitespace-nowrap"
+            title="为合集添加分集视频"
+          >
+            ＋ 添加分集
+          </button>
+          <Link
+            href="/"
+            className="h-9 px-2.5 sm:px-3 rounded-xl border border-slate-200 text-[11px] sm:text-xs font-bold text-slate-500 hover:bg-slate-50 transition inline-flex items-center whitespace-nowrap"
+          >
+            ← 儿童端
+          </Link>
+          {/* 后台授权（原顶部暗条内容移至头部右侧，替换恢复演示数据位置） */}
+          <span className="h-5 w-px bg-slate-200 mx-0.5 hidden sm:block" />
+          <span className="hidden xl:inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-emerald-50 text-emerald-600 text-[11px] font-bold whitespace-nowrap">
+            🔑 后台已授权
           </span>
-
-          <div className="ml-auto flex items-center gap-1.5 sm:gap-2 flex-wrap">
-            <button
-              onClick={() => setColForm({ open: true })}
-              className="h-9 px-2.5 sm:px-4 rounded-xl bg-orange-500 text-white text-[11px] sm:text-xs font-bold hover:bg-orange-600 transition"
-              title="先创建合集"
-            >
-              ＋ 新建合集
-            </button>
-            <button
-              onClick={() => openAddEpisode()}
-              className="h-9 px-2.5 sm:px-3.5 rounded-xl bg-blue-500 text-white text-[11px] sm:text-xs font-bold hover:bg-blue-600 transition"
-              title="为合集添加分集视频"
-            >
-              ＋ 添加分集
-            </button>
-            <Link
-              href="/"
-              className="h-9 px-2.5 sm:px-3 rounded-xl border border-slate-200 text-[11px] sm:text-xs font-bold text-slate-500 hover:bg-slate-50 transition inline-flex items-center"
-            >
-              ← 儿童端
-            </Link>
-            <button
-              onClick={onResetDemo}
-              className="h-9 px-2 sm:px-3 rounded-xl text-[11px] sm:text-xs font-bold text-slate-400 hover:text-slate-600 hover:bg-slate-100 transition"
-              title="恢复为初始演示数据"
-            >
-              ↺ 恢复演示数据
-            </button>
-          </div>
+          <button
+            onClick={() => setShowDevices(true)}
+            className="h-9 px-2.5 rounded-xl text-[11px] sm:text-xs font-bold text-slate-500 hover:bg-slate-100 transition whitespace-nowrap"
+            title="签发与管理专属设备凭证"
+          >
+            设备管理
+          </button>
+          <button
+            onClick={() => void logout()}
+            className="h-9 px-2.5 rounded-xl text-[11px] sm:text-xs font-bold text-slate-400 hover:text-rose-500 hover:bg-rose-50 transition whitespace-nowrap"
+            title="退出后台授权"
+          >
+            退出
+          </button>
         </div>
       </header>
 
-      <div className="max-w-[1360px] mx-auto px-3 sm:px-5 py-4 sm:py-6">
-        {/* 数据概览（可点击作为快捷筛选） */}
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-          <StatCard
-            label="合集总数"
-            value={collections.length}
-            color="#ff9f43"
-            sub="按分类组织"
-            active={tab === "collections" && bindFilter === "all"}
-            onClick={() => {
-              switchTab("collections");
-              setBindFilter("all");
-            }}
-          />
-          <StatCard
-            label="分集总数"
-            value={episodes.length}
-            color="#54a0ff"
-            sub="全部视频条目"
-            active={tab === "episodes" && bindFilter === "all"}
-            onClick={() => {
-              switchTab("episodes");
-              setBindFilter("all");
-            }}
-          />
-          <StatCard
-            label="已绑定视频"
-            value={bound}
-            color="#1dd1a1"
-            sub="儿童端可播放"
-            active={tab === "episodes" && bindFilter === "bound"}
-            onClick={() => jumpTo("bound")}
-          />
-          <StatCard
-            label="待绑定视频"
-            value={pending}
-            color="#ff6b6b"
-            sub="点击去上传 →"
-            active={tab === "episodes" && bindFilter === "pending"}
-            onClick={() => jumpTo("pending")}
-          />
-        </div>
-
-        {/* 主体：左侧分类导航 + 右侧内容 */}
-        <div className="mt-6 flex flex-col lg:flex-row gap-5 items-start">
-          {/* 分类筛选 */}
-          <aside className="w-full lg:w-52 lg:sticky lg:top-20 shrink-0">
-            <div className="bg-white rounded-2xl border border-slate-200/70 p-2.5 lg:p-3">
-              <div className="hidden lg:flex items-center justify-between px-2 pb-2 mb-1 border-b border-slate-100">
-                <span className="text-xs font-extrabold text-slate-500">
-                  分类筛选
-                </span>
-                <span className="text-[11px] text-slate-300">
-                  {CATEGORIES.length} 类
-                </span>
-              </div>
-              <div className="flex lg:flex-col gap-1 overflow-x-auto lg:overflow-visible [&::-webkit-scrollbar]:hidden">
-                <CatButton
-                  emoji="🗂️"
-                  name="全部分类"
-                  count={collections.length}
-                  active={activeCat === "all"}
-                  onClick={() => setActiveCat("all")}
-                />
-                {CATEGORIES.map((c) => {
-                  const n = collections.filter((col) =>
-                    col.cat.includes(c.id)
-                  ).length;
-                  return (
-                    <CatButton
-                      key={c.id}
-                      emoji={c.emoji}
-                      name={c.name}
-                      count={n}
-                      color={c.color}
-                      active={activeCat === c.id}
-                      onClick={() => setActiveCat(c.id)}
-                    />
-                  );
-                })}
-              </div>
+      {/* 主体：窄屏横向分类 chips + 内容全宽；桌面左侧分类固定 + 右侧内容自适应高度、内部滚动 */}
+      <div className="flex-1 min-h-0 flex flex-col lg:flex-row gap-3 sm:gap-4 px-3 sm:px-5 py-3 sm:py-4 overflow-hidden">
+        {/* 分类筛选：窄屏横向滚动 chips，桌面固定列 */}
+        <aside className="shrink-0 lg:w-52 lg:overflow-y-auto [&::-webkit-scrollbar]:hidden">
+          <div className="bg-white rounded-2xl border border-slate-200/70 p-2 lg:p-3">
+            <div className="hidden lg:flex items-center justify-between px-2 pb-2 mb-1 border-b border-slate-100">
+              <span className="text-xs font-extrabold text-slate-500">
+                分类筛选
+              </span>
+              <span className="text-[11px] text-slate-300">
+                {CATEGORIES.length} 类
+              </span>
             </div>
-          </aside>
+            <div className="flex gap-1 overflow-x-auto lg:flex-col lg:overflow-visible [&::-webkit-scrollbar]:hidden">
+              <CatButton
+                emoji="🗂️"
+                name="全部分类"
+                count={collections.length}
+                active={activeCat === "all"}
+                onClick={() => setActiveCat("all")}
+              />
+              {CATEGORIES.map((c) => {
+                const n = collections.filter((col) =>
+                  col.cat.includes(c.id)
+                ).length;
+                return (
+                  <CatButton
+                    key={c.id}
+                    emoji={c.emoji}
+                    name={c.name}
+                    count={n}
+                    color={c.color}
+                    active={activeCat === c.id}
+                    onClick={() => setActiveCat(c.id)}
+                  />
+                );
+              })}
+            </div>
+          </div>
+        </aside>
 
-          {/* 内容与列表 */}
-          <section className="flex-1 min-w-0 w-full">
+        {/* 内容与列表（内部滚动） */}
+        <section className="flex-1 min-w-0 min-h-0 overflow-y-auto overscroll-contain">
             <div className="bg-white rounded-2xl border border-slate-200/70 overflow-hidden">
               {/* 工具栏 */}
               <div className="p-3 sm:p-4 border-b border-slate-100 flex flex-wrap items-center gap-2.5">
@@ -472,8 +426,8 @@ function AdminConsole() {
                 </span>
                 <span className="hidden sm:inline">
                   {tab === "collections"
-                    ? "点击「加集」为合集上传分集视频"
-                    : "点击「上传视频」绑定本地文件"}
+                    ? "点击「加集」为合集添加分集视频"
+                    : "点击「绑定视频」上传本地文件或接入外链"}
                 </span>
               </div>
 
@@ -503,8 +457,12 @@ function AdminConsole() {
                           >
                             <td className="px-4 py-3">
                               <div className="flex items-center gap-3">
-                                <div className="w-[72px] shrink-0 rounded-lg overflow-hidden border border-slate-100">
-                                  <Cover spec={c} emojiSize="text-2xl" />
+                                <div
+                                  className={`${
+                                    c.orientation === "portrait" ? "w-11" : "w-[72px]"
+                                  } shrink-0 rounded-lg overflow-hidden border border-slate-100`}
+                                >
+                                  <Cover spec={c} orientation={c.orientation} emojiSize="text-xl" />
                                 </div>
                                 <div className="min-w-0">
                                   <div className="font-bold text-slate-800">
@@ -575,7 +533,7 @@ function AdminConsole() {
                               {c.cover ? (
                                 <span className="text-emerald-600">🖼️ 已上传</span>
                               ) : (
-                                "内置演示封面"
+                                "默认封面"
                               )}
                             </td>
                             <td className="px-4 py-3 text-right whitespace-nowrap">
@@ -643,22 +601,42 @@ function AdminConsole() {
                           >
                             <td className="px-4 py-3">
                               <div className="flex items-center gap-3">
-                                <div className="w-[72px] shrink-0 rounded-lg overflow-hidden border border-slate-100">
+                                <button
+                                  onClick={() => setPreviewEp(e)}
+                                  title="多尺寸预览"
+                                  className={`${
+                                    (e.orientation || c.orientation) === "portrait"
+                                      ? "w-11"
+                                      : "w-[72px]"
+                                  } shrink-0 rounded-lg overflow-hidden border border-slate-100 hover:ring-2 hover:ring-blue-300 transition`}
+                                >
                                   <Cover
                                     spec={coverOf(c, e)}
-                                    emojiSize="text-2xl"
+                                    orientation={e.orientation || c.orientation}
+                                    emojiSize="text-xl"
                                   />
-                                </div>
+                                </button>
                                 <div className="min-w-0">
                                   <div className="font-bold text-slate-800">
                                     第 {e.no} 集 ·{" "}
                                     <Highlight text={e.title} q={q} />
                                   </div>
-                                  <div className="text-xs text-slate-400 truncate max-w-[200px] mt-0.5">
-                                    {e.file ? (
+                                  <div
+                                    className="text-xs text-slate-400 truncate max-w-[200px] mt-0.5"
+                                    title={e.videoUrl || e.file || undefined}
+                                  >
+                                    {e.videoUrl ? (
+                                      <>
+                                        <span className="text-blue-500 font-bold">
+                                          🔗 {videoKindLabel(e.videoKind, e.videoPlatform)}
+                                        </span>
+                                        {" · "}
+                                        <Highlight text={e.videoUrl} q={q} />
+                                      </>
+                                    ) : e.file ? (
                                       <Highlight text={e.file} q={q} />
                                     ) : (
-                                      "未绑定本地文件"
+                                      "未绑定视频"
                                     )}
                                   </div>
                                 </div>
@@ -688,15 +666,25 @@ function AdminConsole() {
                               </span>
                             </td>
                             <td className="px-4 py-3 whitespace-nowrap">
-                              {canPlay ? (
-                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-600 text-[11px] font-bold">
-                                  ● 已绑定
-                                </span>
-                              ) : (
-                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-100 text-amber-600 text-[11px] font-bold">
-                                  ○ 待绑定
-                                </span>
-                              )}
+                              <div className="inline-flex items-center gap-1 flex-wrap">
+                                {canPlay ? (
+                                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-600 text-[11px] font-bold">
+                                    ● 已绑定
+                                  </span>
+                                ) : (
+                                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-100 text-amber-600 text-[11px] font-bold">
+                                    ○ 待绑定
+                                  </span>
+                                )}
+                                {e.videoUrl && (
+                                  <span
+                                    className="inline-flex items-center px-2 py-0.5 rounded-full bg-blue-50 text-blue-600 text-[11px] font-bold"
+                                    title={e.videoUrl}
+                                  >
+                                    🔗 外链
+                                  </span>
+                                )}
+                              </div>
                             </td>
                             <td className="px-4 py-3 text-right whitespace-nowrap">
                               <div className="inline-flex items-center gap-1.5">
@@ -711,9 +699,16 @@ function AdminConsole() {
                                     }
                                     className="h-8 px-2.5 rounded-lg bg-blue-500 text-white font-bold text-xs hover:bg-blue-600 transition"
                                   >
-                                    📤 上传视频
+                                    ＋ 绑定视频
                                   </button>
                                 )}
+                                <button
+                                  onClick={() => setPreviewEp(e)}
+                                  className="h-8 px-2.5 rounded-lg bg-slate-100 text-slate-600 font-bold text-xs hover:bg-slate-200 transition"
+                                  title="按手机 / 平板 / 横屏预览"
+                                >
+                                  ▶ 预览
+                                </button>
                                 <button
                                   onClick={() =>
                                     setEpForm({ open: true, initial: e })
@@ -750,8 +745,16 @@ function AdminConsole() {
                           className="rounded-xl border border-slate-200/80 bg-white p-3"
                         >
                           <div className="flex items-start gap-3">
-                            <div className="w-24 shrink-0 rounded-lg overflow-hidden border border-slate-100">
-                              <Cover spec={c} emojiSize="text-3xl" />
+                            <div
+                              className={`${
+                                c.orientation === "portrait" ? "w-14" : "w-24"
+                              } shrink-0 rounded-lg overflow-hidden border border-slate-100`}
+                            >
+                              <Cover
+                                spec={c}
+                                orientation={c.orientation}
+                                emojiSize="text-2xl"
+                              />
                             </div>
                             <div className="flex-1 min-w-0">
                               <div className="font-bold text-sm text-slate-800 truncate">
@@ -857,18 +860,41 @@ function AdminConsole() {
                           }`}
                         >
                           <div className="flex items-start gap-3">
-                            <div className="w-24 shrink-0 rounded-lg overflow-hidden border border-slate-100">
-                              <Cover spec={coverOf(c, e)} emojiSize="text-3xl" />
-                            </div>
+                            <button
+                              onClick={() => setPreviewEp(e)}
+                              title="多尺寸预览"
+                              className={`${
+                                (e.orientation || c.orientation) === "portrait"
+                                  ? "w-14"
+                                  : "w-24"
+                              } shrink-0 rounded-lg overflow-hidden border border-slate-100 hover:ring-2 hover:ring-blue-300 transition`}
+                            >
+                              <Cover
+                                spec={coverOf(c, e)}
+                                orientation={e.orientation || c.orientation}
+                                emojiSize="text-2xl"
+                              />
+                            </button>
                             <div className="flex-1 min-w-0">
                               <div className="font-bold text-sm text-slate-800 line-clamp-2">
                                 第 {e.no} 集 · <Highlight text={e.title} q={q} />
                               </div>
-                              <div className="text-[11px] text-slate-400 truncate mt-0.5">
-                                {e.file ? (
+                              <div
+                                className="text-[11px] text-slate-400 truncate mt-0.5"
+                                title={e.videoUrl || e.file || undefined}
+                              >
+                                {e.videoUrl ? (
+                                  <>
+                                    <span className="text-blue-500 font-bold">
+                                      🔗 {videoKindLabel(e.videoKind, e.videoPlatform)}
+                                    </span>
+                                    {" · "}
+                                    <Highlight text={e.videoUrl} q={q} />
+                                  </>
+                                ) : e.file ? (
                                   <Highlight text={e.file} q={q} />
                                 ) : (
-                                  "未绑定本地文件"
+                                  "未绑定视频"
                                 )}
                               </div>
                               <div className="flex flex-wrap gap-1 mt-1.5">
@@ -890,6 +916,14 @@ function AdminConsole() {
                                 >
                                   {canPlay ? "已绑定" : "待绑定"}
                                 </span>
+                                {e.videoUrl && (
+                                  <span
+                                    className="px-1.5 py-0.5 rounded bg-blue-50 text-blue-600 text-[10px] font-bold"
+                                    title={e.videoUrl}
+                                  >
+                                    🔗 外链
+                                  </span>
+                                )}
                                 {(e.orientation || c.orientation) ===
                                   "portrait" && (
                                   <span className="px-1.5 py-0.5 rounded bg-purple-50 text-purple-500 text-[10px] font-bold">
@@ -911,9 +945,15 @@ function AdminConsole() {
                                 }
                                 className="h-8 px-2.5 rounded-lg bg-blue-500 text-white font-bold text-xs"
                               >
-                                📤 上传视频
+                                ＋ 绑定视频
                               </button>
                             )}
+                            <button
+                              onClick={() => setPreviewEp(e)}
+                              className="h-8 px-2.5 rounded-lg bg-slate-100 text-slate-600 font-bold text-xs"
+                            >
+                              ▶ 预览
+                            </button>
                             <button
                               onClick={() =>
                                 setEpForm({ open: true, initial: e })
@@ -934,23 +974,32 @@ function AdminConsole() {
                     })}
               </div>
 
-              {/* 空状态 */}
+              {/* 空状态：与儿童端 / 双端统一三步引导 */}
               {filtered.length === 0 && (
-                <div className="text-center py-14 px-4">
-                  <div className="text-4xl mb-3">{hasFilter ? "🔍" : "📭"}</div>
-                  <p className="text-sm font-bold text-slate-500">
+                <div className="text-center py-12 sm:py-16 px-4">
+                  <div className="text-5xl mb-3">{hasFilter ? "🔍" : "📭"}</div>
+                  <p className="text-base font-extrabold text-slate-600">
                     {hasFilter
                       ? "没有找到匹配的内容"
                       : tab === "collections"
                       ? "还没有合集"
                       : "还没有分集"}
                   </p>
-                  <p className="text-xs text-slate-400 mt-1">
+                  <p className="text-xs sm:text-sm text-slate-400 mt-1.5 max-w-sm mx-auto leading-relaxed">
                     {hasFilter
                       ? "试试换个关键词，或清空筛选条件"
-                      : "点击下方按钮开始添加内容"}
+                      : "请新建合集、添加分集并绑定视频（本地上传或视频外链），添加后儿童端自动显示。"}
                   </p>
-                  <div className="mt-4">
+                  {!hasFilter && tab === "collections" && collections.length === 0 && (
+                    <div className="mt-4 flex items-center justify-center gap-2 text-[11px] font-bold text-slate-400 flex-wrap">
+                      <span>① 新建合集</span>
+                      <span>→</span>
+                      <span>② 添加分集</span>
+                      <span>→</span>
+                      <span>③ 绑定视频</span>
+                    </div>
+                  )}
+                  <div className="mt-5 flex flex-wrap items-center justify-center gap-2">
                     {hasFilter ? (
                       <button
                         onClick={clearFilters}
@@ -959,12 +1008,22 @@ function AdminConsole() {
                         清空筛选
                       </button>
                     ) : tab === "collections" ? (
-                      <button
-                        onClick={() => setColForm({ open: true })}
-                        className="px-4 py-2 rounded-xl bg-orange-500 text-white text-xs font-bold hover:bg-orange-600"
-                      >
-                        ＋ 新建合集
-                      </button>
+                      <>
+                        <button
+                          onClick={() => setColForm({ open: true })}
+                          className="px-4 py-2 rounded-xl bg-orange-500 text-white text-xs font-bold hover:bg-orange-600"
+                        >
+                          ＋ 新建合集
+                        </button>
+                        {collections.length > 0 && (
+                          <button
+                            onClick={() => openAddEpisode()}
+                            className="px-4 py-2 rounded-xl bg-blue-500 text-white text-xs font-bold hover:bg-blue-600"
+                          >
+                            ＋ 添加分集
+                          </button>
+                        )}
+                      </>
                     ) : (
                       <button
                         onClick={() => openAddEpisode()}
@@ -978,8 +1037,9 @@ function AdminConsole() {
               )}
             </div>
           </section>
-        </div>
       </div>
+
+      {showDevices && <DevicePanel onClose={() => setShowDevices(false)} />}
 
       {colForm.open && (
         <CollectionForm
@@ -1023,6 +1083,18 @@ function AdminConsole() {
           onClose={() => setConfirmState(null)}
         />
       )}
+
+      {previewEp &&
+        (() => {
+          const c = collections.find((x) => x.id === previewEp.collectionId);
+          return c ? (
+            <VideoPreviewModal
+              episode={previewEp}
+              collection={c}
+              onClose={() => setPreviewEp(null)}
+            />
+          ) : null;
+        })()}
     </main>
   );
 }
@@ -1105,45 +1177,6 @@ function ConfirmDialog({
   );
 }
 
-function StatCard({
-  label,
-  value,
-  color,
-  sub,
-  active,
-  onClick,
-}: {
-  label: string;
-  value: number;
-  color: string;
-  sub: string;
-  active?: boolean;
-  onClick: () => void;
-}) {
-  return (
-    <button
-      onClick={onClick}
-      className={`text-left bg-white rounded-2xl border p-3 sm:p-4 flex items-center gap-2.5 sm:gap-3 transition ${
-        active ? "border-orange-400 ring-2 ring-orange-100" : "border-slate-200/70"
-      }`}
-    >
-      <div
-        className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl flex items-center justify-center shrink-0"
-        style={{ background: `${color}1a` }}
-      >
-        <span className="w-3 h-3 rounded-full" style={{ background: color }} />
-      </div>
-      <div className="min-w-0">
-        <div className="text-lg sm:text-xl font-extrabold leading-none text-slate-800">
-          {value}
-        </div>
-        <div className="text-xs font-bold text-slate-500 mt-1">{label}</div>
-        <div className="text-[11px] text-slate-300 truncate">{sub}</div>
-      </div>
-    </button>
-  );
-}
-
 function CatButton({
   emoji,
   name,
@@ -1162,18 +1195,18 @@ function CatButton({
   return (
     <button
       onClick={onClick}
-      className={`shrink-0 lg:shrink w-auto lg:w-full flex items-center gap-2 px-3 py-2 rounded-xl text-left transition ${
+      className={`shrink-0 lg:shrink lg:w-full flex items-center gap-1.5 sm:gap-2 px-2.5 lg:px-3 py-2 rounded-xl text-left whitespace-nowrap transition ${
         active
           ? "bg-orange-50 text-orange-600 font-extrabold"
           : "text-slate-500 hover:bg-slate-50 font-medium"
       }`}
     >
-      <span className="text-base leading-none">{emoji}</span>
-      <span className="text-xs whitespace-nowrap" style={!active && color ? { color } : undefined}>
+      <span className="text-base leading-none shrink-0">{emoji}</span>
+      <span className="text-[11px] sm:text-xs" style={!active && color ? { color } : undefined}>
         {name}
       </span>
       <span
-        className={`ml-auto text-[11px] rounded-full px-1.5 py-0.5 ${
+        className={`ml-auto lg:ml-auto text-[11px] rounded-full px-1.5 py-0.5 ${
           active ? "bg-orange-100 text-orange-500" : "bg-slate-100 text-slate-400"
         }`}
       >

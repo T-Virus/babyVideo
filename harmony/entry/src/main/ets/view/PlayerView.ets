@@ -1,6 +1,18 @@
 import { CollectionItem, EpisodeItem, GateContext, GateData, SettingsProfile, emptySettings } from '../common/Models';
-import { fmtClock, fmtMinutesCn, isStreamable } from '../common/Core';
+import { fmtClock, fmtDuration, fmtMinutesCn, isStreamable } from '../common/Core';
 import { ApiError, BabyApi } from '../common/Api';
+import { CoverTile } from './Adaptive';
+import {
+  COLOR_CARD,
+  COLOR_DARK_STAGE,
+  COLOR_INK,
+  COLOR_LINE,
+  COLOR_MUTED,
+  COLOR_PRIMARY,
+  COLOR_PRIMARY_DEEP,
+  COLOR_PRIMARY_SOFT,
+  COLOR_SUB
+} from '../common/Theme';
 
 // ============================================================
 // 播放页：
@@ -8,6 +20,7 @@ import { ApiError, BabyApi } from '../common/Api';
 // 2) 已上传视频（/api/media/ 或 http(s)）走 Video 组件真实播放，演示数据走封面动效模拟
 // 3) 只统计真实播放推进的时间（暂停/缓冲/跳转不计），实时回调 onUsage 上报
 // 4) 每日到点 / 单次到点 / 播完 → onEnd(type)，不自动连播
+// 界面按《3～5 岁儿童视频 APP 统一设计规范》重构，与 Web、Android 端保持一致
 // ============================================================
 
 interface VideoTimeEvent {
@@ -21,8 +34,9 @@ export struct PlayerView {
   };
   @Prop collection: CollectionItem = {
     id: '', title: '', desc: '', cat: [], zones: [], minAge: 0, maxAge: 0, pace: '慢',
-    orientation: 'landscape', cover: '', emoji: '🎬', from: '#fff0dc', to: '#ffd39e', source: '', playable: false
+    orientation: 'landscape', cover: '', emoji: '🎬', from: '#FFF3E4', to: '#D9EBFF', source: '', playable: false
   };
+  @Prop allEpisodes: EpisodeItem[] = [];
   @Prop settings: SettingsProfile = emptySettings();
   @Prop serverBase: string = '';
   @Prop deviceId: string = '';
@@ -30,6 +44,7 @@ export struct PlayerView {
   onUsage: (sec: number) => void = () => {};
   onGateSync: (usedSec: number, dailyLimitSec: number, onceLimitSec: number, dailyLocked: boolean) => void = () => {};
   onBack: () => void = () => {};
+  onSwitch: (eid: string) => void = () => {};
   onEnd: (type: string) => void = () => {};
 
   @State gate: string = 'checking'; // checking | allow | invisible | failed | blocked
@@ -46,6 +61,8 @@ export struct PlayerView {
   @State onceLimitSec: number = 0;
   @State stageAreaW: number = 0;
   @State stageAreaH: number = 0;
+  @State orientation: string = 'landscape';
+  @State showEpisodes: boolean = false;
 
   private timerId: number = -1;
   private lastPos: number = 0;
@@ -54,6 +71,9 @@ export struct PlayerView {
   private videoController: VideoController = new VideoController();
 
   aboutToAppear(): void {
+    this.orientation = this.episode.orientation !== undefined && this.episode.orientation.length > 0
+      ? this.episode.orientation
+      : this.collection.orientation;
     this.videoSrc = this.realUrl();
     this.evaluate();
   }
@@ -78,10 +98,7 @@ export struct PlayerView {
   }
 
   private ratio(): number {
-    const orientation: string = this.episode.orientation !== undefined && this.episode.orientation.length > 0
-      ? this.episode.orientation
-      : this.collection.orientation;
-    return orientation === 'portrait' ? 9 / 16 : 16 / 9;
+    return this.orientation === 'portrait' ? 9 / 16 : 16 / 9;
   }
 
   // 按可用区域等比缩放画面（横屏手机 / 平板 / 竖屏都不溢出顶栏与底部控制条）
@@ -118,6 +135,11 @@ export struct PlayerView {
 
   private remainSec(): number {
     const r: number = this.dailyLimitSec - this.localDailyUsed;
+    return r > 0 ? r : 0;
+  }
+
+  private onceRemainSec(): number {
+    const r: number = this.onceLimitSec - this.localSessionUsed;
     return r > 0 ? r : 0;
   }
 
@@ -300,41 +322,46 @@ export struct PlayerView {
   GateOverlay() {
     Column() {
       if (this.gate === 'checking' || this.gate === 'blocked') {
-        LoadingProgress().width(36).height(36).color('#FF9F43')
+        LoadingProgress().width(40).height(40).color(COLOR_PRIMARY)
         Text(this.gate === 'blocked'
           ? (this.gateReason === 'daily' ? '今天的时间用完啦' : '这一集的时间到啦')
           : '正在确认今天能不能看…')
-          .fontSize(18).fontWeight(FontWeight.Bold).fontColor(Color.White)
-          .textAlign(TextAlign.Center).margin({ top: 16 })
+          .fontSize(20).fontWeight(FontWeight.SemiBold).fontColor(Color.White)
+          .textAlign(TextAlign.Center).margin({ top: 18 })
       } else if (this.gate === 'failed') {
         Text('📡').fontSize(56)
         Text('暂时无法连接服务端')
-          .fontSize(18).fontWeight(FontWeight.Bold).fontColor(Color.White).margin({ top: 16 })
+          .fontSize(20).fontWeight(FontWeight.SemiBold).fontColor(Color.White)
+          .textAlign(TextAlign.Center).margin({ top: 16 })
         Text(this.gateError)
-          .fontSize(13).fontColor('#99FFFFFF').textAlign(TextAlign.Center).margin({ top: 8 })
+          .fontSize(15).fontColor('#B3FFFFFF').textAlign(TextAlign.Center).margin({ top: 8 })
         Row({ space: 12 }) {
           Button('重试')
-            .width(120).height(46).borderRadius(16).backgroundColor('#FF9F43').fontColor(Color.White)
-            .fontWeight(FontWeight.Bold)
+            .width(120).height(56).borderRadius(20)
+            .backgroundColor(COLOR_PRIMARY).fontColor(Color.White)
+            .fontSize(18).fontWeight(FontWeight.SemiBold)
             .onClick(() => {
               this.evaluate();
             })
           Button('返回')
-            .width(120).height(46).borderRadius(16).backgroundColor('#33FFFFFF').fontColor(Color.White)
-            .fontWeight(FontWeight.Bold)
+            .width(120).height(56).borderRadius(20)
+            .backgroundColor('#2EFFFFFF').fontColor(Color.White)
+            .fontSize(18).fontWeight(FontWeight.SemiBold)
             .onClick(() => {
               this.onBack();
             })
-        }.margin({ top: 20 })
+        }
+        .margin({ top: 22 })
       } else if (this.gate === 'invisible') {
         Text('🙈').fontSize(56)
         Text('这个视频现在看不了哦')
-          .fontSize(18).fontWeight(FontWeight.Bold).fontColor(Color.White).margin({ top: 16 })
+          .fontSize(20).fontWeight(FontWeight.SemiBold).fontColor(Color.White)
+          .textAlign(TextAlign.Center).margin({ top: 16 })
         Text('可能不在宝宝的年龄分区或节奏范围里')
-          .fontSize(13).fontColor('#99FFFFFF').margin({ top: 8 })
+          .fontSize(15).fontColor('#B3FFFFFF').textAlign(TextAlign.Center).margin({ top: 8 })
         Button('返回')
-          .width(140).height(46).borderRadius(16).backgroundColor('#FF9F43').fontColor(Color.White)
-          .fontWeight(FontWeight.Bold).margin({ top: 20 })
+          .width(144).height(56).borderRadius(20).backgroundColor(COLOR_PRIMARY).fontColor(Color.White)
+          .fontSize(18).fontWeight(FontWeight.SemiBold).margin({ top: 22 })
           .onClick(() => {
             this.onBack();
           })
@@ -347,11 +374,11 @@ export struct PlayerView {
   MediaErrorOverlay() {
     Column() {
       Text('😢').fontSize(44)
-      Text('视频加载失败').fontSize(16).fontWeight(FontWeight.Bold).fontColor(Color.White).margin({ top: 10 })
-      Text('可检查网络或稍后重试').fontSize(12).fontColor('#99FFFFFF').margin({ top: 4 })
+      Text('视频加载失败').fontSize(18).fontWeight(FontWeight.Bold).fontColor(Color.White).margin({ top: 12 })
+      Text('可检查网络或稍后重试').fontSize(14).fontColor('#B3FFFFFF').margin({ top: 4 })
       Button('↻ 重试')
-        .width(140).height(46).borderRadius(16).backgroundColor('#FF9F43').fontColor(Color.White)
-        .fontWeight(FontWeight.Bold).margin({ top: 16 })
+        .width(144).height(56).borderRadius(20).backgroundColor(COLOR_PRIMARY).fontColor(Color.White)
+        .fontSize(18).fontWeight(FontWeight.SemiBold).margin({ top: 18 })
         .onClick(() => {
           this.toggle();
         })
@@ -362,17 +389,32 @@ export struct PlayerView {
   @Builder
   SimStage() {
     Stack({ alignContent: Alignment.Center }) {
+      Row() {
+      }
+      .width(120).height(120).borderRadius(60).backgroundColor('#38FFFFFF').align(Alignment.BottomStart)
+      Row() {
+      }
+      .width(92).height(92).borderRadius(46).backgroundColor('#2EFFFFFF').align(Alignment.TopEnd)
+
       Text(this.stageEmoji()).fontSize(96).opacity(this.playing ? 1 : 0.55)
       if (this.playing) {
         Text('✨').fontSize(26).opacity(0.65).align(Alignment.TopStart).margin({ left: 26, top: 22 })
         Text('⭐').fontSize(24).opacity(0.65).align(Alignment.BottomEnd).margin({ right: 28, bottom: 26 })
       } else {
-        Text('▶️').fontSize(54)
+        Column() {
+          Row() {
+            Text('▶').fontSize(30).fontWeight(FontWeight.Bold).fontColor(Color.White)
+          }
+          .width(76).height(76).justifyContent(FlexAlign.Center)
+          .backgroundColor(COLOR_PRIMARY).borderRadius(38)
+        }
+        .width('100%').height('100%').justifyContent(FlexAlign.Center)
+        .backgroundColor('#59000000')
       }
     }
     .width(this.fitWidth())
     .height(this.fitHeight())
-    .borderRadius(20)
+    .borderRadius(24)
     .clip(true)
     .linearGradient({ angle: 135, colors: [[this.stageFrom(), 0.0], [this.stageTo(), 1.0]] })
     .onClick(() => {
@@ -385,35 +427,43 @@ export struct PlayerView {
     Stack({ alignContent: Alignment.Center }) {
       if (this.gate === 'allow' && this.stageAreaW > 0) {
         if (this.isReal()) {
-          Video({
-            src: this.videoSrc,
-            controller: this.videoController
-          })
-            .width(this.fitWidth())
-            .height(this.fitHeight())
-            .autoPlay(true)
-            .controls(false)
-            .loop(false)
-            .objectFit(ImageFit.Contain)
-            .onPrepared(() => {
-              this.mediaReady = true;
+          Column() {
+            Video({
+              src: this.videoSrc,
+              controller: this.videoController
             })
-            .onUpdate((event?: VideoTimeEvent) => {
-              if (event !== undefined) {
-                this.progressSec = event.time;
-              }
-            })
-            .onFinish(() => {
-              this.finish('done');
-            })
-            .onError(() => {
-              this.mediaError = '视频加载失败';
-            })
+              .width(this.fitWidth())
+              .height(this.fitHeight())
+              .autoPlay(true)
+              .controls(false)
+              .loop(false)
+              .objectFit(ImageFit.Contain)
+              .borderRadius(24)
+              .clip(true)
+              .onPrepared(() => {
+                this.mediaReady = true;
+              })
+              .onUpdate((event?: VideoTimeEvent) => {
+                if (event !== undefined) {
+                  this.progressSec = event.time;
+                }
+              })
+              .onFinish(() => {
+                this.finish('done');
+              })
+              .onError(() => {
+                this.mediaError = '视频加载失败';
+              })
+          }
+          .width(this.fitWidth()).height(this.fitHeight()).borderRadius(24).clip(true)
 
           if (this.mediaError.length > 0) {
-            this.MediaErrorOverlay()
+            Column() {
+              this.MediaErrorOverlay()
+            }
+            .width(this.fitWidth()).height(this.fitHeight()).borderRadius(24).clip(true)
           } else if (this.playing && !this.mediaReady) {
-            LoadingProgress().width(40).height(40).color('#FF9F43')
+            LoadingProgress().width(44).height(44).color(COLOR_PRIMARY)
           }
         } else {
           this.SimStage()
@@ -433,73 +483,239 @@ export struct PlayerView {
     })
   }
 
+  private collectionEpisodes(): EpisodeItem[] {
+    const out: EpisodeItem[] = [];
+    for (let i = 0; i < this.allEpisodes.length; i++) {
+      if (this.allEpisodes[i].collectionId === this.collection.id) {
+        out.push(this.allEpisodes[i]);
+      }
+    }
+    out.sort((a: EpisodeItem, b: EpisodeItem) => a.no - b.no);
+    return out;
+  }
+
+  @Builder
+  EpisodeSheet() {
+    Column() {
+      Column() {
+        Row() {
+          Column() {
+            Text('选集').fontSize(14).fontWeight(FontWeight.SemiBold).fontColor(COLOR_MUTED)
+            Text(this.collection.title).fontSize(20).fontWeight(FontWeight.Bold).fontColor(COLOR_INK)
+              .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+            Text('共 ' + this.collectionEpisodes().length.toString() + ' 集 · 点击分集立即切换')
+              .fontSize(14).fontWeight(FontWeight.SemiBold).fontColor(COLOR_SUB).margin({ top: 2 })
+          }
+          .alignItems(HorizontalAlign.Start).layoutWeight(1)
+
+          Row() {
+            Text('✕').fontSize(18).fontWeight(FontWeight.Bold).fontColor(COLOR_SUB)
+          }
+          .width(48).height(48).justifyContent(FlexAlign.Center)
+          .backgroundColor('#F1F5F9').borderRadius(24)
+          .onClick(() => {
+            this.showEpisodes = false;
+          })
+        }
+        .width('100%').alignItems(VerticalAlign.Center)
+
+        Scroll() {
+          Column({ space: 10 }) {
+            if (this.collectionEpisodes().length === 0) {
+              Text('📼 这个合集还没有分集')
+                .fontSize(16).fontColor(COLOR_SUB).padding({ top: 24, bottom: 24 })
+            }
+            ForEach(this.collectionEpisodes(), (e: EpisodeItem) => {
+              const o: string = e.orientation !== undefined && e.orientation.length > 0 ? e.orientation : this.collection.orientation;
+              const coverW: number = o === 'portrait' ? 42 : 76;
+              const canPlay: boolean = e.playable && e.file.length > 0;
+              const current: boolean = e.id === this.episode.id;
+              Row() {
+                Stack({ alignContent: Alignment.Center }) {
+                  CoverTile({
+                    serverBase: this.serverBase,
+                    cover: e.cover !== undefined && e.cover.length > 0 ? e.cover : this.collection.cover,
+                    emoji: e.emoji !== undefined && e.emoji.length > 0 ? e.emoji : this.collection.emoji,
+                    from: e.from !== undefined ? e.from : this.collection.from,
+                    to: e.to !== undefined ? e.to : this.collection.to,
+                    orientation: o,
+                    emojiSize: 18,
+                    radius: 12
+                  })
+                }
+                .width(coverW)
+
+                Column() {
+                  Text('第 ' + e.no.toString() + ' 集 · ' + e.title)
+                    .fontSize(16).fontWeight(FontWeight.SemiBold).fontColor(COLOR_INK)
+                    .maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis }).lineHeight(22)
+                  Text(canPlay ? fmtDuration(e.duration) : '还没有内容')
+                    .fontSize(14).fontWeight(FontWeight.SemiBold).fontColor(COLOR_SUB).margin({ top: 3 })
+                }
+                .alignItems(HorizontalAlign.Start).layoutWeight(1).margin({ left: 12 })
+
+                if (current) {
+                  Text('● 播放中')
+                    .fontSize(14).fontWeight(FontWeight.SemiBold).fontColor(COLOR_PRIMARY_DEEP).margin({ left: 8 })
+                } else if (canPlay) {
+                  Row() {
+                    Text('▶').fontSize(16).fontWeight(FontWeight.Bold).fontColor(Color.White)
+                  }
+                  .width(44).height(44).justifyContent(FlexAlign.Center)
+                  .backgroundColor(COLOR_PRIMARY).borderRadius(22).margin({ left: 8 })
+                } else {
+                  Text('🔒').fontSize(18).fontColor(COLOR_MUTED).margin({ left: 8 })
+                }
+              }
+              .width('100%').padding(10).borderRadius(20)
+              .backgroundColor(current ? COLOR_PRIMARY_SOFT : COLOR_CARD)
+              .border({ width: 2, color: current ? COLOR_PRIMARY : COLOR_LINE })
+              .opacity(canPlay ? 1 : 0.6)
+              .alignItems(VerticalAlign.Center)
+              .onClick(() => {
+                if (canPlay && !current) {
+                  this.showEpisodes = false;
+                  this.onSwitch(e.id);
+                }
+              })
+            }, (e: EpisodeItem) => e.id)
+          }
+          .width('100%')
+        }
+        .width('100%').height(360).scrollBar(BarState.Off).margin({ top: 12 })
+      }
+      .width('100%').constraintSize({ maxWidth: 720 })
+      .padding({ left: 16, right: 16, top: 18, bottom: 24 })
+      .backgroundColor(COLOR_CARD)
+      .borderRadius({ topLeft: 28, topRight: 28 })
+      .onClick(() => {})
+    }
+    .width('100%').height('100%').backgroundColor('#A6000000')
+    .justifyContent(FlexAlign.End)
+    .onClick(() => {
+      this.showEpisodes = false;
+    })
+  }
+
   @Builder
   Controls() {
     Column() {
       Row() {
-        Text(fmtClock(this.progressSec)).fontSize(12).fontWeight(FontWeight.Bold).fontColor('#C7FFFFFF')
+        Text(fmtClock(this.progressSec)).fontSize(14).fontWeight(FontWeight.SemiBold).fontColor('#D9FFFFFF')
         Progress({
           value: this.progressSec,
           total: this.episode.duration > 0 ? this.episode.duration : 1,
           type: ProgressType.Linear
         })
-          .layoutWeight(1).height(14).color('#FF9F43').backgroundColor('#29FFFFFF')
+          .layoutWeight(1).height(8).color(COLOR_PRIMARY).backgroundColor('#33FFFFFF')
           .margin({ left: 10, right: 10 })
-        Text(fmtClock(this.episode.duration)).fontSize(12).fontWeight(FontWeight.Bold).fontColor('#C7FFFFFF')
+        Text(fmtClock(this.episode.duration)).fontSize(14).fontWeight(FontWeight.SemiBold).fontColor('#D9FFFFFF')
       }
       .width('100%').alignItems(VerticalAlign.Center)
 
-      Row() {
+      Row({ space: 10 }) {
         Button(this.toggleLabel())
-          .layoutWeight(1).height(52).borderRadius(18)
-          .backgroundColor(Color.White).fontColor('#2D2A26').fontSize(16).fontWeight(FontWeight.Bold)
+          .layoutWeight(1).height(60).borderRadius(20)
+          .backgroundColor(COLOR_PRIMARY).fontColor(Color.White).fontSize(19).fontWeight(FontWeight.SemiBold)
           .onClick(() => {
             this.toggle();
           })
-        Column() {
-          Text('今日还能看').fontSize(11).fontColor('#8CFFFFFF')
-          Text(fmtMinutesCn(this.remainSec()))
-            .fontSize(15).fontWeight(800).fontColor('#FF9F43').margin({ top: 2 })
-        }
-        .alignItems(HorizontalAlign.End).margin({ left: 14 })
+        Button('📺 选集')
+          .height(60).padding({ left: 16, right: 16 }).borderRadius(20)
+          .backgroundColor('#29FFFFFF').fontColor(Color.White).fontSize(16).fontWeight(FontWeight.SemiBold)
+          .onClick(() => {
+            this.showEpisodes = true;
+          })
       }
       .width('100%').alignItems(VerticalAlign.Center).margin({ top: 14 })
+
+      Row({ space: 8 }) {
+        Text('单次还能看 ' + fmtMinutesCn(this.onceRemainSec()))
+          .fontSize(13).fontWeight(FontWeight.SemiBold).fontColor('#D9FFFFFF')
+          .backgroundColor('#1AFFFFFF').borderRadius(12).padding({ left: 10, right: 10, top: 5, bottom: 5 })
+        Text('今日剩余 ' + fmtMinutesCn(this.remainSec()))
+          .fontSize(13).fontWeight(FontWeight.SemiBold).fontColor('#D9FFFFFF')
+          .backgroundColor('#1AFFFFFF').borderRadius(12).padding({ left: 10, right: 10, top: 5, bottom: 5 })
+      }
+      .width('100%').margin({ top: 10 })
     }
-    .width('100%').constraintSize({ maxWidth: 1040 })
-    .padding({ left: 20, right: 20, top: 10, bottom: 16 })
+    .width('100%').constraintSize({ maxWidth: 1120 })
+    .padding({ left: 16, right: 16, top: 10, bottom: 16 })
   }
 
   build() {
-    Column() {
-      // 顶部栏
-      Row() {
-        Row() {
-          Text('←').fontSize(19).fontWeight(FontWeight.Bold).fontColor(Color.White)
-        }
-        .width(42).height(42).justifyContent(FlexAlign.Center).backgroundColor('#1FFFFFFF').borderRadius(14)
-        .onClick(() => {
-          this.onBack();
-        })
-
+    Stack() {
+      if (this.episode.id.length === 0) {
         Column() {
-          Text(this.collection.title)
-            .fontSize(15).fontWeight(FontWeight.Bold).fontColor(Color.White)
-            .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
-          Text('第 ' + this.episode.no.toString() + ' 集 · ' + this.episode.title)
-            .fontSize(12).fontColor('#99FFFFFF').maxLines(1)
-            .textOverflow({ overflow: TextOverflow.Ellipsis }).margin({ top: 2 })
+          Text('😶').fontSize(48)
+          Text('内容不存在或已被删除')
+            .fontSize(16).fontWeight(FontWeight.Bold).fontColor(Color.White).margin({ top: 12 })
+          Button('返回')
+            .width(160).height(56).borderRadius(20).backgroundColor(COLOR_PRIMARY).fontColor(Color.White)
+            .fontSize(18).fontWeight(FontWeight.SemiBold).margin({ top: 18 })
+            .onClick(() => {
+              this.onBack();
+            })
         }
-        .alignItems(HorizontalAlign.Start).layoutWeight(1).margin({ left: 12 })
-      }
-      .width('100%').constraintSize({ maxWidth: 1040 })
-      .padding({ left: 16, right: 16, top: 10, bottom: 10 }).alignItems(VerticalAlign.Center)
+        .width('100%').height('100%').justifyContent(FlexAlign.Center)
+      } else {
+        Column() {
+          // 顶部栏
+          Row() {
+            Column() {
+              Row() {
+                Row() {
+                  Text('←').fontSize(20).fontWeight(FontWeight.Bold).fontColor(Color.White)
+                }
+                .width(48).height(48).justifyContent(FlexAlign.Center)
+                .backgroundColor('#29FFFFFF').borderRadius(16)
+                .onClick(() => {
+                  this.onBack();
+                })
 
-      this.Stage()
+                Column() {
+                  Text(this.collection.title)
+                    .fontSize(13).fontWeight(FontWeight.SemiBold).fontColor('#99FFFFFF')
+                    .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+                  Text('第 ' + this.episode.no.toString() + ' 集 · ' + this.episode.title)
+                    .fontSize(19).fontWeight(FontWeight.Bold).fontColor(Color.White).maxLines(1)
+                    .textOverflow({ overflow: TextOverflow.Ellipsis }).margin({ top: 2 })
+                }
+                .alignItems(HorizontalAlign.Start).layoutWeight(1).margin({ left: 12 })
 
-      if (this.gate === 'allow') {
-        this.Controls()
+                Row() {
+                  Text(this.orientation === 'portrait' ? '▯ 竖屏' : '▭ 横屏')
+                    .fontSize(14).fontWeight(FontWeight.SemiBold).fontColor(Color.White)
+                }
+                .height(48).padding({ left: 12, right: 12 }).justifyContent(FlexAlign.Center)
+                .backgroundColor('#29FFFFFF').borderRadius(16)
+                .onClick(() => {
+                  this.orientation = this.orientation === 'portrait' ? 'landscape' : 'portrait';
+                })
+              }
+              .width('100%')
+              .padding({ left: 16, right: 16, top: 10, bottom: 10 }).alignItems(VerticalAlign.Center)
+            }
+            .width('100%').constraintSize({ maxWidth: 1120 })
+          }
+          .width('100%').justifyContent(FlexAlign.Center)
+
+          this.Stage()
+
+          if (this.gate === 'allow') {
+            Column() {
+              this.Controls()
+            }
+            .width('100%').justifyContent(FlexAlign.Center)
+          }
+        }
+        .width('100%').height('100%')
+
+        if (this.showEpisodes) {
+          this.EpisodeSheet()
+        }
       }
     }
-    .width('100%').height('100%').backgroundColor('#17130F')
+    .width('100%').height('100%').backgroundColor(COLOR_DARK_STAGE)
   }
 }

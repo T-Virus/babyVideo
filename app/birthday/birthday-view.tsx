@@ -59,36 +59,51 @@ export default function BirthdayView({ from }: { from: string }) {
   };
 
   return (
-    <main className="min-h-screen bg-[#fdf7ef] flex items-center justify-center p-4 sm:p-6">
-      <div className="kid-card bg-white p-5 sm:p-10 w-full max-w-lg text-center">
-        <div className="text-5xl sm:text-6xl mb-3 animate-breathe">🎂</div>
-        <h1 className="text-2xl sm:text-3xl font-extrabold mb-2">宝宝的生日是哪天？</h1>
-        <p className="text-gray-500 text-sm sm:text-base mb-6 sm:mb-8">
+    <main className="min-h-[100dvh] bg-[#FFF9F0] text-[#263238] flex items-center justify-center p-5 sm:p-6 overflow-y-auto">
+      <div className="kid-card kid-card-lg w-full max-w-lg px-6 py-8 sm:px-10 sm:py-10 animate-pop">
+        <div className="flex items-center gap-3">
+          <Link href={back} className="k-icon-btn" aria-label="返回">
+            ←
+          </Link>
+          <div>
+            <p className="text-[14px] font-semibold text-[#9AA3AF]">家长中心</p>
+            <h1 className="text-[24px] sm:text-[28px] font-bold leading-tight text-[#263238]">
+              宝宝的生日是哪天？
+            </h1>
+          </div>
+        </div>
+
+        <p className="mt-4 text-[16px] sm:text-[18px] leading-relaxed text-[#5B6470]">
           我们会根据年龄安排合适的动画片和观看时长
         </p>
 
-        <div className="flex items-end justify-center gap-2 sm:gap-3 mb-6 sm:mb-8">
+        <div className="mt-6 sm:mt-7 flex items-end justify-center gap-2 sm:gap-3">
           <Picker label="年" value={year} options={YEARS} onChange={setYear} />
           <Picker label="月" value={month} options={MONTHS} onChange={setMonth} />
           <Picker label="日" value={day} options={DAYS} onChange={setDay} />
         </div>
 
-        {err && <p className="text-red-500 text-sm mb-3">{err}</p>}
+        {err && (
+          <p className="mt-4 flex items-start gap-2 rounded-[16px] bg-[#FFF0F0] px-4 py-3 text-[15px] font-semibold text-[#C94A4A]">
+            <span aria-hidden>⚠️</span>
+            <span>{err}</span>
+          </p>
+        )}
 
         <button
           onClick={() => void confirm()}
           disabled={busy}
-          className="w-full py-4 rounded-2xl bg-orange-400 text-white text-xl font-bold active:translate-y-1 transition disabled:opacity-60"
+          className="k-btn k-btn-primary k-btn-lg k-btn-block mt-6 sm:mt-8"
         >
-          {busy ? "正在验证…" : "确定，开始看动画 👋"}
+          {busy ? "正在保存…" : "确定，开始看动画"}
         </button>
 
         {from === "settings" && (
           <Link
             href="/settings"
-            className="block mt-4 text-sm text-gray-400 hover:text-gray-600"
+            className="mt-4 block text-center text-[15px] font-semibold text-[#5B6470] hover:text-[#2F80ED]"
           >
-            返回设置
+            返回家长中心
           </Link>
         )}
       </div>
@@ -108,13 +123,13 @@ function Picker({
   onChange: (v: number) => void;
 }) {
   return (
-    <div className="flex flex-col items-center gap-2">
-      <span className="text-sm text-gray-400 font-medium">{label}</span>
+    <label className="flex flex-col items-center gap-2">
+      <span className="text-[15px] font-semibold text-[#5B6470]">{label}</span>
       <div className="relative">
         <select
           value={value}
           onChange={(e) => onChange(Number(e.target.value))}
-          className="appearance-none bg-orange-50 text-orange-600 font-bold text-lg sm:text-xl rounded-xl px-2.5 sm:px-3 py-3 pr-7 sm:pr-8 border-2 border-orange-200 cursor-pointer outline-none focus:border-orange-400"
+          className="k-field appearance-none !min-h-[56px] !w-[92px] sm:!w-[108px] !px-3 !pr-8 text-center !text-[18px] font-semibold text-[#263238] cursor-pointer"
         >
           {options.map((o) => (
             <option key={o} value={o}>
@@ -122,10 +137,10 @@ function Picker({
             </option>
           ))}
         </select>
-        <span className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-orange-400">
+        <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-[14px] text-[#2F80ED]">
           ▾
         </span>
       </div>
-    </div>
+    </label>
   );
 }

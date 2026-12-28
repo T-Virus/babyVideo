@@ -1,56 +1,78 @@
-import type { CoverSpec } from "@/lib/data";
+import type { CoverSpec, Orientation } from "@/lib/data";
+import { aspectOfOrientation } from "@/lib/media-aspect";
 
+/**
+ * 统一封面：
+ * - 默认 16:9（竖屏视频按 9:16），圆角由外层容器控制
+ * - badge 放左上角（集数/状态），duration 放右下角半透明深色胶囊（时长）
+ * - footer 保留给后台管理缩略图展示绑定信息
+ */
 export function Cover({
   spec,
   badge,
+  duration,
   footer,
   className = "",
   emojiSize = "text-6xl",
+  orientation,
+  aspect,
+  fit = "cover",
 }: {
-  spec: CoverSpec;
+  spec: Partial<CoverSpec> | undefined;
   badge?: string;
+  duration?: string;
   footer?: string;
   className?: string;
   emojiSize?: string;
+  orientation?: Orientation;
+  aspect?: string;
+  fit?: "cover" | "contain";
 }) {
+  const from = spec?.from || "#FFF3E4";
+  const to = spec?.to || "#D9EBFF";
+  const emoji = spec?.emoji || "🎬";
+  const ratio = aspect || aspectOfOrientation(orientation);
+
   return (
     <div
-      className={`relative w-full aspect-video overflow-hidden ${className}`}
+      className={`relative w-full overflow-hidden ${className}`}
       style={{
-        background: `linear-gradient(135deg, ${spec.from}, ${spec.to})`,
+        aspectRatio: ratio,
+        background: `linear-gradient(135deg, ${from}, ${to})`,
       }}
     >
-      {spec.cover ? (
-        // 真实视频封面图（cover 字段有值时优先展示）
+      {spec?.cover ? (
+        // 真实封面图：保留原图比例，按方向/预览容器自适应展示
         <img
           src={spec.cover}
           alt=""
-          className="absolute inset-0 w-full h-full object-cover"
+          className={`absolute inset-0 w-full h-full object-${fit}`}
         />
       ) : (
         <>
-          {/* 内置演示封面：渐变 + 主视觉 + 装饰 */}
-          <div className="absolute -left-8 -bottom-10 w-32 h-32 rounded-full bg-white/25" />
-          <div className="absolute -right-6 -top-8 w-24 h-24 rounded-full bg-white/20" />
-          <span className="absolute top-3 right-5 text-lg opacity-60">✨</span>
-          <span className="absolute bottom-4 left-5 text-sm opacity-50">☁️</span>
+          {/* 默认封面：柔和渐变 + 主视觉 + 装饰 */}
+          <div className="absolute -left-8 -bottom-10 w-32 h-32 rounded-full bg-white/35" />
+          <div className="absolute -right-6 -top-8 w-24 h-24 rounded-full bg-white/30" />
+          <span className="absolute top-3 right-5 text-lg opacity-70">✨</span>
+          <span className="absolute bottom-4 left-5 text-sm opacity-60">☁️</span>
           <div className="absolute inset-0 flex items-center justify-center">
-            <span
-              className={`${emojiSize}`}
-            >
-              {spec.emoji}
-            </span>
+            <span className={emojiSize}>{emoji}</span>
           </div>
         </>
       )}
 
       {badge && (
-        <span className="absolute top-2.5 right-2.5 px-2 py-0.5 rounded-full bg-black/35 text-white text-xs font-bold backdrop-blur-sm">
+        <span className="absolute top-3 left-3 px-2.5 py-1 rounded-[12px] bg-[#263238]/55 text-white text-[13px] font-semibold leading-none backdrop-blur-sm">
           {badge}
         </span>
       )}
+      {duration && (
+        <span className="absolute bottom-3 right-3 px-2.5 py-1 rounded-[12px] bg-[#263238]/65 text-white text-[13px] font-semibold leading-none backdrop-blur-sm">
+          {duration}
+        </span>
+      )}
       {footer && (
-        <div className="absolute bottom-0 left-0 right-0 px-3 py-1.5 bg-gradient-to-t from-black/45 to-transparent text-white text-xs font-bold">
+        <div className="absolute bottom-0 left-0 right-0 px-3 py-1.5 bg-gradient-to-t from-black/45 to-transparent text-white text-[13px] font-semibold">
           {footer}
         </div>
       )}

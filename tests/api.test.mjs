@@ -2,6 +2,7 @@ import test, { after, before } from "node:test";
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
 import fs from "node:fs";
+import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { spawn } from "node:child_process";
@@ -77,13 +78,22 @@ after(async () => {
   }
 });
 
+test("首次启动为空库，不含任何演示/模拟数据", async () => {
+  const boot = await req("/api/bootstrap");
+  assert.equal(boot.status, 200);
+  assert.deepEqual(boot.json.data.collections, []);
+  assert.deepEqual(boot.json.data.episodes, []);
+
+  const reset = await req("/api/reset-demo", { method: "POST" });
+  assert.equal(reset.status, 404);
+});
+
 test("写接口未授权一律 401", async () => {
   const writes = [
     ["/api/settings", { method: "POST", body: { dailyLimitMin: 60 } }],
     ["/api/settings", { method: "PATCH", body: { birthday: "2020-01-01" } }],
     ["/api/collections", { method: "POST", body: { title: "恶意合集" } }],
     ["/api/episodes", { method: "POST", body: { title: "恶意分集", collectionId: "c1" } }],
-    ["/api/reset-demo", { method: "POST" }],
     ["/api/devices", { method: "GET" }],
     ["/api/devices/pair", { method: "POST", body: { label: "x" } }],
   ];
@@ -191,9 +201,24 @@ test("后台签发设备凭证后拥有独立设备身份与用量", async () =>
 });
 
 test("每日上限耗尽后闸门返回 DailyLock，且无法靠伪造日期绕过", async () => {
-  const boot = await req("/api/bootstrap");
-  const playable = boot.json.data.episodes.find((e) => e.playable && e.file);
-  assert.ok(playable, "演示数据应包含可播分集");
+  const col = await req("/api/collections", {
+    method: "POST",
+    headers: adminHeaders(),
+    body: { title: "测试合集", minAge: 0, maxAge: 144, zones: ["启蒙", "探索", "进阶"] },
+  });
+  assert.equal(col.status, 201);
+  const ep = await req("/api/episodes", {
+    method: "POST",
+    headers: adminHeaders(),
+    body: {
+      collectionId: col.json.data.id,
+      title: "测试分集",
+      file: "/api/media/test.mp4",
+      playable: true,
+    },
+  });
+  assert.equal(ep.status, 201);
+  const playable = ep.json.data;
 
   const full = await req("/api/usage", { method: "POST", body: { sec: 600 } });
   assert.equal(full.json.data.usedSec, 300);
@@ -205,4 +230,414 @@ test("每日上限耗尽后闸门返回 DailyLock，且无法靠伪造日期绕�
   });
   assert.equal(gate.status, 200);
   assert.equal(gate.json.data.result, "DailyLock");
+});
+
+// ---------------- 外链视频接入（直链 / HLS / 网页解析 / 纯净内嵌 / 代理） ----------------
+
+function buildTestMp4(durationSec, timescale = 1000) {
+  const ftyp = Buffer.alloc(16);
+  ftyp.writeUInt32BE(16, 0);
+  ftyp.write("ftyp", 4, "latin1");
+  ftyp.write("isom", 8, "latin1");
+  const mvhd = Buffer.alloc(28);
+  mvhd.writeUInt32BE(28, 0);
+  mvhd.write("mvhd", 4, "latin1");
+  mvhd.writeUInt32BE(timescale, 20);
+  mvhd.writeUInt32BE(Math.round(durationSec * timescale), 24);
+  const moov = Buffer.alloc(36);
+  moov.writeUInt32BE(36, 0);
+  moov.write("moov", 4, "latin1");
+  mvhd.copy(moov, 8);
+  return Buffer.concat([ftyp, moov]);
+}
+
+test("外链视频：解析直链 / HLS / 网页 / 内嵌并由服务端代理播放", async (t) => {
+  const mp4 = buildTestMp4(95);
+  const segBytes = Buffer.from([0x47, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
+  const masterM3u8 =
+    "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=800000\nlow/index.m3u8\n";
+  const variantM3u8 =
+    "#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:20\n" +
+    "#EXTINF:10.0,\nseg0.ts\n#EXTINF:20.0,\nseg1.ts\n#EXT-X-ENDLIST\n";
+
+  const upstream = http.createServer((rq, rs) => {
+    const u = new URL(rq.url, "http://local");
+    const p = u.pathname;
+    if (p === "/sample.mp4" || p === "/files/clip.mp4") {
+      rs.setHeader("Content-Type", "video/mp4");
+      rs.setHeader("Accept-Ranges", "bytes");
+      const m = rq.headers.range && /^bytes=(\d*)-(\d*)$/.exec(rq.headers.range);
+      if (m) {
+        const start = m[1] ? Number(m[1]) : 0;
+        const end = m[2] ? Math.min(Number(m[2]), mp4.length - 1) : mp4.length - 1;
+        rs.statusCode = 206;
+        rs.setHeader("Content-Range", `bytes ${start}-${end}/${mp4.length}`);
+        rs.setHeader("Content-Length", String(end - start + 1));
+        rs.end(mp4.subarray(start, end + 1));
+        return;
+      }
+      rs.end(mp4);
+      return;
+    }
+    if (p === "/master.m3u8") {
+      rs.setHeader("Content-Type", "application/vnd.apple.mpegurl");
+      rs.end(masterM3u8);
+      return;
+    }
+    if (p === "/low/index.m3u8") {
+      rs.setHeader("Content-Type", "application/vnd.apple.mpegurl");
+      rs.end(variantM3u8);
+      return;
+    }
+    if (p === "/low/seg0.ts" || p === "/low/seg1.ts") {
+      rs.setHeader("Content-Type", "video/mp2t");
+      rs.end(segBytes);
+      return;
+    }
+    if (p === "/cover.png") {
+      rs.setHeader("Content-Type", "image/png");
+      rs.end(Buffer.from("89504e470d0a1a0a0000000d49484452", "hex"));
+      return;
+    }
+    if (p === "/watch.html") {
+      rs.setHeader("Content-Type", "text/html; charset=utf-8");
+      rs.end(
+        `<!doctype html><html><head><title>兜底标题</title>
+        <meta property="og:title" content="网页动画" />
+        <meta property="og:video" content="/files/clip.mp4" />
+        <meta property="og:image" content="/cover.png" />
+        <meta property="og:video:duration" content="42" />
+        </head><body>page with only platform chrome that must never be shown by the player</body></html>`
+      );
+      return;
+    }
+    if (p === "/embed.html") {
+      rs.setHeader("Content-Type", "text/html; charset=utf-8");
+      rs.end(
+        `<!doctype html><html><head><title>内嵌页</title></head><body>
+        <iframe src="https://player.bilibili.com/player.html?bvid=BV1xx411c7mD&autoplay=1&danmaku=1"></iframe>
+        </body></html>`
+      );
+      return;
+    }
+    if (p === "/plain.html") {
+      rs.setHeader("Content-Type", "text/html; charset=utf-8");
+      rs.end("<!doctype html><html><head><title>没有视频</title></head><body>nothing</body></html>");
+      return;
+    }
+    rs.statusCode = 404;
+    rs.end("not found");
+  });
+  await new Promise((resolve) => upstream.listen(0, "127.0.0.1", resolve));
+  const up = `http://127.0.0.1:${upstream.address().port}`;
+  t.after(() => new Promise((resolve) => upstream.close(resolve)));
+
+  const noAuth = await req("/api/video/resolve", {
+    method: "POST",
+    body: { url: `${up}/sample.mp4` },
+  });
+  assert.equal(noAuth.status, 401);
+
+  const col = await req("/api/collections", {
+    method: "POST",
+    headers: adminHeaders(),
+    body: { title: "外链视频合集", minAge: 0, maxAge: 144, zones: ["启蒙", "探索", "进阶"] },
+  });
+  assert.equal(col.status, 201);
+  const colId = col.json.data.id;
+
+  // 1) 直链：支持整段分享文案，自动探测时长
+  const direct = await req("/api/video/resolve", {
+    method: "POST",
+    headers: adminHeaders(),
+    body: { url: `分享给你 ${up}/sample.mp4 快来看` },
+  });
+  assert.equal(direct.status, 200);
+  assert.equal(direct.json.data.kind, "direct");
+  assert.equal(direct.json.data.durationSec, 95);
+  assert.equal(direct.json.data.url, `${up}/sample.mp4`);
+
+  const ep = await req("/api/episodes", {
+    method: "POST",
+    headers: adminHeaders(),
+    body: {
+      collectionId: colId,
+      title: "直链分集",
+      duration: 95,
+      videoUrl: direct.json.data.url,
+      videoKind: "direct",
+      playable: true,
+    },
+  });
+  assert.equal(ep.status, 201);
+  const epData = ep.json.data;
+  assert.equal(epData.file, `/api/video/${epData.id}`);
+  assert.equal(epData.videoUrl, `${up}/sample.mp4`);
+  assert.match(epData.source, /外链/);
+
+  // 其他端读取（bootstrap）拿到同样的代理地址
+  const boot = await req("/api/bootstrap");
+  const bootEp = boot.json.data.episodes.find((x) => x.id === epData.id);
+  assert.ok(bootEp);
+  assert.equal(bootEp.file, `/api/video/${epData.id}`);
+  assert.equal(bootEp.videoKind, "direct");
+
+  // 代理：完整流与 Range 透传
+  const full = await fetch(`${base}/api/video/${epData.id}`);
+  assert.equal(full.status, 200);
+  assert.equal(full.headers.get("content-type"), "video/mp4");
+  assert.ok(Buffer.from(await full.arrayBuffer()).equals(mp4));
+  const ranged = await fetch(`${base}/api/video/${epData.id}`, {
+    headers: { Range: "bytes=4-15" },
+  });
+  assert.equal(ranged.status, 206);
+  assert.equal(ranged.headers.get("content-range"), `bytes 4-15/${mp4.length}`);
+  assert.ok(Buffer.from(await ranged.arrayBuffer()).equals(mp4.subarray(4, 16)));
+
+  // 未签名 / 伪造签名的流代理一律 403
+  const unsigned = await fetch(
+    `${base}/api/video/stream?u=${Buffer.from(`${up}/sample.mp4`).toString("base64url")}`
+  );
+  assert.equal(unsigned.status, 403);
+  const forged = await fetch(
+    `${base}/api/video/stream?u=${Buffer.from(`${up}/sample.mp4`).toString("base64url")}&s=forged`
+  );
+  assert.equal(forged.status, 403);
+
+  // 2) HLS：播放列表改写为签名代理地址，分片可正常取回
+  const hls = await req("/api/video/resolve", {
+    method: "POST",
+    headers: adminHeaders(),
+    body: { url: `${up}/master.m3u8` },
+  });
+  assert.equal(hls.status, 200);
+  assert.equal(hls.json.data.kind, "hls");
+  assert.equal(hls.json.data.durationSec, 30);
+  const hlsEp = await req("/api/episodes", {
+    method: "POST",
+    headers: adminHeaders(),
+    body: {
+      collectionId: colId,
+      title: "HLS 分集",
+      duration: 30,
+      videoUrl: hls.json.data.url,
+      videoKind: "hls",
+      playable: true,
+    },
+  });
+  assert.equal(hlsEp.status, 201);
+  const playlistRes = await fetch(`${base}/api/video/${hlsEp.json.data.id}`);
+  assert.equal(playlistRes.status, 200);
+  assert.match(playlistRes.headers.get("content-type") || "", /mpegurl/);
+  const playlistText = await playlistRes.text();
+  assert.ok(playlistText.includes("#EXTM3U"));
+  assert.ok(!/^low\/index\.m3u8$/m.test(playlistText), "变体地址应被改写");
+  const variantLine = playlistText
+    .split(/\r?\n/)
+    .find((l) => l.includes("/api/video/stream?"));
+  assert.ok(variantLine);
+  const variantRes = await fetch(base + variantLine);
+  assert.equal(variantRes.status, 200);
+  const variantText = await variantRes.text();
+  const segLine = variantText
+    .split(/\r?\n/)
+    .find((l) => l.includes("/api/video/stream?"));
+  assert.ok(segLine);
+  const segRes = await fetch(base + segLine);
+  assert.equal(segRes.status, 200);
+  assert.ok(Buffer.from(await segRes.arrayBuffer()).equals(segBytes));
+
+  // 3) 通用网页：抽取 og:video / 标题 / 时长 / 封面，播放走服务端代理
+  const page = await req("/api/video/resolve", {
+    method: "POST",
+    headers: adminHeaders(),
+    body: { url: `${up}/watch.html` },
+  });
+  assert.equal(page.status, 200);
+  assert.equal(page.json.data.kind, "page");
+  assert.equal(page.json.data.platform, "generic");
+  assert.equal(page.json.data.title, "网页动画");
+  assert.equal(page.json.data.durationSec, 42);
+  assert.equal(page.json.data.streamUrl, `${up}/files/clip.mp4`);
+  assert.match(page.json.data.cover, /^\/api\/media\/covers\//);
+  const coverRes = await fetch(base + page.json.data.cover);
+  assert.equal(coverRes.status, 200);
+  const pageEp = await req("/api/episodes", {
+    method: "POST",
+    headers: adminHeaders(),
+    body: {
+      collectionId: colId,
+      title: "网页解析分集",
+      duration: 42,
+      videoUrl: page.json.data.url,
+      videoKind: "page",
+      videoPlatform: "generic",
+      videoEmbed: page.json.data.embedUrl,
+      videoStream: page.json.data.streamUrl,
+      playable: true,
+    },
+  });
+  assert.equal(pageEp.status, 201);
+  const pagePlay = await fetch(`${base}/api/video/${pageEp.json.data.id}`);
+  assert.equal(pagePlay.status, 200);
+  assert.ok(Buffer.from(await pagePlay.arrayBuffer()).equals(mp4));
+
+  // 4) 仅内嵌的网页：生成纯净内嵌地址（关闭弹幕/自动播放由播放器接管），代理接口返回 415
+  const embed = await req("/api/video/resolve", {
+    method: "POST",
+    headers: adminHeaders(),
+    body: { url: `${up}/embed.html` },
+  });
+  assert.equal(embed.status, 200);
+  assert.equal(embed.json.data.kind, "embed");
+  assert.match(embed.json.data.embedUrl, /player\.bilibili\.com\/player\.html/);
+  assert.match(embed.json.data.embedUrl, /danmaku=0/);
+  assert.match(embed.json.data.embedUrl, /autoplay=0/);
+  assert.ok(!embed.json.data.embedUrl.includes("danmaku=1"));
+  const embedEp = await req("/api/episodes", {
+    method: "POST",
+    headers: adminHeaders(),
+    body: {
+      collectionId: colId,
+      title: "内嵌分集",
+      duration: 60,
+      videoUrl: embed.json.data.url,
+      videoKind: "embed",
+      videoPlatform: embed.json.data.platform,
+      videoEmbed: embed.json.data.embedUrl,
+      playable: true,
+    },
+  });
+  assert.equal(embedEp.status, 201);
+  assert.equal(embedEp.json.data.file, `/api/video/${embedEp.json.data.id}`);
+  const embedPlay = await fetch(`${base}/api/video/${embedEp.json.data.id}`);
+  assert.equal(embedPlay.status, 415);
+
+  // 5) 无视频网页 / 非法链接拒绝
+  const badPage = await req("/api/video/resolve", {
+    method: "POST",
+    headers: adminHeaders(),
+    body: { url: `${up}/plain.html` },
+  });
+  assert.equal(badPage.status, 400);
+  assert.equal(badPage.json.ok, false);
+  const badUrl = await req("/api/video/resolve", {
+    method: "POST",
+    headers: adminHeaders(),
+    body: { url: "javascript:alert(1)" },
+  });
+  assert.equal(badUrl.status, 400);
+  const badCreate = await req("/api/episodes", {
+    method: "POST",
+    headers: adminHeaders(),
+    body: { collectionId: colId, title: "非法外链", videoUrl: "javascript:alert(1)", videoKind: "direct" },
+  });
+  assert.equal(badCreate.status, 400);
+
+  // 6) 外链切回本地：清空外链字段后 file 不再返回代理地址（即使未显式传 file）
+  const cleared = await req(`/api/episodes/${epData.id}`, {
+    method: "PATCH",
+    headers: adminHeaders(),
+    body: {
+      videoUrl: "",
+      videoKind: "local",
+      videoPlatform: "",
+      videoEmbed: "",
+      videoStream: "",
+      playable: false,
+      source: "尚未绑定",
+    },
+  });
+  assert.equal(cleared.status, 200);
+  assert.equal(cleared.json.data.videoUrl, undefined);
+  assert.equal(cleared.json.data.file, "");
+  assert.equal(cleared.json.data.videoKind, undefined);
+  const afterClear = await fetch(`${base}/api/video/${epData.id}`);
+  assert.equal(afterClear.status, 404);
+});
+
+// ---------------- 平台链接识别与纯净内嵌地址 ----------------
+
+test("平台链接识别：B站/YouTube/腾讯/优酷/抖音生成纯净内嵌地址", async () => {
+  const cases = [
+    {
+      url: "https://www.bilibili.com/bangumi/play/ep123456",
+      platform: "bilibili",
+      embedHas: "ep_id=123456",
+    },
+    {
+      url: "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+      platform: "youtube",
+      embedHas: "youtube-nocookie.com/embed/dQw4w9WgXcQ",
+      requires: ["rel=0", "iv_load_policy=3", "controls=0", "autoplay=0"],
+    },
+    {
+      url: "https://youtu.be/dQw4w9WgXcQ",
+      platform: "youtube",
+      embedHas: "youtube-nocookie.com/embed/dQw4w9WgXcQ",
+    },
+    {
+      url: "https://v.qq.com/x/page/m0123abc.html",
+      platform: "tencent",
+      embedHas: "vid=m0123abc",
+    },
+    {
+      url: "https://v.qq.com/x/cover/mzc00200abc/m0123abc.html",
+      platform: "tencent",
+      embedHas: "vid=m0123abc",
+    },
+    {
+      url: "https://v.youku.com/v_show/id_XNDEyMzQ.html",
+      platform: "youku",
+      embedHas: "player.youku.com/embed/XNDEyMzQ",
+    },
+    {
+      url: "https://www.douyin.com/video/7123456789012345678",
+      platform: "douyin",
+      embedHas: "vid=7123456789012345678",
+    },
+  ];
+  for (const c of cases) {
+    const res = await req("/api/video/resolve", {
+      method: "POST",
+      headers: adminHeaders(),
+      body: { url: c.url },
+    });
+    assert.equal(res.status, 200, `${c.url} -> ${res.json.error}`);
+    assert.equal(res.json.data.kind, "embed", c.url);
+    assert.equal(res.json.data.platform, c.platform, c.url);
+    assert.ok(res.json.data.embedUrl.includes(c.embedHas), `${c.url} embedUrl=${res.json.data.embedUrl}`);
+    assert.ok(res.json.data.embedUrl.includes("autoplay=0"), c.url);
+    for (const token of c.requires ?? []) {
+      assert.ok(res.json.data.embedUrl.includes(token), `${c.url} 缺少 ${token}`);
+    }
+  }
+});
+
+// ---------------- 删除合集级联清理分集 ----------------
+
+test("删除合集级联清理分集，不给三端留孤儿数据", async () => {
+  const col = await req("/api/collections", {
+    method: "POST",
+    headers: adminHeaders(),
+    body: { title: "级联删除合集", minAge: 0, maxAge: 144, zones: ["启蒙", "探索", "进阶"] },
+  });
+  assert.equal(col.status, 201);
+  const colId = col.json.data.id;
+  const ep = await req("/api/episodes", {
+    method: "POST",
+    headers: adminHeaders(),
+    body: { collectionId: colId, title: "级联删除分集", duration: 30, playable: true },
+  });
+  assert.equal(ep.status, 201);
+
+  const del = await req(`/api/collections/${colId}`, {
+    method: "DELETE",
+    headers: adminHeaders(),
+  });
+  assert.equal(del.status, 200);
+  const boot = await req("/api/bootstrap");
+  assert.equal(boot.status, 200);
+  assert.ok(!boot.json.data.collections.some((x) => x.id === colId));
+  assert.ok(!boot.json.data.episodes.some((x) => x.id === ep.json.data.id));
 });

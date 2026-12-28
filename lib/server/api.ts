@@ -4,7 +4,15 @@
 // ============================================================
 
 import { NextResponse } from "next/server";
-import { CATEGORIES, type Collection, type Episode, type Orientation, type Pace } from "@/lib/data";
+import {
+  CATEGORIES,
+  videoKindLabel,
+  type Collection,
+  type Episode,
+  type Orientation,
+  type Pace,
+  type VideoKind,
+} from "@/lib/data";
 import type { Zone } from "@/lib/core";
 import { DEFAULT_DEVICE_ID, deviceIdByToken } from "@/lib/server/db";
 
@@ -62,6 +70,19 @@ function int(v: unknown, fallback = 0): number {
 const ZONES: Zone[] = ["启蒙", "探索", "进阶"];
 const PACES: Pace[] = ["极慢", "慢", "正常"];
 const ORIENTATIONS: Orientation[] = ["landscape", "portrait"];
+const VIDEO_KINDS: VideoKind[] = ["local", "direct", "hls", "page", "embed"];
+
+// 仅允许 http(s) 绝对地址；空字符串表示清除
+function httpUrlField(v: unknown, max = 4096): string | null {
+  const s = str(v).slice(0, max);
+  if (!s) return "";
+  try {
+    const u = new URL(s);
+    return u.protocol === "http:" || u.protocol === "https:" ? s : null;
+  } catch {
+    return null;
+  }
+}
 
 export function parseCollectionPatch(
   raw: Record<string, unknown>
@@ -122,7 +143,7 @@ export function parseCollectionInput(
     cat: patch.cat ?? [CATEGORIES[0].id],
     zones: patch.zones ?? ["启蒙"],
     minAge: patch.minAge ?? 0,
-    maxAge: patch.maxAge ?? 0,
+    maxAge: patch.maxAge ?? 144,
     pace: patch.pace ?? "慢",
     orientation: patch.orientation ?? "landscape",
     cover: patch.cover ?? "",
@@ -166,6 +187,31 @@ export function parseEpisodePatch(
   if (raw.to !== undefined) patch.to = str(raw.to);
   if (raw.source !== undefined) patch.source = str(raw.source);
   if (raw.playable !== undefined) patch.playable = Boolean(raw.playable);
+  if (raw.videoUrl !== undefined) {
+    const v = httpUrlField(raw.videoUrl, 2048);
+    if (v === null) return null;
+    patch.videoUrl = v;
+  }
+  if (raw.videoKind !== undefined) {
+    const k = str(raw.videoKind);
+    if (k && !VIDEO_KINDS.includes(k as VideoKind)) return null;
+    patch.videoKind = (k || undefined) as VideoKind | undefined;
+  }
+  if (raw.videoPlatform !== undefined) {
+    const p = str(raw.videoPlatform).slice(0, 40);
+    if (p && !/^[a-z0-9_-]+$/i.test(p)) return null;
+    patch.videoPlatform = p;
+  }
+  if (raw.videoEmbed !== undefined) {
+    const v = httpUrlField(raw.videoEmbed);
+    if (v === null) return null;
+    patch.videoEmbed = v;
+  }
+  if (raw.videoStream !== undefined) {
+    const v = httpUrlField(raw.videoStream);
+    if (v === null) return null;
+    patch.videoStream = v;
+  }
   return patch;
 }
 
@@ -174,19 +220,40 @@ export function parseEpisodeInput(
 ): Omit<Episode, "id"> | null {
   const patch = parseEpisodePatch(raw);
   if (!patch || !patch.title || !patch.collectionId) return null;
-  return {
+  const videoUrl = patch.videoUrl ?? "";
+  const external = Boolean(videoUrl);
+  const vkind = external
+    ? patch.videoKind && patch.videoKind !== "local"
+      ? patch.videoKind
+      : "page"
+    : undefined;
+  const base: Omit<Episode, "id"> = {
     collectionId: patch.collectionId,
     title: patch.title,
     no: patch.no ?? 1,
     duration: patch.duration ?? 180,
     pace: patch.pace ?? "慢",
-    file: patch.file ?? "",
-    source: patch.source ?? (patch.file ? "本地媒体库" : "尚未绑定"),
-    playable: patch.playable ?? Boolean(patch.file),
+    file: external ? "" : patch.file ?? "",
+    source:
+      patch.source ??
+      (external
+        ? `外链 · ${videoKindLabel(vkind, patch.videoPlatform)}`
+        : patch.file
+        ? "本地媒体库"
+        : "尚未绑定"),
+    playable: patch.playable ?? Boolean(external || patch.file),
     ...(patch.orientation ? { orientation: patch.orientation } : {}),
     ...(patch.cover ? { cover: patch.cover } : {}),
     ...(patch.emoji ? { emoji: patch.emoji } : {}),
     ...(patch.from ? { from: patch.from } : {}),
     ...(patch.to ? { to: patch.to } : {}),
   };
+  if (external) {
+    base.videoUrl = videoUrl;
+    if (vkind) base.videoKind = vkind;
+    if (patch.videoPlatform) base.videoPlatform = patch.videoPlatform;
+    if (patch.videoEmbed) base.videoEmbed = patch.videoEmbed;
+    if (patch.videoStream) base.videoStream = patch.videoStream;
+  }
+  return base;
 }

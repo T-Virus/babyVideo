@@ -10,15 +10,15 @@ import { visibleCollection, type GateContext } from "@/lib/core";
 import { Cover } from "@/components/Cover";
 
 const ZONE_COLOR: Record<Zone, string> = {
-  启蒙: "#1dd1a1",
-  探索: "#ff9f43",
-  进阶: "#54a0ff",
+  启蒙: "#2E8B62",
+  探索: "#2F80ED",
+  进阶: "#6A5AE0",
 };
 
 export default function CollectionPage() {
   const params = useParams<{ id: string }>();
   const router = useRouter();
-  const { collections, episodesOf, boundCountOf, totalDurationOf } = useContent();
+  const { collections, episodesOf, totalDurationOf } = useContent();
   const collection = collections.find((c) => c.id === params.id);
   const {
     age,
@@ -51,11 +51,14 @@ export default function CollectionPage() {
 
   if (!collection) {
     return (
-      <main className="min-h-screen flex items-center justify-center">
-        <div className="text-center">
-          <div className="text-6xl mb-3">😕</div>
-          <p className="text-gray-500 mb-4">找不到这个合集</p>
-          <Link href="/" className="text-orange-500 font-bold">
+      <main className="min-h-[100dvh] bg-[#FFF9F0] flex items-center justify-center p-5">
+        <div className="kid-card kid-card-lg w-full max-w-sm px-6 py-10 text-center animate-pop">
+          <div className="mx-auto w-20 h-20 rounded-full bg-[#E8F3FF] flex items-center justify-center text-[38px]">
+            😕
+          </div>
+          <p className="mt-4 text-[22px] font-bold text-[#263238]">找不到这个合集</p>
+          <p className="mt-2 text-[16px] text-[#5B6470]">可能已被删除或链接有误</p>
+          <Link href="/" className="k-btn k-btn-primary k-btn-block mt-6">
             返回首页
           </Link>
         </div>
@@ -65,11 +68,16 @@ export default function CollectionPage() {
 
   if (!visibleCollection(collection, gateCtx)) {
     return (
-      <main className="min-h-screen flex items-center justify-center">
-        <div className="text-center">
-          <div className="text-6xl mb-3">🔒</div>
-          <p className="text-gray-500 mb-4">这个合集暂时不能看</p>
-          <Link href="/" className="text-orange-500 font-bold">
+      <main className="min-h-[100dvh] bg-[#FFF9F0] flex items-center justify-center p-5">
+        <div className="kid-card kid-card-lg w-full max-w-sm px-6 py-10 text-center animate-pop">
+          <div className="mx-auto w-20 h-20 rounded-full bg-[#E8F3FF] flex items-center justify-center text-[38px]">
+            🔒
+          </div>
+          <p className="mt-4 text-[22px] font-bold text-[#263238]">这个合集暂时不能看</p>
+          <p className="mt-2 text-[16px] text-[#5B6470]">
+            换个适合宝宝的动画吧
+          </p>
+          <Link href="/" className="k-btn k-btn-primary k-btn-block mt-6">
             返回首页
           </Link>
         </div>
@@ -79,133 +87,200 @@ export default function CollectionPage() {
 
   const cat = getCategory(collection.cat[0]);
   const eps = episodesOf(collection.id);
-  const bound = boundCountOf(collection.id);
   const totalSec = totalDurationOf(collection.id);
 
   return (
-    <main className="min-h-screen bg-[#fdf7ef] px-3 sm:px-6 lg:px-8 py-3 sm:py-5 lg:py-6 max-w-5xl mx-auto pb-[max(1.5rem,env(safe-area-inset-bottom))]">
-      {/* 顶栏 */}
-      <header className="flex items-center gap-3 mb-3 sm:mb-5">
-        <Link
-          href="/"
-          className="w-11 h-11 sm:w-12 sm:h-12 rounded-2xl bg-white flex items-center justify-center text-xl sm:text-2xl font-bold shrink-0"
-          aria-label="返回首页"
-        >
-          ←
-        </Link>
-        <div>
-          <div className="text-[11px] sm:text-xs text-gray-400">合集详情</div>
-          <div className="font-extrabold text-base sm:text-xl">
-            {cat?.emoji} {cat?.name}
+    <main className="min-h-[100dvh] bg-[#FFF9F0] text-[#263238]">
+      <div className="mx-auto w-full max-w-[1120px] px-5 sm:px-6 lg:px-8 pt-4 sm:pt-6 pb-[max(2rem,env(safe-area-inset-bottom))]">
+        {/* 顶栏 */}
+        <header className="flex items-center gap-3">
+          <Link
+            href="/"
+            className="k-icon-btn"
+            aria-label="返回首页"
+          >
+            ←
+          </Link>
+          <div className="min-w-0">
+            <div className="text-[14px] font-semibold text-[#9AA3AF]">合集详情</div>
+            <div className="text-[16px] sm:text-[18px] font-semibold text-[#5B6470] truncate">
+              {cat?.emoji} {cat?.name}
+            </div>
           </div>
-        </div>
-      </header>
+        </header>
 
-      {/* 合集大封面 + 简介 */}
-      <section className="kid-card bg-white overflow-hidden">
-        <Cover
-          spec={collection}
-          className="aspect-video sm:aspect-[21/9]"
-          emojiSize="text-6xl sm:text-8xl"
-          badge={`${eps.length} 集`}
-          footer={`已绑定 ${bound}/${eps.length}`}
-        />
-        <div className="p-4 sm:p-7">
-          <h1 className="text-xl sm:text-3xl font-extrabold">{collection.title}</h1>
-          <p className="text-gray-500 text-xs sm:text-base mt-2 leading-relaxed">
-            {collection.desc}
-          </p>
-          <div className="flex flex-wrap gap-1.5 sm:gap-2 mt-3 sm:mt-4 text-[11px] sm:text-xs font-bold">
-            {collection.zones.map((z) => (
-              <span
-                key={z}
-                className="px-2.5 py-1 rounded-full"
-                style={{ color: ZONE_COLOR[z], background: `${ZONE_COLOR[z]}1a` }}
-              >
-                {z}档
-              </span>
-            ))}
-            <span className="px-2.5 py-1 rounded-full bg-gray-100 text-gray-500">
-              {collection.minAge}~{collection.maxAge} 月龄
-            </span>
-            {collection.pace !== "正常" && (
-              <span className="px-2.5 py-1 rounded-full bg-blue-50 text-blue-500">
-                {collection.pace}
-              </span>
-            )}
-            <span className="px-2.5 py-1 rounded-full bg-orange-50 text-orange-500">
-              共 {eps.length} 集 · {fmtDuration(totalSec)}
-            </span>
-          </div>
-        </div>
-      </section>
-
-      {/* 分集列表 */}
-      <section className="mt-5 sm:mt-7">
-        <h2 className="text-lg sm:text-2xl font-extrabold text-gray-600 mb-3 sm:mb-4">
-          📺 选一集开始看
-        </h2>
-
-        <div className="space-y-2.5 sm:space-y-3.5">
-          {eps.map((ep) => {
-            const canPlay = Boolean(ep.file && ep.playable);
-            return (
-              <Link
-                key={ep.id}
-                href={`/player/${ep.id}`}
-                onClick={(e) => {
-                  if (dailyLocked) {
-                    e.preventDefault();
-                    router.push("/end?type=daily");
-                  } else if (!canPlay) {
-                    e.preventDefault();
-                  }
-                }}
-                className={`kid-card bg-white flex items-center gap-2.5 sm:gap-5 p-2.5 sm:p-4 ${
-                  dailyLocked || !canPlay ? "opacity-50 grayscale" : ""
-                }`}
-              >
-                <div className="w-24 sm:w-40 shrink-0 rounded-xl overflow-hidden">
-                  <Cover
-                    spec={coverOf(collection, ep)}
-                    emojiSize="text-3xl sm:text-4xl"
-                    badge={`第 ${ep.no} 集`}
-                  />
-                </div>
-                <div className="flex-1 min-w-0">
-                  <div className="font-extrabold text-sm sm:text-xl leading-snug line-clamp-2">
-                    第 {ep.no} 集 · {ep.title}
-                  </div>
-                  <div className="text-[11px] sm:text-sm text-gray-400 mt-1.5 sm:mt-2 flex flex-wrap gap-2">
-                    <span>
-                      {canPlay ? fmtDuration(ep.duration) : "还没有内容"}
-                    </span>
-                    {ep.pace !== "正常" && (
-                      <span className="text-blue-500 font-bold">{ep.pace}</span>
-                    )}
-                  </div>
-                </div>
+        {/* 合集封面 + 简介 */}
+        <section className="kid-card kid-card-lg mt-4 overflow-hidden">
+          {collection.orientation === "portrait" ? (
+            <div className="p-4 sm:p-6 flex justify-center bg-[#E8F3FF]">
+              <Cover
+                spec={collection}
+                orientation={collection.orientation}
+                className="max-w-[min(100%,320px)] rounded-[20px]"
+                emojiSize="text-6xl sm:text-8xl"
+                badge={`${eps.length} 集`}
+                duration={totalSec > 0 ? fmtDuration(totalSec) : undefined}
+              />
+            </div>
+          ) : (
+            <Cover
+              spec={collection}
+              orientation={collection.orientation}
+              className="aspect-video sm:aspect-[21/9]"
+              emojiSize="text-6xl sm:text-8xl"
+              badge={eps.length > 0 ? `${eps.length} 集` : "待添加"}
+              duration={totalSec > 0 ? fmtDuration(totalSec) : undefined}
+            />
+          )}
+          <div className="p-5 sm:p-8">
+            <h1 className="text-[26px] sm:text-[34px] font-bold leading-[1.25] text-[#263238]">
+              {collection.title}
+            </h1>
+            <p className="mt-2.5 text-[16px] sm:text-[18px] leading-relaxed text-[#5B6470]">
+              {collection.desc || "适合宝宝的动画合集"}
+            </p>
+            <div className="mt-4 flex flex-wrap items-center gap-1.5 sm:gap-2">
+              {cat && (
                 <span
-                  className={`w-11 h-11 sm:w-14 sm:h-14 rounded-full flex items-center justify-center text-lg sm:text-2xl shrink-0 ${
-                    canPlay
-                      ? "bg-orange-400 text-white"
-                      : "bg-gray-100 text-gray-400"
-                  }`}
+                  className="k-tag"
+                  style={{ background: "#E8F3FF", color: "#2F80ED" }}
                 >
-                  {canPlay ? "▶" : "🔒"}
+                  {cat.emoji} {cat.name}
                 </span>
-              </Link>
-            );
-          })}
-        </div>
-
-        {eps.length === 0 && (
-          <div className="text-center text-gray-400 py-16">
-            <div className="text-5xl mb-2">📼</div>
-            这个合集还没有分集，家长可在管理后台绑定本地视频
+              )}
+              {collection.zones.map((z) => (
+                <span
+                  key={z}
+                  className="k-tag"
+                  style={{
+                    background: `${ZONE_COLOR[z]}1A`,
+                    color: ZONE_COLOR[z],
+                  }}
+                >
+                  {z}档
+                </span>
+              ))}
+              {collection.pace !== "正常" && (
+                <span
+                  className="k-tag"
+                  style={{ background: "#FFF4D6", color: "#8A5A00" }}
+                >
+                  {collection.pace}节奏
+                </span>
+              )}
+              <span
+                className="k-tag"
+                style={{ background: "#F4F7FB", color: "#5B6470" }}
+              >
+                共 {eps.length} 集{totalSec > 0 ? ` · ${fmtDuration(totalSec)}` : ""}
+              </span>
+            </div>
           </div>
-        )}
-      </section>
+        </section>
+
+        {/* 分集列表 */}
+        <section className="mt-7 sm:mt-8">
+          <div className="flex items-baseline justify-between gap-2 mb-3 sm:mb-4">
+            <h2 className="text-[22px] sm:text-[28px] font-bold leading-[1.3] text-[#263238]">
+              选一集开始看
+            </h2>
+            <span className="text-[14px] sm:text-[15px] font-semibold text-[#5B6470]">
+              共 {eps.length} 集
+            </span>
+          </div>
+
+          {eps.length > 0 ? (
+            <div className="space-y-3">
+              {eps.map((ep) => {
+                const canPlay = Boolean(ep.file && ep.playable);
+                return (
+                  <Link
+                    key={ep.id}
+                    href={`/player/${ep.id}`}
+                    onClick={(e) => {
+                      if (dailyLocked) {
+                        e.preventDefault();
+                        router.push("/end?type=daily");
+                      } else if (!canPlay) {
+                        e.preventDefault();
+                      }
+                    }}
+                    className={`kid-card k-press flex items-center gap-3 sm:gap-4 p-3 sm:p-4 ${
+                      dailyLocked || !canPlay ? "opacity-60" : ""
+                    }`}
+                  >
+                    <div
+                      className={`shrink-0 ${
+                        (ep.orientation || collection.orientation) === "portrait"
+                          ? "w-[76px] sm:w-[96px]"
+                          : "w-[120px] sm:w-[168px]"
+                      }`}
+                    >
+                      <Cover
+                        spec={coverOf(collection, ep)}
+                        orientation={ep.orientation || collection.orientation}
+                        className="rounded-[16px]"
+                        emojiSize="text-3xl sm:text-4xl"
+                        badge={`第 ${ep.no} 集`}
+                        duration={canPlay ? fmtDuration(ep.duration) : undefined}
+                      />
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <div className="text-[18px] sm:text-[22px] font-semibold leading-snug text-[#263238] line-clamp-2">
+                        {ep.title}
+                      </div>
+                      <div className="mt-1.5 sm:mt-2 flex flex-wrap items-center gap-1.5">
+                        <span
+                          className="k-tag"
+                          style={{
+                            background: canPlay ? "#E8F3FF" : "#F1F5F9",
+                            color: canPlay ? "#2F80ED" : "#5B6470",
+                          }}
+                        >
+                          {canPlay ? fmtDuration(ep.duration) : "还没有内容"}
+                        </span>
+                        {canPlay && ep.pace !== "正常" && (
+                          <span
+                            className="k-tag"
+                            style={{ background: "#FFF4D6", color: "#8A5A00" }}
+                          >
+                            {ep.pace}节奏
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                    <span
+                      className={`w-14 h-14 sm:w-16 sm:h-16 rounded-full flex items-center justify-center text-[22px] sm:text-[24px] shrink-0 ${
+                        canPlay
+                          ? "bg-[#4DA8FF] text-white shadow-[0_6px_16px_rgba(77,168,255,0.28)]"
+                          : "bg-[#F1F5F9] text-[#9AA3AF]"
+                      }`}
+                      aria-hidden
+                    >
+                      {canPlay ? "▶" : "🔒"}
+                    </span>
+                  </Link>
+                );
+              })}
+            </div>
+          ) : (
+            <div className="kid-card kid-card-lg px-6 py-10 sm:py-12 text-center">
+              <div className="mx-auto w-20 h-20 rounded-full bg-[#E8F3FF] flex items-center justify-center text-[38px]">
+                📼
+              </div>
+              <p className="mt-4 text-[20px] sm:text-[22px] font-semibold text-[#263238]">
+                还没有分集
+              </p>
+              <p className="mt-1.5 text-[15px] sm:text-[16px] text-[#5B6470]">
+                请前往管理后台添加分集并绑定本地视频
+              </p>
+              <Link href="/admin" className="k-btn k-btn-primary mt-6">
+                🔑 前往管理后台
+              </Link>
+            </div>
+          )}
+        </section>
+      </div>
     </main>
   );
 }

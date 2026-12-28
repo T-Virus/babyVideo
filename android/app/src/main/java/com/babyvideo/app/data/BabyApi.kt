@@ -99,7 +99,4 @@ class BabyApi(
         return parseSettings(request("/api/settings", "POST", body))
     }
 
-    fun resetDemo() {
-        request("/api/reset-demo", "POST", JSONObject())
-    }
 }

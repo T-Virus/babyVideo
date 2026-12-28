@@ -129,7 +129,7 @@ class BabyViewModel(app: Application) : AndroidViewModel(app) {
     fun boundCountOf(collectionId: String): Int =
         episodesOf(collectionId).count { it.file.isNotEmpty() && it.playable }
 
-    /** 把服务端返回的相对路径（/api/media/...）补全为可访问的绝对地址 */
+    /** 把服务端返回的相对路径（/api/media/...、/api/video/...）补全为可访问的绝对地址 */
     fun absoluteUrl(path: String): String {
         if (path.isBlank()) return ""
         if (path.startsWith("http://") || path.startsWith("https://")) return path

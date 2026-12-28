@@ -11,11 +11,10 @@ interface DeviceInfo {
 }
 
 export function AdminGate({ children }: { children: ReactNode }) {
-  const { authenticated, loading, login, logout } = useParentAuth();
+  const { authenticated, loading, login } = useParentAuth();
   const [key, setKey] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const [showDevices, setShowDevices] = useState(false);
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -29,7 +28,7 @@ export function AdminGate({ children }: { children: ReactNode }) {
 
   if (loading) {
     return (
-      <div className="min-h-screen flex items-center justify-center text-slate-400">
+      <div className="min-h-[100dvh] flex items-center justify-center text-slate-400">
         正在检查后台授权…
       </div>
     );
@@ -37,7 +36,7 @@ export function AdminGate({ children }: { children: ReactNode }) {
 
   if (!authenticated) {
     return (
-      <main className="min-h-screen bg-[#fdf7ef] flex items-center justify-center p-4">
+      <main className="min-h-[100dvh] bg-[#fdf7ef] flex items-center justify-center p-4">
         <div className="w-full max-w-md rounded-3xl bg-white p-7 shadow-sm">
           <div className="text-4xl text-center">🔑</div>
           <h1 className="mt-3 text-2xl font-extrabold text-center text-slate-800">
@@ -76,32 +75,10 @@ export function AdminGate({ children }: { children: ReactNode }) {
     );
   }
 
-  return (
-    <>
-      <div className="bg-slate-900 text-white px-4 py-2 flex items-center justify-between text-xs">
-        <span className="font-bold">🔑 后台已授权</span>
-        <div className="flex gap-2">
-          <button
-            onClick={() => setShowDevices(true)}
-            className="rounded-lg bg-white/15 px-3 py-1.5 font-bold hover:bg-white/25"
-          >
-            设备管理
-          </button>
-          <button
-            onClick={() => void logout()}
-            className="rounded-lg bg-white/15 px-3 py-1.5 font-bold hover:bg-white/25"
-          >
-            退出
-          </button>
-        </div>
-      </div>
-      {children}
-      {showDevices && <DevicePanel onClose={() => setShowDevices(false)} />}
-    </>
-  );
+  return <>{children}</>;
 }
 
-function DevicePanel({ onClose }: { onClose: () => void }) {
+export function DevicePanel({ onClose }: { onClose: () => void }) {
   const [devices, setDevices] = useState<DeviceInfo[]>([]);
   const [label, setLabel] = useState("");
   const [created, setCreated] = useState<{ deviceId: string; token: string } | null>(null);

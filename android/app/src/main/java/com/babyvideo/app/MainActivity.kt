@@ -101,6 +101,7 @@ fun AppRoot(vm: BabyViewModel) {
                         vm = vm,
                         episodeId = s.episodeId,
                         onBack = { screen = backTarget(vm, s) },
+                        onSwitch = { eid -> screen = Screen.Player(eid) },
                         onEnd = { type -> screen = Screen.End(type) },
                     )
                 }

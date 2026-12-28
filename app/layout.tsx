@@ -6,15 +6,13 @@ import { ParentAuthProvider } from "@/lib/parent-auth";
 
 export const metadata: Metadata = {
   title: "宝宝动画",
-  description: "宝宝动画 - 儿童专属动画片应用（纯前端演示）",
+  description: "宝宝动画 - 儿童专属动画片应用",
 };
 
-// 手机端优先：禁用双指缩放，适配刘海屏安全区
+// 手机端优先：适配刘海屏安全区，保留系统字体缩放/缩放能力
 export const viewport = {
   width: "device-width",
   initialScale: 1,
-  maximumScale: 1,
-  userScalable: false,
   viewportFit: "cover",
 };
 

@@ -9,12 +9,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import {
-  COLLECTIONS as SEED_COLLECTIONS,
-  EPISODES as SEED_EPISODES,
-  type Collection,
-  type Episode,
-} from "@/lib/data";
+import type { Collection, Episode } from "@/lib/data";
 import { apiJson, apiRequest } from "@/lib/client-api";
 
 interface ContentContextValue {
@@ -32,7 +27,6 @@ interface ContentContextValue {
   episodesOf: (collectionId: string) => Episode[];
   boundCountOf: (collectionId: string) => number;
   totalDurationOf: (collectionId: string) => number;
-  resetDemo: () => Promise<void>;
   uploadFile: (
     file: File,
     kind: "cover" | "video"
@@ -50,9 +44,9 @@ export interface UploadResult {
 const ContentContext = createContext<ContentContextValue | null>(null);
 
 export function ContentProvider({ children }: { children: ReactNode }) {
-  // 首屏保留内置种子数据供 SSR 渲染，挂载后以服务端 SQLite 为准
-  const [collections, setCollections] = useState<Collection[]>(SEED_COLLECTIONS);
-  const [episodes, setEpisodes] = useState<Episode[]>(SEED_EPISODES);
+  // 内容完全来自服务端 SQLite，不内置任何演示数据
+  const [collections, setCollections] = useState<Collection[]>([]);
+  const [episodes, setEpisodes] = useState<Episode[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
@@ -150,15 +144,6 @@ export function ContentProvider({ children }: { children: ReactNode }) {
     [episodes]
   );
 
-  const resetDemo = useCallback(async () => {
-    const data = await apiRequest<{ collections: Collection[]; episodes: Episode[] }>(
-      "/api/reset-demo",
-      { method: "POST" }
-    );
-    setCollections(data.collections);
-    setEpisodes(data.episodes);
-  }, []);
-
   const uploadFile = useCallback(
     async (file: File, kind: "cover" | "video"): Promise<UploadResult> => {
       const form = new FormData();
@@ -198,7 +183,6 @@ export function ContentProvider({ children }: { children: ReactNode }) {
       episodesOf,
       boundCountOf,
       totalDurationOf,
-      resetDemo,
       uploadFile,
     }),
     [
@@ -216,7 +200,6 @@ export function ContentProvider({ children }: { children: ReactNode }) {
       episodesOf,
       boundCountOf,
       totalDurationOf,
-      resetDemo,
       uploadFile,
     ]
   );

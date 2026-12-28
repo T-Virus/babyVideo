@@ -1,4 +1,5 @@
 import { common } from '@kit.AbilityKit';
+import { window } from '@kit.ArkUI';
 import {
   BootstrapData,
   CollectionItem,
@@ -27,6 +28,7 @@ import { CollectionView } from '../view/CollectionView';
 import { PlayerView } from '../view/PlayerView';
 import { SettingsView } from '../view/SettingsView';
 import { EndView } from '../view/EndView';
+import { COLOR_BG, COLOR_PRIMARY, COLOR_PRIMARY_SOFT, COLOR_SUB } from '../common/Theme';
 
 // 单页容器：管理启动、页面切换、会话用量与设置同步
 // 页面：setup（首次/离线）| home | collection | player | settings | end
@@ -52,9 +54,32 @@ struct Index {
   @State endType: string = 'done';
 
   private usageQueue: Promise<void> = Promise.resolve();
+  private win?: window.Window;
+  private onSizeChange: (size: window.Size) => void = (size: window.Size): void => {
+    AppStorage.setOrCreate('winWidth', size.width);
+  };
 
   aboutToAppear(): void {
+    this.watchWindow();
     this.boot();
+  }
+
+  aboutToDisappear(): void {
+    if (this.win !== undefined) {
+      this.win.off('windowSizeChange', this.onSizeChange);
+    }
+  }
+
+  private async watchWindow(): Promise<void> {
+    try {
+      const ctx: common.UIAbilityContext = getContext(this) as common.UIAbilityContext;
+      const win: window.Window = await window.getLastWindow(ctx);
+      this.win = win;
+      AppStorage.setOrCreate('winWidth', win.getWindowProperties().windowRect.width);
+      win.on('windowSizeChange', this.onSizeChange);
+    } catch (e) {
+      // 某些预览环境不支持窗口监听时保持默认紧凑断点
+    }
   }
 
   onPageShow(): void {
@@ -312,10 +337,11 @@ struct Index {
     Stack() {
       if (!this.ready && this.bootError.length === 0) {
         Column() {
-          Text('👶').fontSize(48)
-          LoadingProgress().width(36).height(36).color('#FF9F43').margin({ top: 16 })
+          Text('👶').fontSize(44).textAlign(TextAlign.Center)
+            .width(92).height(92).backgroundColor(COLOR_PRIMARY_SOFT).borderRadius(46)
+          LoadingProgress().width(36).height(36).color(COLOR_PRIMARY).margin({ top: 18 })
           Text('正在连接服务端…')
-            .fontSize(14).fontWeight(FontWeight.Bold).fontColor('#9A9388').margin({ top: 12 })
+            .fontSize(16).fontWeight(FontWeight.SemiBold).fontColor(COLOR_SUB).margin({ top: 12 })
         }
         .width('100%').height('100%').justifyContent(FlexAlign.Center)
       } else if (!this.ready || this.settings.birthday.length === 0) {
@@ -373,6 +399,7 @@ struct Index {
         PlayerView({
           episode: this.currentEpisode(),
           collection: this.currentCollection(),
+          allEpisodes: this.episodes,
           settings: this.settings,
           serverBase: this.serverBase,
           deviceId: this.deviceId,
@@ -385,6 +412,9 @@ struct Index {
           },
           onBack: (): void => {
             this.page = 'collection';
+          },
+          onSwitch: (eid: string): void => {
+            this.openPlayer(eid);
           },
           onEnd: (type: string): void => {
             this.onPlayerEnd(type);
@@ -414,6 +444,9 @@ struct Index {
           onOpenCollection: (cid: string): void => {
             this.openCollection(cid);
           },
+          onRefresh: (): void => {
+            this.refresh();
+          },
           onEnd: (type: string): void => {
             this.endType = type;
             this.page = 'end';
@@ -421,6 +454,6 @@ struct Index {
         })
       }
     }
-    .width('100%').height('100%').backgroundColor('#FDF7EF')
+    .width('100%').height('100%').backgroundColor(COLOR_BG)
   }
 }

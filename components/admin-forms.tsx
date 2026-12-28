@@ -3,14 +3,18 @@
 import { useEffect, useRef, useState } from "react";
 import {
   CATEGORIES,
+  fmtDuration,
+  videoKindLabel,
   type Collection,
   type Episode,
   type Orientation,
   type Pace,
+  type VideoKind,
   type Zone,
 } from "@/lib/data";
 import { useContent } from "@/lib/content-context";
 import { Cover } from "@/components/Cover";
+import { probeVideoMeta, ratioLabel } from "@/lib/media-aspect";
 
 const ZONES: Zone[] = ["启蒙", "探索", "进阶"];
 const PACES: Pace[] = ["极慢", "慢", "正常"];
@@ -29,10 +33,16 @@ const GRADIENT_PRESETS = [
   { from: "#e8f0ff", to: "#c9dcff" },
 ];
 
-const COVER_RECOMMEND =
-  "推荐尺寸 1280 × 720 px（16:9），JPG / PNG，单张 ≤ 2MB；竖屏视频封面同样按 16:9 展示，上传后自动居中裁切并压缩为 640 × 360 存储。";
+function coverRecommend(o: Orientation): string {
+  return o === "portrait"
+    ? "竖屏推荐 720 × 1280 px（9:16），横屏推荐 1280 × 720 px（16:9），JPG / PNG ≤ 5MB；封面按原图比例与播放方向展示，不强制裁切，可在分集列表预览手机 / 平板 / 横屏效果。"
+    : "横屏推荐 1280 × 720 px（16:9），竖屏推荐 720 × 1280 px（9:16），JPG / PNG ≤ 5MB；封面按原图比例与播放方向展示，不强制裁切，可在分集列表预览手机 / 平板 / 横屏效果。";
+}
 
-async function readCoverWithHint(file: File): Promise<string> {
+async function readCoverWithHint(
+  file: File,
+  o: Orientation = "landscape"
+): Promise<string> {
   const url = URL.createObjectURL(file);
   try {
     const dim = await new Promise<{ w: number; h: number }>((resolve, reject) => {
@@ -41,14 +51,19 @@ async function readCoverWithHint(file: File): Promise<string> {
       img.onerror = reject;
       img.src = url;
     });
-    const deviation = Math.abs(dim.w / dim.h - 16 / 9) / (16 / 9);
-    const notes = [`原图 ${dim.w} × ${dim.h} px`];
-    if (deviation > 0.08) {
-      notes.push("比例非 16:9，展示时按 16:9 居中裁切，建议按推荐尺寸制作以免主体被切");
-    } else if (dim.w < 960 || dim.h < 540) {
-      notes.push("分辨率偏低，建议使用 1280 × 720 及以上");
+    const target = o === "portrait" ? 9 / 16 : 16 / 9;
+    const actual = dim.w / dim.h;
+    const deviation = Math.abs(actual - target) / target;
+    const notes = [`原图 ${dim.w} × ${dim.h} px (${ratioLabel(dim.w, dim.h)})`];
+    const suggested: Orientation = dim.h > dim.w * 1.05 ? "portrait" : "landscape";
+    if (suggested !== o) {
+      notes.push(
+        `此图更接近${suggested === "portrait" ? "竖屏 9:16" : "横屏 16:9"}，建议同步调整播放方向`
+      );
+    } else if (deviation > 0.12) {
+      notes.push(`比例接近 ${ratioLabel(dim.w, dim.h)}，展示时按容器自适应裁切`);
     } else {
-      notes.push("尺寸合适");
+      notes.push("比例与播放方向匹配");
     }
     return notes.join(" · ");
   } catch {
@@ -67,7 +82,7 @@ function Modal({
 }: {
   title: string;
   subtitle?: string;
-  footer: { label: string; err: string; onSubmit: () => void };
+  footer: { label: string; err: string; onSubmit: () => void; busy?: boolean };
   onClose: () => void;
   children: React.ReactNode;
 }) {
@@ -77,7 +92,7 @@ function Modal({
       onClick={onClose}
     >
       <div
-        className="bg-white rounded-2xl w-full max-w-2xl max-h-[90vh] flex flex-col animate-pop overflow-hidden"
+        className="bg-white rounded-2xl w-full max-w-2xl max-h-[94dvh] flex flex-col animate-pop overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="px-4 sm:px-6 py-4 border-b border-slate-100 flex items-center justify-between shrink-0">
@@ -96,9 +111,9 @@ function Modal({
           </button>
         </div>
         <div className="px-4 sm:px-6 py-5 overflow-y-auto flex-1">{children}</div>
-        <div className="px-4 sm:px-6 py-4 border-t border-slate-100 bg-slate-50/70 flex items-center justify-between gap-3 shrink-0">
-          <div className="text-xs text-red-500 font-bold flex-1">{footer.err}</div>
-          <div className="flex items-center gap-2.5">
+        <div className="px-4 sm:px-6 py-4 border-t border-slate-100 bg-slate-50/70 flex flex-wrap items-center justify-between gap-2.5 shrink-0">
+          <div className="text-xs text-red-500 font-bold flex-1 min-w-[140px]">{footer.err}</div>
+          <div className="flex items-center gap-2.5 shrink-0">
             <button
               onClick={onClose}
               className="h-10 px-5 rounded-xl border border-slate-200 bg-white text-slate-500 text-sm font-bold hover:bg-slate-50 transition"
@@ -107,9 +122,10 @@ function Modal({
             </button>
             <button
               onClick={footer.onSubmit}
-              className="h-10 px-6 rounded-xl bg-orange-500 text-white text-sm font-bold hover:bg-orange-600 transition"
+              disabled={footer.busy}
+              className="h-10 px-6 rounded-xl bg-orange-500 text-white text-sm font-bold hover:bg-orange-600 transition disabled:opacity-60 disabled:cursor-not-allowed"
             >
-              {footer.label}
+              {footer.busy ? "处理中…" : footer.label}
             </button>
           </div>
         </div>
@@ -223,7 +239,7 @@ export function CollectionForm({
     setErr("");
     try {
       const [hint, uploaded] = await Promise.all([
-        readCoverWithHint(file),
+        readCoverWithHint(file, orientation),
         uploadFile(file, "cover"),
       ]);
       setCover(uploaded.url);
@@ -269,10 +285,22 @@ export function CollectionForm({
       footer={{ label: initial ? "保存修改" : "创建合集", err, onSubmit: submit }}
       onClose={onClose}
     >
-      <Section step="1" title="合集封面" hint="推荐 1280 × 720（16:9）">
+      <Section
+        step="1"
+        title="合集封面"
+        hint={orientation === "portrait" ? "推荐 720 × 1280（9:16）" : "推荐 1280 × 720（16:9）"}
+      >
         <div className="rounded-xl bg-slate-50/70 border border-slate-100 p-3.5 flex flex-col sm:flex-row items-stretch sm:items-start gap-4">
-          <div className="w-full sm:w-44 shrink-0 rounded-xl overflow-hidden">
-            <Cover spec={{ cover, emoji, from, to }} emojiSize="text-5xl" />
+          <div
+            className={`${
+              orientation === "portrait" ? "w-28 sm:w-24" : "w-full sm:w-44"
+            } shrink-0 rounded-xl overflow-hidden`}
+          >
+            <Cover
+              spec={{ cover, emoji, from, to }}
+              orientation={orientation}
+              emojiSize="text-4xl sm:text-5xl"
+            />
           </div>
           <div className="flex-1 space-y-2">
             <input
@@ -282,7 +310,7 @@ export function CollectionForm({
               className="block w-full text-xs text-slate-500 file:mr-2 file:px-3 file:py-2 file:rounded-lg file:border-0 file:bg-orange-500 file:text-white file:font-bold hover:file:bg-orange-600"
             />
             <div className="text-xs text-slate-500 leading-relaxed">
-              📐 {COVER_RECOMMEND}
+              📐 {coverRecommend(orientation)}
             </div>
             {coverHint && (
               <div className="text-xs text-emerald-600 font-bold">{coverHint}</div>
@@ -295,7 +323,7 @@ export function CollectionForm({
                 }}
                 className="text-xs text-slate-400 hover:text-orange-500 font-bold"
               >
-                清除上传图片，改用内置演示封面
+                清除上传图片，改用默认封面
               </button>
             )}
             <div className="text-xs text-slate-400">
@@ -307,7 +335,7 @@ export function CollectionForm({
         {!cover && (
           <div className="mt-3 grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div className="rounded-xl bg-slate-50/70 border border-slate-100 p-3">
-              <label className={labelCls}>演示封面主视觉</label>
+              <label className={labelCls}>默认封面主视觉</label>
               <div className="mt-2 flex flex-wrap gap-1.5">
                 {EMOJI_CHOICES.map((e) => (
                   <button
@@ -325,7 +353,7 @@ export function CollectionForm({
               </div>
             </div>
             <div className="rounded-xl bg-slate-50/70 border border-slate-100 p-3">
-              <label className={labelCls}>演示封面配色</label>
+              <label className={labelCls}>默认封面配色</label>
               <div className="mt-2 flex flex-wrap gap-1.5">
                 {GRADIENT_PRESETS.map((p, i) => (
                   <button
@@ -462,6 +490,20 @@ export function CollectionForm({
 }
 
 // ---------------- 新建 / 编辑分集 ----------------
+interface ResolveInfo {
+  url: string;
+  kind: VideoKind;
+  platform: string;
+  sourceLabel: string;
+  title: string;
+  durationSec: number | null;
+  coverUrl: string;
+  cover: string;
+  embedUrl: string;
+  streamUrl: string;
+  note: string;
+}
+
 export function EpisodeForm({
   initial,
   collections,
@@ -497,7 +539,7 @@ export function EpisodeForm({
       collections.find((c) => c.id === colId)?.orientation ||
       "landscape"
   );
-  const [file, setFile] = useState(initial?.file ?? "");
+  const [file, setFile] = useState(initial?.videoUrl ? "" : initial?.file ?? "");
   const [cover, setCover] = useState(initial?.cover ?? "");
   const [emoji, setEmoji] = useState(initial?.emoji ?? "");
   const [err, setErr] = useState("");
@@ -509,8 +551,95 @@ export function EpisodeForm({
   const videoBoxRef = useRef<HTMLDivElement>(null);
   const videoInputRef = useRef<HTMLInputElement>(null);
   const [videoHighlight, setVideoHighlight] = useState(false);
+  // 视频来源：本地上传 / 外链视频（直链、HLS、平台链接或纯净内嵌）
+  const [videoMode, setVideoMode] = useState<"file" | "link">(
+    initial?.videoUrl ? "link" : "file"
+  );
+  const [videoUrl, setVideoUrl] = useState(initial?.videoUrl ?? "");
+  const [videoInfo, setVideoInfo] = useState<ResolveInfo | null>(
+    initial?.videoUrl
+      ? {
+          url: initial.videoUrl,
+          kind:
+            initial.videoKind && initial.videoKind !== "local"
+              ? initial.videoKind
+              : "page",
+          platform: initial.videoPlatform || "",
+          sourceLabel: videoKindLabel(initial.videoKind, initial.videoPlatform),
+          title: initial.title,
+          durationSec: initial.duration,
+          coverUrl: "",
+          cover: initial.cover || "",
+          embedUrl: initial.videoEmbed || "",
+          streamUrl: initial.videoStream || "",
+          note:
+            initial.videoKind === "embed"
+              ? "平台内嵌播放（仅显示视频画面）"
+              : "播放时由服务端代理输出视频源",
+        }
+      : null
+  );
+  const [resolving, setResolving] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [durationTouched, setDurationTouched] = useState(false);
+  const [usePlatformCover, setUsePlatformCover] = useState(true);
 
   const selectedCollection = collections.find((c) => c.id === collectionId);
+
+  const resolveLink = async (raw: string): Promise<ResolveInfo> => {
+    let res: Response;
+    try {
+      res = await fetch("/api/video/resolve", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ url: raw }),
+      });
+    } catch {
+      throw new Error("无法连接服务端，请稍后重试");
+    }
+    const json = (await res.json().catch(() => ({}))) as {
+      ok?: boolean;
+      data?: ResolveInfo;
+      error?: string;
+    };
+    if (!res.ok || !json.ok || !json.data) {
+      throw new Error(json.error || `链接解析失败（${res.status}）`);
+    }
+    return json.data;
+  };
+
+  const applyResolved = (info: ResolveInfo) => {
+    setVideoInfo(info);
+    if (info.durationSec && info.durationSec > 0) {
+      setDurMin(Math.floor(info.durationSec / 60));
+      setDurSec(Math.floor(info.durationSec) % 60);
+      setDurationTouched(false);
+    }
+    if (info.cover && usePlatformCover) {
+      setCover(info.cover);
+      setCoverHint("已使用解析到的封面图");
+    }
+  };
+
+  const onResolveClick = async () => {
+    const raw = videoUrl.trim();
+    if (!raw) {
+      setErr("请粘贴视频链接或分享文案");
+      return;
+    }
+    setResolving(true);
+    setErr("");
+    try {
+      const info = await resolveLink(raw);
+      setVideoUrl(info.url);
+      applyResolved(info);
+    } catch (e) {
+      setVideoInfo(null);
+      setErr(e instanceof Error ? e.message : "链接解析失败，请检查链接");
+    } finally {
+      setResolving(false);
+    }
+  };
 
   useEffect(() => {
     if (!autoFocusVideo) return;
@@ -527,18 +656,29 @@ export function EpisodeForm({
     setErr("");
     setVideoHint("");
     try {
-      const uploaded = await uploadFile(f, "video");
+      const [uploaded, meta] = await Promise.all([
+        uploadFile(f, "video"),
+        probeVideoMeta(f),
+      ]);
       setFile(uploaded.url);
-      if (uploaded.durationSec && uploaded.durationSec > 0) {
-        const total = uploaded.durationSec;
+      const total = uploaded.durationSec ?? meta?.duration ?? null;
+      if (total && total > 0) {
         setDurMin(Math.floor(total / 60));
-        setDurSec(total % 60);
-        setVideoHint(
-          `已解析视频时长 ${Math.floor(total / 60)} 分 ${total % 60} 秒，已自动填充分集时长`
-        );
-      } else {
-        setVideoHint("未能读取视频时长，请手动确认下方分集时长");
+        setDurSec(Math.floor(total) % 60);
       }
+      const notes: string[] = [];
+      if (total && total > 0) {
+        notes.push(`时长 ${Math.floor(total / 60)} 分 ${Math.floor(total) % 60} 秒已自动填充`);
+      } else {
+        notes.push("未能读取视频时长，请手动确认下方分集时长");
+      }
+      if (meta) {
+        setOrientation(meta.orientation);
+        notes.push(
+          `原片 ${meta.width} × ${meta.height} (${meta.ratio})，已自动切换${meta.orientation === "portrait" ? "竖屏" : "横屏"}`
+        );
+      }
+      setVideoHint(notes.join(" · "));
     } catch (e) {
       setErr(e instanceof Error ? e.message : "视频上传失败，请重试");
     } finally {
@@ -552,7 +692,7 @@ export function EpisodeForm({
     setErr("");
     try {
       const [hint, uploaded] = await Promise.all([
-        readCoverWithHint(f),
+        readCoverWithHint(f, orientation),
         uploadFile(f, "cover"),
       ]);
       setCover(uploaded.url);
@@ -564,7 +704,8 @@ export function EpisodeForm({
     }
   };
 
-  const submit = () => {
+  const submit = async () => {
+    if (saving || resolving) return;
     if (!title.trim()) {
       setErr("请填写分集标题");
       return;
@@ -573,13 +714,69 @@ export function EpisodeForm({
       setErr("请先创建一个合集");
       return;
     }
+    setErr("");
     const m = Math.max(0, Math.floor(Number(durMin) || 0));
     const s = Math.min(59, Math.max(0, Math.floor(Number(durSec) || 0)));
-    const duration = m * 60 + s;
+    const manualDuration = m * 60 + s;
+
+    if (videoMode === "file") {
+      if (manualDuration <= 0) {
+        setErr("请填写分集时长（至少 1 秒）");
+        return;
+      }
+      onSubmit({
+        collectionId,
+        no: Math.max(1, Number(no) || 1),
+        title: title.trim(),
+        duration: manualDuration,
+        pace,
+        orientation,
+        file,
+        cover,
+        emoji: emoji || undefined,
+        playable: Boolean(file),
+        source: file ? "本地媒体库" : "尚未绑定",
+        videoUrl: "",
+        videoKind: "local",
+        videoPlatform: "",
+        videoEmbed: "",
+        videoStream: "",
+      });
+      return;
+    }
+
+    const raw = videoUrl.trim();
+    if (!raw) {
+      setErr("请粘贴视频链接或分享文案");
+      return;
+    }
+    let info = videoInfo && videoInfo.url === raw ? videoInfo : null;
+    if (!info) {
+      setSaving(true);
+      setResolving(true);
+      try {
+        const r = await resolveLink(raw);
+        info = r;
+        setVideoUrl(r.url);
+        applyResolved(r);
+      } catch (e) {
+        setErr(e instanceof Error ? e.message : "链接解析失败，请检查链接");
+        setResolving(false);
+        setSaving(false);
+        return;
+      }
+      setResolving(false);
+      setSaving(false);
+    }
+    const duration =
+      !durationTouched && info.durationSec && info.durationSec > 0
+        ? Math.round(info.durationSec)
+        : manualDuration;
     if (duration <= 0) {
       setErr("请填写分集时长（至少 1 秒）");
       return;
     }
+    const finalCover = cover || (usePlatformCover && info.cover ? info.cover : "");
     onSubmit({
       collectionId,
       no: Math.max(1, Number(no) || 1),
@@ -587,19 +784,29 @@ export function EpisodeForm({
       duration,
       pace,
       orientation,
-      file,
-      cover,
+      file: "",
+      cover: finalCover,
       emoji: emoji || undefined,
-      playable: Boolean(file),
-      source: file ? "本地媒体库" : "尚未绑定",
+      playable: true,
+      source: `外链 · ${videoKindLabel(info.kind, info.platform)}`,
+      videoUrl: info.url,
+      videoKind: info.kind,
+      videoPlatform: info.platform || "",
+      videoEmbed: info.embedUrl || "",
+      videoStream: info.streamUrl || "",
     });
   };
 
   return (
     <Modal
       title={initial ? "编辑分集" : "添加分集"}
-      subtitle="填写分集信息并绑定本地视频文件，未绑定时儿童端显示「还没有内容」"
-      footer={{ label: initial ? "保存修改" : "添加分集", err, onSubmit: submit }}
+      subtitle="填写分集信息并绑定视频：上传本地文件，或接入视频直链 / 平台链接"
+      footer={{
+        label: initial ? "保存修改" : "添加分集",
+        err,
+        onSubmit: () => void submit(),
+        busy: resolving || saving,
+      }}
       onClose={onClose}
     >
       <Section step="1" title="分集信息">
@@ -645,7 +852,10 @@ export function EpisodeForm({
                 min={0}
                 max={600}
                 value={durMin}
-                onChange={(e) => setDurMin(Number(e.target.value))}
+                onChange={(e) => {
+                  setDurMin(Number(e.target.value));
+                  setDurationTouched(true);
+                }}
                 aria-label="时长分钟"
                 className="w-full min-w-0 rounded-xl border border-slate-200 bg-white px-2 py-2.5 text-sm text-center outline-none focus:border-blue-400 focus:ring-2 focus:ring-blue-100 transition"
               />
@@ -655,7 +865,10 @@ export function EpisodeForm({
                 min={0}
                 max={59}
                 value={durSec}
-                onChange={(e) => setDurSec(Number(e.target.value))}
+                onChange={(e) => {
+                  setDurSec(Number(e.target.value));
+                  setDurationTouched(true);
+                }}
                 aria-label="时长秒数"
                 className="w-full min-w-0 rounded-xl border border-slate-200 bg-white px-2 py-2.5 text-sm text-center outline-none focus:border-blue-400 focus:ring-2 focus:ring-blue-100 transition"
               />
@@ -684,13 +897,28 @@ export function EpisodeForm({
               <option value="portrait">竖屏 9:16</option>
             </select>
           </label>
+          <div className="col-span-2 sm:col-span-3 text-[11px] text-slate-400 leading-relaxed">
+            适配手机竖屏 9:16、平板 4:3、横屏大屏 16:9；保存后可在分集列表点击「▶ 预览」切换设备尺寸查看实际效果。
+          </div>
         </div>
       </Section>
 
-      <Section step="2" title="分集封面" hint="可选，推荐 1280 × 720（16:9）">
+      <Section
+        step="2"
+        title="分集封面"
+        hint={
+          orientation === "portrait"
+            ? "可选，推荐 720 × 1280（9:16）"
+            : "可选，推荐 1280 × 720（16:9）"
+        }
+      >
         <div className="rounded-xl bg-slate-50/70 border border-slate-100 p-3.5 flex flex-col sm:flex-row items-stretch sm:items-center gap-4">
           {selectedCollection && (
-            <div className="w-full sm:w-36 shrink-0 rounded-xl overflow-hidden">
+            <div
+              className={`${
+                orientation === "portrait" ? "w-24 sm:w-20" : "w-full sm:w-36"
+              } shrink-0 rounded-xl overflow-hidden`}
+            >
               <Cover
                 spec={{
                   cover,
@@ -698,7 +926,8 @@ export function EpisodeForm({
                   from: selectedCollection.from,
                   to: selectedCollection.to,
                 }}
-                emojiSize="text-4xl"
+                orientation={orientation}
+                emojiSize="text-3xl sm:text-4xl"
               />
             </div>
           )}
@@ -710,7 +939,7 @@ export function EpisodeForm({
               className="block w-full text-xs text-slate-500 file:mr-2 file:px-3 file:py-2 file:rounded-lg file:border-0 file:bg-slate-800 file:text-white file:font-bold hover:file:bg-slate-700"
             />
             <div className="text-xs text-slate-500 leading-relaxed">
-              📐 {COVER_RECOMMEND}
+              📐 {coverRecommend(orientation)}
             </div>
             {coverHint && (
               <div className="text-xs text-emerald-600 font-bold">{coverHint}</div>
@@ -718,7 +947,7 @@ export function EpisodeForm({
             <input
               value={emoji}
               onChange={(e) => setEmoji(e.target.value)}
-              placeholder="演示主视觉 emoji（可留空继承）"
+              placeholder="封面主视觉 emoji（可留空继承）"
               className={fieldCls}
             />
             {cover && (
@@ -737,71 +966,205 @@ export function EpisodeForm({
         </div>
       </Section>
 
-      <Section step="3" title="本地视频文件" hint="上传后自动解析时长">
-        <div
-          ref={videoBoxRef}
-          className={`rounded-xl border-2 border-dashed p-4 transition ${
-            videoHighlight
-              ? "border-blue-400 bg-blue-50/70"
-              : "border-slate-200 bg-slate-50/50"
-          }`}
-        >
-          <div className="flex items-center justify-between">
-            <span className="text-slate-600 text-xs font-bold">
-              🎬 本地视频文件（上传至服务端并持久化绑定）
-            </span>
-            {autoFocusVideo && !file && (
-              <button
-                type="button"
-                onClick={() => videoInputRef.current?.click()}
-                className="text-xs font-bold text-blue-600 hover:underline"
-              >
-                点击选择文件
-              </button>
-            )}
-          </div>
-          <input
-            ref={videoInputRef}
-            type="file"
-            accept="video/*"
-            onChange={(e) => onVideo(e.target.files?.[0])}
-            className="mt-2 block w-full text-xs text-slate-500 file:mr-2 file:px-3 file:py-2 file:rounded-lg file:border-0 file:bg-blue-500 file:text-white file:font-bold hover:file:bg-blue-600"
-          />
-          <div className="mt-2 flex items-center justify-between gap-2 text-xs">
-            <span
-              className={
-                uploadingVideo
-                  ? "text-blue-600 font-bold"
-                  : file
-                  ? "text-emerald-600 font-bold truncate"
-                  : "text-slate-400"
-              }
-              title={file || undefined}
+      <Section
+        step="3"
+        title="视频来源"
+        hint="本地上传 / 外链视频"
+      >
+        <div className="flex flex-wrap gap-2">
+          {(
+            [
+              { id: "file" as const, label: "📤 上传本地文件" },
+              { id: "link" as const, label: "🔗 视频链接" },
+            ]
+          ).map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              onClick={() => {
+                setVideoMode(t.id);
+                setErr("");
+              }}
+              className={`h-10 px-4 rounded-xl text-xs font-bold transition ${
+                videoMode === t.id
+                  ? "bg-blue-500 text-white shadow-sm"
+                  : "bg-slate-100 text-slate-500 hover:bg-slate-200"
+              }`}
             >
-              {uploadingVideo
-                ? "视频上传中，请稍候..."
-                : file
-                ? `已绑定：${decodeURIComponent(file.split("/").pop() || file)}`
-                : "未绑定（儿童端显示「还没有内容」）"}
-            </span>
-            {file && !uploadingVideo && (
-              <button
-                onClick={() => {
-                  setFile("");
-                  setVideoHint("");
-                }}
-                className="text-slate-400 hover:text-red-500 font-bold shrink-0"
+              {t.label}
+            </button>
+          ))}
+        </div>
+
+        {videoMode === "file" ? (
+          <div
+            ref={videoBoxRef}
+            className={`mt-3 rounded-xl border-2 border-dashed p-4 transition ${
+              videoHighlight
+                ? "border-blue-400 bg-blue-50/70"
+                : "border-slate-200 bg-slate-50/50"
+            }`}
+          >
+            <div className="flex items-center justify-between">
+              <span className="text-slate-600 text-xs font-bold">
+                🎬 本地视频文件（上传至服务端并持久化绑定）
+              </span>
+              {autoFocusVideo && !file && (
+                <button
+                  type="button"
+                  onClick={() => videoInputRef.current?.click()}
+                  className="text-xs font-bold text-blue-600 hover:underline"
+                >
+                  点击选择文件
+                </button>
+              )}
+            </div>
+            <input
+              ref={videoInputRef}
+              type="file"
+              accept="video/*"
+              onChange={(e) => onVideo(e.target.files?.[0])}
+              className="mt-2 block w-full text-xs text-slate-500 file:mr-2 file:px-3 file:py-2 file:rounded-lg file:border-0 file:bg-blue-500 file:text-white file:font-bold hover:file:bg-blue-600"
+            />
+            <div className="mt-2 flex items-center justify-between gap-2 text-xs">
+              <span
+                className={
+                  uploadingVideo
+                    ? "text-blue-600 font-bold"
+                    : file
+                    ? "text-emerald-600 font-bold truncate"
+                    : "text-slate-400"
+                }
+                title={file || undefined}
               >
-                解绑
-              </button>
+                {uploadingVideo
+                  ? "视频上传中，请稍候..."
+                  : file
+                  ? `已绑定：${decodeURIComponent(file.split("/").pop() || file)}`
+                  : "未绑定（儿童端显示「还没有内容」）"}
+              </span>
+              {file && !uploadingVideo && (
+                <button
+                  onClick={() => {
+                    setFile("");
+                    setVideoHint("");
+                  }}
+                  className="text-slate-400 hover:text-red-500 font-bold shrink-0"
+                >
+                  解绑
+                </button>
+              )}
+            </div>
+            {videoHint && (
+              <div className="mt-1.5 text-xs font-bold text-emerald-600">
+                ✓ {videoHint}
+              </div>
             )}
           </div>
-          {videoHint && (
-            <div className="mt-1.5 text-xs font-bold text-emerald-600">
-              ✓ {videoHint}
+        ) : (
+          <div className="mt-3 space-y-3">
+            <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-3.5 space-y-2">
+              <label className="block text-slate-500 text-xs font-bold">
+                视频链接 / 分享文案
+              </label>
+              <textarea
+                value={videoUrl}
+                onChange={(e) => {
+                  setVideoUrl(e.target.value);
+                  setErr("");
+                }}
+                rows={2}
+                placeholder="粘贴视频直链（.mp4 / .m3u8）或平台分享链接（B站 / YouTube / 腾讯视频 / 优酷 / 抖音等），可直接粘贴整段分享文案"
+                className={`${fieldCls} !mt-1 resize-y break-all`}
+              />
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => void onResolveClick()}
+                  disabled={resolving || !videoUrl.trim()}
+                  className="h-10 px-4 rounded-xl bg-blue-500 text-white text-xs font-bold hover:bg-blue-600 disabled:opacity-50 disabled:cursor-not-allowed transition"
+                >
+                  {resolving ? "解析中…" : "🔍 解析链接"}
+                </button>
+                <span className="text-[11px] text-slate-400 leading-relaxed flex-1 min-w-[180px]">
+                  服务端解析链接：直链 / HLS 走代理播放；平台链接会解析真实视频源或使用纯净内嵌，仅显示视频画面，不展示平台页面、推荐与弹幕。保存时会自动解析。
+                </span>
+              </div>
             </div>
-          )}
-        </div>
+
+            {videoInfo && videoInfo.url !== videoUrl.trim() && (
+              <div className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] font-bold text-amber-700">
+                链接已修改，保存时会自动重新解析；也可点击「解析链接」先查看结果。
+              </div>
+            )}
+
+            {videoInfo && videoInfo.url === videoUrl.trim() && (
+              <div className="rounded-xl border border-emerald-200 bg-emerald-50/60 p-3.5">
+                <div className="flex items-start gap-3">
+                  {videoInfo.cover ? (
+                    <div className="w-20 shrink-0 rounded-lg overflow-hidden border border-slate-100 bg-white">
+                      <Cover
+                        spec={{
+                          cover: videoInfo.cover,
+                          emoji: selectedCollection?.emoji || "🎬",
+                          from: selectedCollection?.from || "#fff3e4",
+                          to: selectedCollection?.to || "#d9ebff",
+                        }}
+                        orientation={orientation}
+                        emojiSize="text-xl"
+                      />
+                    </div>
+                  ) : null}
+                  <div className="flex-1 min-w-0">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="px-2 py-0.5 rounded-lg bg-blue-100 text-blue-700 text-[11px] font-bold">
+                        {videoKindLabel(videoInfo.kind, videoInfo.platform)}
+                      </span>
+                      {videoInfo.durationSec ? (
+                        <span className="px-2 py-0.5 rounded-lg bg-white text-slate-500 text-[11px] font-bold">
+                          时长 {fmtDuration(videoInfo.durationSec)}
+                        </span>
+                      ) : null}
+                      {videoInfo.kind === "embed" && (
+                        <span className="px-2 py-0.5 rounded-lg bg-violet-50 text-violet-600 text-[11px] font-bold">
+                          纯净内嵌 · 仅视频画面
+                        </span>
+                      )}
+                    </div>
+                    {videoInfo.title && (
+                      <div className="mt-1.5 text-sm font-bold text-slate-800 line-clamp-2">
+                        {videoInfo.title}
+                      </div>
+                    )}
+                    {videoInfo.note && (
+                      <div className="mt-1 text-[11px] text-slate-500 leading-relaxed">
+                        {videoInfo.note}
+                      </div>
+                    )}
+                    {videoInfo.cover && (
+                      <label className="mt-2 flex items-center gap-1.5 text-[11px] font-bold text-slate-600">
+                        <input
+                          type="checkbox"
+                          checked={usePlatformCover}
+                          onChange={(e) => {
+                            setUsePlatformCover(e.target.checked);
+                            if (e.target.checked) {
+                              setCover(videoInfo.cover);
+                            }
+                          }}
+                        />
+                        使用解析到的封面
+                      </label>
+                    )}
+                  </div>
+                </div>
+                <div className="mt-2 text-[11px] text-slate-400 break-all leading-relaxed">
+                  源地址：{videoInfo.url}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
       </Section>
     </Modal>
   );

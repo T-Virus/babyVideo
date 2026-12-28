@@ -8,10 +8,16 @@ import { useContent } from "@/lib/content-context";
 import { useBaby } from "@/lib/baby-context";
 import { evaluate, type GateContext } from "@/lib/core";
 import { Cover } from "@/components/Cover";
+import { CleanEmbed } from "@/components/clean-embed";
+import { SourceVideo } from "@/components/source-video";
 
-// 已上传至服务端 / 外部可流式播放的地址走原生 <video>；内置演示路径仍用模拟播放
+// 已上传至服务端 / 外链代理（/api/video/...）/ 外部可流式播放的地址走真实播放
 function isStreamableFile(file: string): boolean {
-  return file.startsWith("/api/media/") || /^(https?:)?\/\//i.test(file);
+  return (
+    file.startsWith("/api/media/") ||
+    file.startsWith("/api/video/") ||
+    /^(https?:)?\/\//i.test(file)
+  );
 }
 
 export default function PlayerPage() {
@@ -46,6 +52,8 @@ export default function PlayerPage() {
   const [mediaReady, setMediaReady] = useState(false);
   const [buffering, setBuffering] = useState(false);
   const [mediaError, setMediaError] = useState(false);
+  const [embedFallback, setEmbedFallback] = useState(false);
+  const [reloadNonce, setReloadNonce] = useState(0);
   const containerRef = useRef<HTMLDivElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const hideTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -55,8 +63,14 @@ export default function PlayerPage() {
 
   const isFullscreen = nativeFs || cssFs;
   const realSource = Boolean(episode?.file && isStreamableFile(episode.file));
+  // 平台内嵌：只有 videoKind=embed 或原生代理播放失败且有内嵌回退地址时启用
+  const externalEmbed = Boolean(
+    episode?.videoEmbed &&
+      (episode.videoKind === "embed" || embedFallback)
+  );
+  const nativeSource = Boolean(realSource && !externalEmbed);
   const duration =
-    realSource && mediaDuration > 0
+    nativeSource && mediaDuration > 0
       ? Math.round(mediaDuration)
       : episode?.duration ?? 0;
   const eps = collection ? episodesOf(collection.id) : [];
@@ -80,11 +94,13 @@ export default function PlayerPage() {
     lastPosRef.current = 0;
     usageAccRef.current = 0;
     setSec(0);
-    setPlaying(true);
     setMediaDuration(0);
     setMediaReady(false);
     setBuffering(false);
     setMediaError(false);
+    setEmbedFallback(false);
+    // 平台内嵌需要一次点击才能带声音起播，初始显示播放按钮
+    setPlaying(!(episode?.videoKind === "embed" && episode?.videoEmbed));
     setOrientation(
       episode?.orientation ?? collection?.orientation ?? "landscape"
     );
@@ -124,20 +140,36 @@ export default function PlayerPage() {
   }, []);
 
   const retryVideo = useCallback(() => {
-    const v = videoRef.current;
-    if (!v) return;
     setMediaError(false);
     setMediaReady(false);
     setBuffering(true);
     setPlaying(true);
-    v.load();
-    const p = v.play();
-    if (p) p.catch(() => setPlaying(false));
+    setReloadNonce((n) => n + 1);
+    const v = videoRef.current;
+    if (v) {
+      const p = v.play();
+      if (p) p.catch(() => {});
+    }
     bumpControls();
   }, [bumpControls]);
 
+  const handleVideoError = useCallback(() => {
+    if (episode?.videoEmbed && episode.videoKind !== "embed") {
+      // 外链代理播放失败时回退到平台纯净内嵌，仍只展示视频画面
+      setEmbedFallback(true);
+      setPlaying(false);
+      setMediaReady(false);
+      setBuffering(false);
+      setMediaError(false);
+    } else {
+      setMediaError(true);
+      setPlaying(false);
+      setBuffering(false);
+    }
+  }, [episode?.videoEmbed, episode?.videoKind]);
+
   const togglePlay = useCallback(() => {
-    if (realSource) {
+    if (nativeSource) {
       if (mediaError) {
         retryVideo();
         return;
@@ -153,16 +185,7 @@ export default function PlayerPage() {
       setPlaying((p) => !p);
     }
     bumpControls();
-  }, [realSource, mediaError, retryVideo, bumpControls]);
-
-  // 真实视频：进入页面 / 切换分集后自动起播；被浏览器自动播放策略拦截时显示播放按钮
-  useEffect(() => {
-    if (!realSource || !episode?.id) return;
-    const v = videoRef.current;
-    if (!v) return;
-    const p = v.play();
-    if (p) p.catch(() => setPlaying(false));
-  }, [realSource, episode?.id]);
+  }, [nativeSource, mediaError, retryVideo, bumpControls]);
 
   useEffect(() => {
     if (isFullscreen) {
@@ -245,19 +268,19 @@ export default function PlayerPage() {
   }, [sec]);
 
   useEffect(() => {
-    if (realSource || !playing || !episode?.file || gateResult !== "Allow") return;
+    if (nativeSource || !playing || !episode?.file || gateResult !== "Allow") return;
     const id = setInterval(() => {
       if (secRef.current >= duration) return;
       setSec((s) => s + 1);
       addUsage(1);
     }, 1000);
     return () => clearInterval(id);
-  }, [realSource, playing, episode?.file, gateResult, duration, addUsage]);
+  }, [nativeSource, playing, episode?.file, gateResult, duration, addUsage]);
 
   // 真实视频播放：按 currentTime 真实推进累计观看时长
   // 仅当播放头正常前进（未暂停 / 缓冲 / 跳转）时计时，缓冲停顿不误扣时长
   useEffect(() => {
-    if (!realSource || !episode?.id || gateResult !== "Allow") return;
+    if (!nativeSource || !episode?.id || gateResult !== "Allow") return;
     lastPosRef.current = videoRef.current?.currentTime ?? 0;
     usageAccRef.current = 0;
     const id = setInterval(() => {
@@ -284,7 +307,7 @@ export default function PlayerPage() {
       usageAccRef.current = 0;
       if (extra > 0) addUsage(extra);
     };
-  }, [realSource, episode?.id, gateResult, addUsage]);
+  }, [nativeSource, episode?.id, gateResult, addUsage]);
 
   // 闸门到点：每日锁定 / 单次到点 / 播完 → 结束页（不自动连播）
   useEffect(() => {
@@ -295,7 +318,7 @@ export default function PlayerPage() {
     } else if (remainOnceSec <= 0) {
       videoRef.current?.pause();
       router.replace("/end?type=rest");
-    } else if (!realSource && duration > 0 && sec >= duration) {
+    } else if (!nativeSource && duration > 0 && sec >= duration) {
       router.replace("/end?type=done");
     }
   }, [
@@ -305,7 +328,7 @@ export default function PlayerPage() {
     remainOnceSec,
     duration,
     sec,
-    realSource,
+    nativeSource,
     router,
   ]);
 
@@ -343,11 +366,14 @@ export default function PlayerPage() {
 
   if (!episode || !collection) {
     return (
-      <main className="min-h-screen flex items-center justify-center">
-        <div className="text-center">
-          <div className="text-6xl mb-3">😕</div>
-          <p className="text-gray-500 mb-4">找不到这一集</p>
-          <Link href="/" className="text-orange-500 font-bold">
+      <main className="min-h-[100dvh] bg-[#FFF9F0] flex items-center justify-center p-5">
+        <div className="kid-card kid-card-lg w-full max-w-sm px-6 py-10 text-center animate-pop">
+          <div className="mx-auto w-20 h-20 rounded-full bg-[#E8F3FF] flex items-center justify-center text-[38px]">
+            😕
+          </div>
+          <p className="mt-4 text-[22px] font-bold text-[#263238]">找不到这一集</p>
+          <p className="mt-2 text-[16px] text-[#5B6470]">可能已被删除或链接有误</p>
+          <Link href="/" className="k-btn k-btn-primary k-btn-block mt-6">
             返回首页
           </Link>
         </div>
@@ -357,14 +383,16 @@ export default function PlayerPage() {
 
   if (gateResult === "NotVisible") {
     return (
-      <main className="min-h-screen flex items-center justify-center p-6 bg-[#221d33] text-white">
-        <div className="text-center">
-          <div className="text-7xl mb-4">🔒</div>
-          <h1 className="text-2xl font-extrabold mb-2">这一集暂时不能看</h1>
-          <p className="text-white/60 mb-6">换个适合宝宝的动画吧</p>
+      <main className="min-h-[100dvh] bg-[#FFF9F0] flex items-center justify-center p-5">
+        <div className="kid-card kid-card-lg w-full max-w-sm px-6 py-10 text-center animate-pop">
+          <div className="mx-auto w-20 h-20 rounded-full bg-[#E8F3FF] flex items-center justify-center text-[38px]">
+            🔒
+          </div>
+          <h1 className="mt-4 text-[22px] font-bold text-[#263238]">这一集暂时不能看</h1>
+          <p className="mt-2 text-[16px] text-[#5B6470]">换个适合宝宝的动画吧</p>
           <Link
             href={`/collection/${collection.id}`}
-            className="inline-block px-6 py-3 rounded-2xl bg-orange-400 font-bold"
+            className="k-btn k-btn-primary k-btn-block mt-6"
           >
             返回合集
           </Link>
@@ -385,8 +413,8 @@ export default function PlayerPage() {
       onClick={() => isFullscreen && bumpControls()}
       className={
         isFullscreen
-          ? "fixed inset-0 z-50 bg-black flex flex-col select-none"
-          : "min-h-screen bg-[#221d33] text-white flex flex-col select-none"
+          ? "fixed inset-0 z-50 bg-[#0E141A] flex flex-col select-none"
+          : "h-[100dvh] overflow-hidden bg-[#141A21] text-white flex flex-col select-none"
       }
     >
       {/* 顶部栏：全屏时悬浮渐变 */}
@@ -403,21 +431,21 @@ export default function PlayerPage() {
       >
         <Link
           href={`/collection/${collection.id}`}
-          className="w-11 h-11 sm:w-12 sm:h-12 rounded-full bg-white/15 flex items-center justify-center text-xl sm:text-2xl hover:bg-white/25 shrink-0"
+          className="w-12 h-12 rounded-[16px] bg-white/15 flex items-center justify-center text-xl hover:bg-white/25 shrink-0"
           title="返回合集"
           aria-label="返回合集"
         >
           ←
         </Link>
         <div className="flex-1 min-w-0">
-          <div className="text-[11px] sm:text-sm text-white/50 truncate">
+          <div className="text-[14px] text-white/55 truncate font-semibold">
             {collection.title}
           </div>
-          <h1 className="text-sm sm:text-xl font-extrabold truncate">
+          <h1 className="text-[17px] sm:text-[22px] font-bold truncate">
             第 {episode.no} 集 · {episode.title}
           </h1>
         </div>
-        <span className="hidden md:inline-block px-3 py-1 rounded-full bg-white/10 text-sm text-white/70 font-bold shrink-0">
+        <span className="hidden md:inline-flex k-tag items-center bg-white/10 text-white/80 shrink-0">
           {zone}档
         </span>
         <button
@@ -425,32 +453,34 @@ export default function PlayerPage() {
             switchOrientation();
             bumpControls();
           }}
-          className="px-2.5 sm:px-3 py-2.5 rounded-xl bg-white/15 hover:bg-white/25 text-xs sm:text-sm font-bold flex items-center gap-1 shrink-0"
+          className="h-12 px-3 rounded-[16px] bg-white/15 hover:bg-white/25 text-[14px] sm:text-[15px] font-semibold flex items-center gap-1 shrink-0"
           title={`当前${orientation === "landscape" ? "横屏" : "竖屏"}播放，点击切换 (R)`}
           aria-label="切换横屏或竖屏播放"
         >
           <span className="text-base leading-none">
             {orientation === "landscape" ? "▭" : "▯"}
           </span>
-          <span>{orientation === "landscape" ? "横屏" : "竖屏"}</span>
+          <span className="hidden sm:inline">
+            {orientation === "landscape" ? "横屏" : "竖屏"}
+          </span>
         </button>
         <button
           onClick={toggleFullscreen}
-          className="px-2.5 sm:px-3 py-2.5 rounded-xl bg-white/15 hover:bg-white/25 text-xs sm:text-sm font-bold flex items-center gap-1 shrink-0"
+          className="h-12 px-3 rounded-[16px] bg-white/15 hover:bg-white/25 text-[14px] sm:text-[15px] font-semibold flex items-center gap-1 shrink-0"
           title={isFullscreen ? "退出全屏 (F)" : "全屏播放 (F)"}
         >
           <span className="text-base leading-none">⛶</span>
           <span className="hidden sm:inline">
-            {isFullscreen ? "退出全屏" : "全屏播放"}
+            {isFullscreen ? "退出全屏" : "全屏"}
           </span>
         </button>
       </div>
 
-      {/* 视频画面：真实上传的视频用原生 <video>，内置演示数据沿用封面动效模拟 */}
-      <div className="flex-1 min-h-0 flex items-center justify-center">
+      {/* 视频画面：直链/HLS/平台解析走代理后的原生播放；平台内嵌走纯净内嵌；无视频时展示封面动效 */}
+      <div className="flex-1 min-h-0 flex items-center justify-center overflow-hidden">
         <button
           onClick={() => {
-            if (realSource && mediaError) retryVideo();
+            if (nativeSource && mediaError) retryVideo();
             else togglePlay();
           }}
           className={
@@ -459,17 +489,26 @@ export default function PlayerPage() {
                 ? "relative h-full aspect-[9/16] max-w-full flex items-center justify-center overflow-hidden"
                 : "relative w-full h-full flex items-center justify-center overflow-hidden"
               : orientation === "portrait"
-              ? "relative aspect-[9/16] h-[62vh] max-h-[620px] sm:h-[72vh] max-w-full rounded-2xl overflow-hidden flex items-center justify-center"
-              : "relative w-full max-w-5xl aspect-video rounded-2xl sm:rounded-3xl overflow-hidden flex items-center justify-center"
+              ? "relative aspect-[9/16] h-[62vh] max-h-full sm:h-[72vh] max-w-full rounded-[20px] sm:rounded-[24px] overflow-hidden flex items-center justify-center"
+              : "relative w-full max-w-5xl max-h-full aspect-video rounded-[20px] sm:rounded-[24px] overflow-hidden flex items-center justify-center"
           }
-          aria-label={realSource ? (playing ? "暂停" : "播放") : "播放或暂停"}
+          aria-label={nativeSource ? (playing ? "暂停" : "播放") : "播放或暂停"}
         >
-          {realSource && (
-            <video
-              ref={videoRef}
+          {externalEmbed ? (
+            <CleanEmbed
+              url={episode.videoEmbed!}
+              platform={episode.videoPlatform}
+              playing={playing}
+              poster={spec.cover || undefined}
+              title={`第 ${episode.no} 集 · ${episode.title}`}
+            />
+          ) : nativeSource ? (
+            <SourceVideo
+              videoRef={videoRef}
               src={episode.file}
-              playsInline
-              preload="metadata"
+              kind={episode.videoKind}
+              autoPlay={playing}
+              reloadKey={reloadNonce}
               controls={false}
               poster={spec.cover || undefined}
               className="absolute inset-0 w-full h-full object-contain bg-black pointer-events-none"
@@ -489,15 +528,14 @@ export default function PlayerPage() {
               onPlay={() => setPlaying(true)}
               onPause={() => setPlaying(false)}
               onWaiting={() => setBuffering(true)}
-              onError={() => {
-                setMediaError(true);
-                setPlaying(false);
-                setBuffering(false);
-              }}
+              onError={handleVideoError}
+              onFatalError={handleVideoError}
+              onPlayBlocked={() => setPlaying(false)}
               onEnded={() => router.replace("/end?type=done")}
             />
-          )}
-          {!realSource &&
+          ) : null}
+          {!nativeSource &&
+            !externalEmbed &&
             (spec.cover ? (
               <img
                 src={spec.cover}
@@ -542,30 +580,37 @@ export default function PlayerPage() {
               </div>
             ))}
 
-          {realSource && mediaError && (
+          {nativeSource && mediaError && (
             <span className="absolute inset-0 bg-black/75 flex flex-col items-center justify-center gap-2 text-white px-6 text-center">
               <span className="text-5xl">📵</span>
-              <span className="font-extrabold text-base sm:text-xl">视频加载失败</span>
-              <span className="text-xs sm:text-sm text-white/60 font-bold">点击画面重试</span>
+              <span className="font-bold text-[20px]">视频加载失败</span>
+              <span className="text-[15px] text-white/70 font-semibold">
+                点击画面重试
+              </span>
             </span>
           )}
 
-          {realSource && !mediaError && !mediaReady && playing && (
-            <span className="absolute inset-0 bg-black/45 flex flex-col items-center justify-center gap-2 text-white pointer-events-none">
-              <span className="text-4xl animate-breathe">⏳</span>
-              <span className="text-xs sm:text-sm font-bold text-white/80">视频加载中...</span>
+          {nativeSource && !mediaError && !mediaReady && playing && (
+            <span className="absolute inset-0 bg-black/55 flex flex-col items-center justify-center gap-3 text-white pointer-events-none">
+              <span className="k-spinner" style={{ borderTopColor: "#4DA8FF" }} />
+              <span className="text-[15px] font-semibold text-white/85">
+                视频加载中…
+              </span>
             </span>
           )}
 
-          {realSource && !mediaError && mediaReady && buffering && playing && (
-            <span className="absolute bottom-4 left-1/2 -translate-x-1/2 px-3 py-1.5 rounded-full bg-black/60 text-white text-xs font-bold pointer-events-none">
-              ⏳ 缓冲中...
+          {nativeSource && !mediaError && mediaReady && buffering && playing && (
+            <span className="absolute bottom-4 left-1/2 -translate-x-1/2 px-4 py-2 rounded-full bg-black/65 text-white text-[14px] font-semibold pointer-events-none flex items-center gap-2">
+              <span className="k-spinner !w-4 !h-4 !border-2" />
+              缓冲中…
             </span>
           )}
 
           {!mediaError && !playing && (
-            <span className="absolute inset-0 bg-black/35 flex items-center justify-center text-7xl pointer-events-none">
-              ▶️
+            <span className="absolute inset-0 bg-black/35 flex items-center justify-center pointer-events-none">
+              <span className="w-[76px] h-[76px] sm:w-[84px] sm:h-[84px] rounded-full bg-[#4DA8FF] text-white flex items-center justify-center text-[30px] pl-1 shadow-[0_6px_16px_rgba(77,168,255,0.4)]">
+                ▶
+              </span>
             </span>
           )}
         </button>
@@ -583,48 +628,48 @@ export default function PlayerPage() {
           pointerEvents: showControls ? "auto" : "none",
         }}
       >
-        <div className="flex items-center gap-2.5 sm:gap-3 text-xs sm:text-base text-white/80 mb-3 sm:mb-4">
-          <span className="font-bold">{fmtDuration(sec)}</span>
+        <div className="flex items-center gap-3 text-[14px] sm:text-[15px] text-white/85 mb-3 sm:mb-4 font-semibold">
+          <span>{fmtDuration(sec)}</span>
           <div className="flex-1 h-2 sm:h-2.5 rounded-full bg-white/20 overflow-hidden">
             <div
-              className="h-full bg-orange-400 rounded-full transition-all"
+              className="h-full bg-[#4DA8FF] rounded-full transition-all"
               style={{ width: `${pct}%` }}
             />
           </div>
-          <span className="font-bold">{fmtDuration(duration)}</span>
+          <span>{fmtDuration(duration)}</span>
         </div>
 
-        <div className="flex items-center gap-2 sm:gap-3">
+        <div className="flex items-center gap-3">
           <button
             onClick={togglePlay}
-            className="flex-1 py-3.5 sm:py-4 rounded-2xl bg-white text-[#221d33] font-extrabold text-base sm:text-xl hover:bg-orange-50"
+            className="k-btn k-btn-primary flex-1 !min-h-[60px] !text-[19px]"
           >
             {mediaError
-              ? "🔄 重试播放"
+              ? "↻ 重试播放"
               : playing
               ? "⏸ 暂停"
               : "▶ 继续播放"}
           </button>
           <button
             onClick={() => setShowEpisodes(true)}
-            className="px-3.5 sm:px-5 py-3.5 sm:py-4 rounded-2xl bg-white/15 hover:bg-white/25 font-bold text-sm sm:text-lg whitespace-nowrap"
+            className="k-btn !min-h-[60px] !px-5 !rounded-[20px] bg-white/15 hover:bg-white/25 !text-white !text-[16px]"
             title="选集"
           >
-            📺 选集
+            📺 <span className="hidden sm:inline">选集</span>
           </button>
           <button
             onClick={toggleFullscreen}
-            className="px-3.5 sm:px-5 py-3.5 sm:py-4 rounded-2xl bg-white/15 hover:bg-white/25 font-bold text-sm sm:text-lg whitespace-nowrap"
+            className="k-btn !min-h-[60px] !px-5 !rounded-[20px] bg-white/15 hover:bg-white/25 !text-white !text-[16px]"
           >
-            ⛶ <span className="hidden sm:inline">{isFullscreen ? "退出全屏" : "全屏"}</span>
+            ⛶ <span className="hidden sm:inline">{isFullscreen ? "退出" : "全屏"}</span>
           </button>
         </div>
 
-        <div className="flex flex-wrap gap-1.5 sm:gap-2 mt-3 sm:mt-4 text-[11px] sm:text-sm font-bold">
-          <span className="px-2.5 sm:px-3 py-1 sm:py-1.5 rounded-full bg-white/10">
+        <div className="flex flex-wrap gap-2 mt-3 sm:mt-4 text-[14px] font-semibold">
+          <span className="px-3 py-1.5 rounded-[12px] bg-white/10">
             单次还能看 {Math.ceil(remainOnceSec / 60)} 分钟
           </span>
-          <span className="px-2.5 sm:px-3 py-1 sm:py-1.5 rounded-full bg-white/10">
+          <span className="px-3 py-1.5 rounded-[12px] bg-white/10">
             今日剩余 {Math.ceil(remainDailySec / 60)} 分钟
           </span>
         </div>
@@ -633,38 +678,38 @@ export default function PlayerPage() {
       {/* 选集弹出框：显式深色文字，避免继承播放器 text-white */}
       {showEpisodes && (
         <div
-          className="fixed inset-0 z-[60] bg-black/65 backdrop-blur-[2px] flex items-end sm:items-center justify-center p-0 sm:p-4 text-[#3b2f2f]"
+          className="fixed inset-0 z-[60] bg-black/65 backdrop-blur-[2px] flex items-end sm:items-center justify-center p-0 sm:p-4 text-[#263238]"
           onClick={() => setShowEpisodes(false)}
           role="dialog"
           aria-modal="true"
           aria-label="选集"
         >
           <div
-            className="w-full sm:max-w-2xl bg-white rounded-t-3xl sm:rounded-3xl border border-gray-100 flex flex-col max-h-[85vh] sm:max-h-[82vh] animate-sheet overflow-hidden"
+            className="w-full sm:w-[88vw] sm:max-w-2xl bg-white rounded-t-[28px] sm:rounded-[28px] flex flex-col max-h-[85vh] sm:max-h-[82vh] animate-sheet overflow-hidden shadow-[0_16px_40px_rgba(38,50,56,0.16)]"
             onClick={(e) => e.stopPropagation()}
           >
             {/* 顶部拖动条（手机端） */}
             <div className="sm:hidden pt-2.5 pb-1 flex justify-center shrink-0">
-              <span className="w-10 h-1 rounded-full bg-gray-200" />
+              <span className="w-12 h-1.5 rounded-full bg-[#ECE7DD]" />
             </div>
 
             {/* 固定标题栏 */}
-            <div className="shrink-0 px-4 sm:px-5 py-3 sm:py-4 border-b border-gray-100 flex items-center gap-3">
-              <span className="w-10 h-10 rounded-2xl bg-orange-50 flex items-center justify-center text-xl shrink-0">
+            <div className="shrink-0 px-4 sm:px-6 py-3.5 sm:py-4 flex items-center gap-3">
+              <span className="w-12 h-12 rounded-full bg-[#E8F3FF] flex items-center justify-center text-[22px] shrink-0">
                 📺
               </span>
               <div className="flex-1 min-w-0">
-                <div className="text-[11px] text-gray-400 font-bold">选集</div>
-                <h3 className="font-extrabold text-base sm:text-lg text-gray-800 truncate">
+                <div className="text-[14px] text-[#9AA3AF] font-semibold">选集</div>
+                <h3 className="text-[20px] sm:text-[24px] font-bold text-[#263238] leading-tight truncate">
                   {collection.title}
                 </h3>
-                <div className="text-[11px] text-gray-400 font-bold mt-0.5">
+                <div className="text-[14px] text-[#5B6470] font-semibold mt-0.5">
                   共 {eps.length} 集 · 总时长 {fmtDuration(totalEpsSec)}
                 </div>
               </div>
               <button
                 onClick={() => setShowEpisodes(false)}
-                className="w-10 h-10 rounded-full bg-gray-100 text-gray-500 hover:bg-gray-200 text-lg font-bold shrink-0"
+                className="w-12 h-12 rounded-full bg-[#F1F5F9] text-[#5B6470] hover:bg-[#E8F3FF] text-lg shrink-0"
                 aria-label="关闭选集"
               >
                 ✕
@@ -672,9 +717,9 @@ export default function PlayerPage() {
             </div>
 
             {/* 分集列表：窄屏单列、宽屏双列 */}
-            <div className="flex-1 overflow-y-auto px-3 sm:px-5 py-3 sm:py-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:pb-4">
+            <div className="flex-1 overflow-y-auto px-4 sm:px-6 py-3 sm:py-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:pb-5">
               {eps.length > 0 ? (
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   {eps.map((e) => {
                     const canPlay = Boolean(e.file && e.playable);
                     const current = e.id === episode.id;
@@ -687,57 +732,66 @@ export default function PlayerPage() {
                           if (!canPlay || current) return;
                           router.push(`/player/${e.id}`);
                         }}
-                        className={`w-full flex items-center gap-3 p-2.5 rounded-2xl border text-left transition ${
+                        className={`w-full min-h-[80px] flex items-center gap-3 p-3 rounded-[20px] border-2 text-left transition ${
                           current
-                            ? "bg-orange-50 border-orange-300"
+                            ? "bg-[#E8F3FF] border-[#4DA8FF]"
                             : canPlay
-                            ? "bg-white border-gray-100 hover:bg-orange-50/60 hover:border-orange-200"
-                            : "bg-gray-50 border-gray-100 opacity-55"
+                            ? "bg-white border-[#ECE7DD] hover:bg-[#F5F9FF] hover:border-[#4DA8FF]"
+                            : "bg-[#F7F9FC] border-[#ECE7DD] opacity-60"
                         }`}
                       >
-                        <div className="w-24 sm:w-28 shrink-0 rounded-xl overflow-hidden">
+                        <div className="w-20 sm:w-24 shrink-0">
                           <Cover
                             spec={coverOf(collection, e)}
+                            orientation={e.orientation || collection.orientation}
+                            className="rounded-[14px]"
                             emojiSize="text-2xl"
-                            badge={`第 ${e.no} 集`}
+                            duration={canPlay ? fmtDuration(e.duration) : undefined}
                           />
                         </div>
                         <div className="flex-1 min-w-0">
-                          <div className="font-extrabold text-sm text-gray-800 leading-snug line-clamp-2">
+                          <div className="text-[16px] font-semibold text-[#263238] leading-snug line-clamp-2">
                             {e.title}
                           </div>
-                          <div className="text-xs text-gray-400 mt-1 flex flex-wrap items-center gap-1.5 font-bold">
+                          <div className="text-[14px] text-[#5B6470] mt-1 flex flex-wrap items-center gap-1.5 font-semibold">
                             <span>
-                              {canPlay ? fmtDuration(e.duration) : "还没有内容"}
+                              {canPlay ? `第 ${e.no} 集` : "还没有内容"}
                             </span>
                             {canPlay && e.pace !== "正常" && (
-                              <span className="text-blue-500">{e.pace}</span>
+                              <span className="text-[#2F80ED]">{e.pace}</span>
                             )}
                           </div>
                         </div>
                         {current ? (
-                          <span className="shrink-0 flex items-center gap-1 text-orange-500 text-xs font-extrabold whitespace-nowrap">
-                            <span className="w-2 h-2 rounded-full bg-orange-400 animate-breathe" />
-                            正在播放
+                          <span className="shrink-0 flex items-center gap-1.5 text-[#2F80ED] text-[14px] font-semibold whitespace-nowrap">
+                            <span className="w-2 h-2 rounded-full bg-[#4DA8FF] animate-breathe" />
+                            播放中
                           </span>
                         ) : canPlay ? (
-                          <span className="w-9 h-9 rounded-full bg-orange-400 text-white flex items-center justify-center text-sm shrink-0">
+                          <span className="w-11 h-11 rounded-full bg-[#4DA8FF] text-white flex items-center justify-center text-[16px] shrink-0">
                             ▶
                           </span>
                         ) : (
-                          <span className="text-gray-400 text-lg shrink-0">🔒</span>
+                          <span className="text-[#9AA3AF] text-xl shrink-0">🔒</span>
                         )}
                       </button>
                     );
                   })}
                 </div>
               ) : (
-                <div className="text-center text-gray-400 py-10">
-                  <div className="text-4xl mb-2">📼</div>
-                  <p className="text-sm font-bold">这个合集还没有分集</p>
+                <div className="text-center py-10">
+                  <div className="mx-auto w-20 h-20 rounded-full bg-[#E8F3FF] flex items-center justify-center text-[36px]">
+                    📼
+                  </div>
+                  <p className="mt-4 text-[18px] font-semibold text-[#263238]">
+                    这个合集还没有分集
+                  </p>
+                  <p className="mt-1 text-[15px] text-[#5B6470]">
+                    请前往管理后台添加分集并绑定本地视频
+                  </p>
                 </div>
               )}
-              <p className="text-center text-[11px] text-gray-400 mt-3 font-bold">
+              <p className="text-center text-[14px] text-[#9AA3AF] mt-4 font-semibold">
                 点击分集立即切换 · 不会自动连播
               </p>
             </div>

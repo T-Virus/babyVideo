@@ -1,16 +1,31 @@
 import { SettingsPatch, SettingsProfile, emptySettings } from '../common/Models';
 import { ruleOf } from '../common/Core';
+import {
+  COLOR_BG,
+  COLOR_CARD,
+  COLOR_FIELD,
+  COLOR_INK,
+  COLOR_LINE,
+  COLOR_MUTED,
+  COLOR_PRIMARY,
+  COLOR_PRIMARY_DEEP,
+  COLOR_PRIMARY_SOFT,
+  COLOR_SUB
+} from '../common/Theme';
 
-// 后台设置：生日 / 每日时长 / 单次时长 / 只看慢节奏 / 服务端地址
+// ============================================================
+// 家长中心：后台授权 / 生日 / 每日时长 / 单次时长 / 只看慢节奏 / 服务端 / 设备凭证
+// 按《3～5 岁儿童视频 APP 统一设计规范》重构，与 Web、Android 端保持一致
+// ============================================================
 
 const DAILY_OPTIONS: number[] = [5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55, 60];
 const ONCE_OPTIONS: number[] = [1, 2, 3, 5, 10, 15, 20];
 
-function chunk4(list: number[]): number[][] {
+function chunk(list: number[], size: number): number[][] {
   const out: number[][] = [];
-  for (let i = 0; i < list.length; i += 4) {
+  for (let i = 0; i < list.length; i += size) {
     const row: number[] = [];
-    for (let j = i; j < i + 4 && j < list.length; j++) {
+    for (let j = i; j < i + size && j < list.length; j++) {
       row.push(list[j]);
     }
     out.push(row);
@@ -20,6 +35,7 @@ function chunk4(list: number[]): number[][] {
 
 @Component
 export struct SettingsView {
+  @StorageProp('winWidth') winWidth: number = 360;
   @Prop settings: SettingsProfile = emptySettings();
   @Prop serverBase: string = '';
   @Prop deviceId: string = '';
@@ -41,6 +57,10 @@ export struct SettingsView {
   @State baseInput: string = '';
   @State keyInput: string = '';
   @State deviceTokenInput: string = '';
+
+  private perRow(): number {
+    return this.winWidth >= 600 ? 6 : 4;
+  }
 
   private onceOptions(): number[] {
     const limit: number = Math.floor(ruleOf(this.settings.zone).onceSec / 60);
@@ -132,13 +152,105 @@ export struct SettingsView {
   }
 
   @Builder
-  Chip(text: string, selected: boolean, color: string, onTap: () => void) {
+  Banner(text: string, bg: string, fg: string) {
+    Text(text)
+      .fontSize(15).fontWeight(FontWeight.SemiBold).fontColor(fg).lineHeight(22)
+      .width('100%').padding(14).backgroundColor(bg).borderRadius(18)
+  }
+
+  @Builder
+  SectionTitle(emoji: string, title: string, trailing: string) {
     Row() {
-      Text(text).fontSize(14).fontWeight(FontWeight.Bold).fontColor(selected ? Color.White : '#7A7469')
+      Row() {
+        Text(emoji).fontSize(20)
+      }
+      .width(40).height(40).justifyContent(FlexAlign.Center)
+      .backgroundColor(COLOR_PRIMARY_SOFT).borderRadius(20)
+
+      Text(title)
+        .fontSize(18).fontWeight(FontWeight.SemiBold).fontColor(COLOR_INK)
+        .layoutWeight(1).margin({ left: 10 })
+
+      if (trailing.length > 0) {
+        Text(trailing)
+          .fontSize(14).fontWeight(FontWeight.SemiBold).fontColor(COLOR_PRIMARY_DEEP)
+          .backgroundColor(COLOR_PRIMARY_SOFT).borderRadius(12)
+          .padding({ left: 10, right: 10, top: 5, bottom: 5 })
+      }
     }
-    .width(72).height(40).justifyContent(FlexAlign.Center)
-    .backgroundColor(selected ? color : '#F1F0EE')
-    .borderRadius(14)
+    .width('100%').alignItems(VerticalAlign.Center)
+  }
+
+  @Builder
+  IconRow(emoji: string, bg: string, title: string, sub: string) {
+    Row() {
+      Row() {
+        Text(emoji).fontSize(20)
+      }
+      .width(40).height(40).justifyContent(FlexAlign.Center)
+      .backgroundColor(bg).borderRadius(20)
+
+      Column() {
+        Text(title).fontSize(18).fontWeight(FontWeight.SemiBold).fontColor(COLOR_INK)
+        Text(sub).fontSize(14).fontColor(COLOR_SUB).maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis }).margin({ top: 3 })
+      }
+      .alignItems(HorizontalAlign.Start).layoutWeight(1).margin({ left: 10 })
+    }
+    .layoutWeight(1).alignItems(VerticalAlign.Center)
+  }
+
+  @Builder
+  Field(placeholder: string, text: string, isPassword: boolean, onInput: (v: string) => void) {
+    TextInput({ placeholder: placeholder, text: text })
+      .type(isPassword ? InputType.Password : InputType.Normal)
+      .height(56).fontSize(16).fontColor(COLOR_INK).placeholderColor(COLOR_MUTED)
+      .backgroundColor(COLOR_FIELD).borderRadius(20).caretColor(COLOR_PRIMARY)
+      .width('100%').margin({ top: 12 })
+      .onChange((v: string) => {
+        onInput(v);
+      })
+  }
+
+  @Builder
+  PrimaryButton(text: string, enabled: boolean, onTap: () => void) {
+    Button(text)
+      .width('100%').height(56).borderRadius(20).margin({ top: 10 })
+      .backgroundColor(COLOR_PRIMARY).fontColor(Color.White)
+      .fontSize(18).fontWeight(FontWeight.SemiBold)
+      .enabled(enabled).opacity(enabled ? 1 : 0.5)
+      .onClick(() => {
+        onTap();
+      })
+  }
+
+  @Builder
+  SmallButton(text: string, onTap: () => void) {
+    Row() {
+      Text(text).fontSize(15).fontWeight(FontWeight.SemiBold).fontColor(COLOR_PRIMARY_DEEP)
+    }
+    .height(48).padding({ left: 16, right: 16 }).justifyContent(FlexAlign.Center)
+    .backgroundColor(COLOR_FIELD).borderRadius(16).margin({ left: 8 })
+    .onClick(() => {
+      onTap();
+    })
+  }
+
+  @Builder
+  OptionChip(text: string, selected: boolean, onTap: () => void) {
+    Row() {
+      Text(text)
+        .fontSize(16).fontWeight(FontWeight.SemiBold).fontColor(selected ? Color.White : COLOR_SUB)
+    }
+    .layoutWeight(1).height(52).justifyContent(FlexAlign.Center)
+    .backgroundColor(selected ? COLOR_PRIMARY : COLOR_FIELD)
+    .borderRadius(16)
+    .shadow({
+      radius: selected ? 10 : 0,
+      color: selected ? '#474DA8FF' : '#00000000',
+      offsetX: 0,
+      offsetY: selected ? 4 : 0
+    })
     .onClick(() => {
       if (!selected) {
         onTap();
@@ -146,241 +258,231 @@ export struct SettingsView {
     })
   }
 
-  build() {
-    Column() {
-      // 顶部栏
+  @Builder
+  SettingSwitch(checked: boolean, enabled: boolean, onToggle: () => void) {
+    Row() {
       Row() {
         Row() {
-          Text('←').fontSize(19).fontWeight(FontWeight.Bold).fontColor('#2D2A26')
         }
-        .width(42).height(42).justifyContent(FlexAlign.Center).backgroundColor(Color.White).borderRadius(14)
-        .onClick(() => {
-          this.onBack();
-        })
-        Text('设置').fontSize(22).fontWeight(800).fontColor('#2D2A26').margin({ left: 12 })
+        .width(28).height(28).borderRadius(14).backgroundColor(Color.White)
       }
-      .width('100%').padding({ left: 16, right: 16, top: 12, bottom: 12 }).alignItems(VerticalAlign.Center)
+      .width(58).height(34).borderRadius(17).padding(3)
+      .backgroundColor(checked ? COLOR_PRIMARY : '#DDE3EA')
+      .justifyContent(checked ? FlexAlign.End : FlexAlign.Start)
+      .alignItems(VerticalAlign.Center)
+    }
+    .width(64).height(48).justifyContent(FlexAlign.End).alignItems(VerticalAlign.Center)
+    .onClick(() => {
+      if (enabled) {
+        onToggle();
+      }
+    })
+  }
 
-      Scroll() {
-        Column({ space: 12 }) {
-          if (this.errMsg.length > 0) {
-            Text(this.errMsg)
-              .fontSize(13).fontWeight(FontWeight.Bold).fontColor('#D9534F')
-              .width('100%').padding(12).backgroundColor('#FFF0F0').borderRadius(16)
-          }
-          if (this.okMsg.length > 0) {
-            Text(this.okMsg)
-              .fontSize(13).fontWeight(FontWeight.Bold).fontColor('#0E9F7E')
-              .width('100%').padding(12).backgroundColor('#EAF9F4').borderRadius(16)
-          }
+  @Builder
+  Header() {
+    Row() {
+      Row() {
+        Text('←').fontSize(20).fontWeight(FontWeight.Bold).fontColor(COLOR_INK)
+      }
+      .width(48).height(48).justifyContent(FlexAlign.Center)
+      .backgroundColor(COLOR_CARD).borderRadius(16)
+      .border({ width: 1, color: COLOR_LINE })
+      .onClick(() => {
+        this.onBack();
+      })
 
-          // 后台授权
-          Column() {
-            Text('🔑 后台授权').fontSize(16).fontWeight(800).fontColor('#2D2A26')
-            if (this.hasAdminToken) {
-              Text('已授权，可修改生日与观看时长')
-                .fontSize(12).fontColor('#0E9F7E').margin({ top: 4 })
-            } else {
-              Text('修改设置前请粘贴后台授权密钥（见服务端 data/admin-key.txt）')
-                .fontSize(12).fontColor('#9A9388').margin({ top: 4 })
-              TextInput({ placeholder: '粘贴后台授权密钥', text: this.keyInput })
-                .type(InputType.Password)
-                .height(52).fontSize(15).backgroundColor('#F7F5F2').borderRadius(16).margin({ top: 12 })
-                .onChange((v: string) => {
+      Column() {
+        Text('家长中心').fontSize(26).fontWeight(FontWeight.Bold).fontColor(COLOR_INK)
+        Text('家长设置 · 请勿让孩子单独操作')
+          .fontSize(13).fontWeight(FontWeight.SemiBold).fontColor(COLOR_MUTED).margin({ top: 2 })
+      }
+      .alignItems(HorizontalAlign.Start).layoutWeight(1).margin({ left: 12 })
+    }
+    .width('100%').padding({ left: 16, right: 16, top: 12, bottom: 12 })
+    .alignItems(VerticalAlign.Center)
+  }
+
+  build() {
+    Row() {
+      Column() {
+        this.Header()
+
+        Scroll() {
+          Column({ space: 12 }) {
+            if (this.errMsg.length > 0) {
+              this.Banner('⚠️ ' + this.errMsg, '#FFF0F0', '#C94A4A')
+            }
+            if (this.okMsg.length > 0) {
+              this.Banner('✓ ' + this.okMsg, '#EAF8F0', '#2E7D55')
+            }
+
+            // 后台授权
+            Column() {
+              this.SectionTitle('🔒', '后台授权', '')
+              if (this.hasAdminToken) {
+                Text('已授权，可修改生日与观看时长')
+                  .fontSize(15).fontWeight(FontWeight.SemiBold).fontColor('#2E7D55').margin({ top: 10 })
+              } else {
+                Text('修改设置前请粘贴后台授权密钥（见服务端 data/admin-key.txt）')
+                  .fontSize(14).fontColor(COLOR_SUB).lineHeight(20).margin({ top: 10 })
+                this.Field('粘贴后台授权密钥', this.keyInput, true, (v: string) => {
                   this.keyInput = v;
                 })
-              Button('验证授权密钥')
-                .width('100%').height(52).borderRadius(18).margin({ top: 10 })
-                .backgroundColor('#FF9F43').fontColor(Color.White).fontSize(16).fontWeight(FontWeight.Bold)
-                .enabled(!this.busy && this.keyInput.trim().length > 0)
-                .onClick(() => {
+                this.PrimaryButton('验证授权密钥', !this.busy && this.keyInput.trim().length > 0, () => {
                   this.unlock();
                 })
-            }
-          }
-          .width('100%').padding(16).backgroundColor(Color.White).borderRadius(24).alignItems(HorizontalAlign.Start)
-
-          // 宝宝生日
-          Column() {
-            Row() {
-              Column() {
-                Text('🎂 宝宝生日').fontSize(16).fontWeight(800).fontColor('#2D2A26')
-                Text(this.settings.birthday + ' · ' + this.settings.age.years.toString() + '岁' +
-                  this.settings.age.months.toString() + '个月 · ' + this.settings.zone + '档')
-                  .fontSize(13).fontColor('#9A9388').margin({ top: 4 })
               }
-              .alignItems(HorizontalAlign.Start).layoutWeight(1)
+            }
+            .width('100%').padding(16).backgroundColor(COLOR_CARD).borderRadius(24)
+            .shadow({ radius: 16, color: '#14263238', offsetX: 0, offsetY: 6 })
+            .alignItems(HorizontalAlign.Start)
 
-              Button(this.editingBirthday ? '取消' : '修改')
-                .height(36).fontSize(13).fontWeight(FontWeight.Bold)
-                .fontColor('#FF7F2A').backgroundColor('#FFF3E4').borderRadius(12)
-                .onClick(() => {
+            // 宝宝生日
+            Column() {
+              Row() {
+                this.IconRow('🎂', '#FFF4D6', '宝宝生日',
+                  this.settings.birthday + ' · ' + this.settings.age.years.toString() + '岁' +
+                    this.settings.age.months.toString() + '个月 · ' + this.settings.zone + '档')
+                this.SmallButton(this.editingBirthday ? '取消' : '修改', () => {
                   this.editingBirthday = !this.editingBirthday;
                   this.birthdayInput = this.settings.birthday;
                 })
-            }
-            .width('100%').alignItems(VerticalAlign.Center)
+              }
+              .width('100%').alignItems(VerticalAlign.Center)
 
-            if (this.editingBirthday) {
-              TextInput({ placeholder: 'YYYY-MM-DD', text: this.birthdayInput })
-                .height(52).fontSize(15).backgroundColor('#F7F5F2').borderRadius(16).margin({ top: 12 })
-                .onChange((v: string) => {
+              if (this.editingBirthday) {
+                this.Field('YYYY-MM-DD', this.birthdayInput, false, (v: string) => {
                   this.birthdayInput = v;
                 })
-              Button('保存生日')
-                .width('100%').height(52).borderRadius(18).margin({ top: 10 })
-                .backgroundColor('#FF9F43').fontColor(Color.White).fontSize(16).fontWeight(FontWeight.Bold)
-                .enabled(!this.busy)
-                .onClick(() => {
+                this.PrimaryButton('保存生日', !this.busy, () => {
                   this.saveBirthday();
                 })
-            }
-          }
-          .width('100%').padding(16).backgroundColor(Color.White).borderRadius(24).alignItems(HorizontalAlign.Start)
-
-          // 每日观看时长
-          Column() {
-            Row() {
-              Text('📅 每日观看时长').fontSize(16).fontWeight(800).fontColor('#2D2A26')
-              Blank()
-              Text(Math.floor(this.settings.dailyLimitSec / 60).toString() + ' 分钟')
-                .fontSize(13).fontWeight(FontWeight.Bold).fontColor('#FF7F2A')
-            }
-            .width('100%')
-            Text('今天已看 ' + Math.floor(this.dailyUsedSec / 60).toString() + ' 分钟 · 最高 60 分钟')
-              .fontSize(12).fontColor('#9A9388').width('100%').margin({ top: 4 })
-
-            Column({ space: 8 }) {
-              ForEach(chunk4(DAILY_OPTIONS), (row: number[], idx: number) => {
-                Row({ space: 8 }) {
-                  ForEach(row, (m: number) => {
-                    this.Chip(m.toString() + '分', Math.floor(this.settings.dailyLimitSec / 60) === m, '#FF9F43', () => {
-                      const p: SettingsPatch = { dailyLimitMin: m };
-                      this.patch(p, '每日时长已设为 ' + m.toString() + ' 分钟');
-                    })
-                  }, (m: number) => m.toString())
-                }
-              }, (row: number[], idx: number) => idx.toString())
-            }
-            .width('100%').margin({ top: 12 }).alignItems(HorizontalAlign.Start)
-          }
-          .width('100%').padding(16).backgroundColor(Color.White).borderRadius(24).alignItems(HorizontalAlign.Start)
-
-          // 单次观看时长
-          Column() {
-            Row() {
-              Text('⏱ 单次观看时长').fontSize(16).fontWeight(800).fontColor('#2D2A26')
-              Blank()
-              Text(Math.floor(this.settings.onceLimitSec / 60).toString() + ' 分钟')
-                .fontSize(13).fontWeight(FontWeight.Bold).fontColor('#54A0FF')
-            }
-            .width('100%')
-            Text(this.settings.zone + '档默认 ' + Math.floor(ruleOf(this.settings.zone).onceSec / 60).toString() +
-              ' 分钟，最多不超过档位上限')
-              .fontSize(12).fontColor('#9A9388').width('100%').margin({ top: 4 })
-
-            Column({ space: 8 }) {
-              ForEach(chunk4(this.onceOptions()), (row: number[], idx: number) => {
-                Row({ space: 8 }) {
-                  ForEach(row, (m: number) => {
-                    this.Chip(m.toString() + '分', Math.floor(this.settings.onceLimitSec / 60) === m, '#54A0FF', () => {
-                      const p: SettingsPatch = { onceLimitMin: m };
-                      this.patch(p, '单次时长已设为 ' + m.toString() + ' 分钟');
-                    })
-                  }, (m: number) => m.toString())
-                }
-              }, (row: number[], idx: number) => idx.toString())
-            }
-            .width('100%').margin({ top: 12 }).alignItems(HorizontalAlign.Start)
-          }
-          .width('100%').padding(16).backgroundColor(Color.White).borderRadius(24).alignItems(HorizontalAlign.Start)
-
-          // 只看慢节奏
-          Row() {
-            Column() {
-              Text('🐢 只看慢节奏').fontSize(16).fontWeight(800).fontColor('#2D2A26')
-              Text('仅显示「极慢 / 慢」的动画').fontSize(12).fontColor('#9A9388').margin({ top: 4 })
-            }
-            .alignItems(HorizontalAlign.Start).layoutWeight(1)
-
-            Toggle({ type: ToggleType.Switch, isOn: this.settings.paceOnly })
-              .selectedColor('#34D399')
-              .enabled(!this.busy)
-              .onChange((isOn: boolean) => {
-                if (isOn !== this.settings.paceOnly && !this.busy) {
-                  const p: SettingsPatch = { paceOnly: isOn };
-                  this.patch(p, isOn ? '已开启只看慢节奏' : '已关闭只看慢节奏');
-                }
-              })
-          }
-          .width('100%').padding(16).backgroundColor(Color.White).borderRadius(24).alignItems(VerticalAlign.Center)
-
-          // 服务端地址
-          Column() {
-            Row() {
-              Column() {
-                Text('🌐 服务端地址').fontSize(16).fontWeight(800).fontColor('#2D2A26')
-                Text(this.serverBase).fontSize(12).fontColor('#9A9388').margin({ top: 4 })
-                  .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
               }
-              .alignItems(HorizontalAlign.Start).layoutWeight(1)
+            }
+            .width('100%').padding(16).backgroundColor(COLOR_CARD).borderRadius(24)
+            .shadow({ radius: 16, color: '#14263238', offsetX: 0, offsetY: 6 })
+            .alignItems(HorizontalAlign.Start)
 
-              Button(this.editingBase ? '取消' : '更改')
-                .height(36).fontSize(13).fontWeight(FontWeight.Bold)
-                .fontColor('#FF7F2A').backgroundColor('#FFF3E4').borderRadius(12)
-                .onClick(() => {
+            // 每日观看时长
+            Column() {
+              this.SectionTitle('📅', '每日观看时长',
+                Math.floor(this.settings.dailyLimitSec / 60).toString() + ' 分钟')
+              Text('今天已看 ' + Math.floor(this.dailyUsedSec / 60).toString() + ' 分钟 · 最高 60 分钟')
+                .fontSize(14).fontColor(COLOR_SUB).width('100%').margin({ top: 8 })
+
+              Column({ space: 8 }) {
+                ForEach(chunk(DAILY_OPTIONS, this.perRow()), (row: number[], idx: number) => {
+                  Row({ space: 8 }) {
+                    ForEach(row, (m: number) => {
+                      this.OptionChip(m.toString() + '分', Math.floor(this.settings.dailyLimitSec / 60) === m, () => {
+                        const p: SettingsPatch = { dailyLimitMin: m };
+                        this.patch(p, '每日时长已设为 ' + m.toString() + ' 分钟');
+                      })
+                    }, (m: number) => m.toString())
+                  }
+                  .width('100%')
+                }, (row: number[], idx: number) => idx.toString())
+              }
+              .width('100%').margin({ top: 14 }).alignItems(HorizontalAlign.Start)
+            }
+            .width('100%').padding(16).backgroundColor(COLOR_CARD).borderRadius(24)
+            .shadow({ radius: 16, color: '#14263238', offsetX: 0, offsetY: 6 })
+            .alignItems(HorizontalAlign.Start)
+
+            // 单次观看时长
+            Column() {
+              this.SectionTitle('⏱', '单次观看时长',
+                Math.floor(this.settings.onceLimitSec / 60).toString() + ' 分钟')
+              Text(this.settings.zone + '档默认 ' +
+                Math.floor(ruleOf(this.settings.zone).onceSec / 60).toString() +
+                ' 分钟，最多不超过档位上限')
+                .fontSize(14).fontColor(COLOR_SUB).width('100%').margin({ top: 8 })
+
+              Column({ space: 8 }) {
+                ForEach(chunk(this.onceOptions(), this.perRow()), (row: number[], idx: number) => {
+                  Row({ space: 8 }) {
+                    ForEach(row, (m: number) => {
+                      this.OptionChip(m.toString() + '分', Math.floor(this.settings.onceLimitSec / 60) === m, () => {
+                        const p: SettingsPatch = { onceLimitMin: m };
+                        this.patch(p, '单次时长已设为 ' + m.toString() + ' 分钟');
+                      })
+                    }, (m: number) => m.toString())
+                  }
+                  .width('100%')
+                }, (row: number[], idx: number) => idx.toString())
+              }
+              .width('100%').margin({ top: 14 }).alignItems(HorizontalAlign.Start)
+            }
+            .width('100%').padding(16).backgroundColor(COLOR_CARD).borderRadius(24)
+            .shadow({ radius: 16, color: '#14263238', offsetX: 0, offsetY: 6 })
+            .alignItems(HorizontalAlign.Start)
+
+            // 只看慢节奏
+            Row() {
+              this.IconRow('🐢', '#EAF8F0', '只看慢节奏',
+                '仅显示「极慢 / 慢」的动画 · ' + (this.settings.paceOnly ? '已开启' : '已关闭'))
+              this.SettingSwitch(this.settings.paceOnly, !this.busy, () => {
+                const p: SettingsPatch = { paceOnly: !this.settings.paceOnly };
+                this.patch(p, !this.settings.paceOnly ? '已开启只看慢节奏' : '已关闭只看慢节奏');
+              })
+            }
+            .width('100%').padding(16).backgroundColor(COLOR_CARD).borderRadius(24)
+            .shadow({ radius: 16, color: '#14263238', offsetX: 0, offsetY: 6 })
+            .alignItems(VerticalAlign.Center)
+
+            // 服务端地址
+            Column() {
+              Row() {
+                this.IconRow('🌐', COLOR_PRIMARY_SOFT, '服务端地址', this.serverBase)
+                this.SmallButton(this.editingBase ? '取消' : '更改', () => {
                   this.editingBase = !this.editingBase;
                   this.baseInput = this.serverBase;
                 })
-            }
-            .width('100%').alignItems(VerticalAlign.Center)
+              }
+              .width('100%').alignItems(VerticalAlign.Center)
 
-            if (this.editingBase) {
-              TextInput({ placeholder: 'http://192.168.1.10:3000', text: this.baseInput })
-                .height(52).fontSize(15).backgroundColor('#F7F5F2').borderRadius(16).margin({ top: 12 })
-                .onChange((v: string) => {
+              if (this.editingBase) {
+                this.Field('http://192.168.1.10:3000', this.baseInput, false, (v: string) => {
                   this.baseInput = v;
                 })
-              Button('保存并重新连接')
-                .width('100%').height(52).borderRadius(18).margin({ top: 10 })
-                .backgroundColor('#FF9F43').fontColor(Color.White).fontSize(16).fontWeight(FontWeight.Bold)
-                .enabled(!this.busy)
-                .onClick(() => {
+                this.PrimaryButton('保存并重新连接', !this.busy, () => {
                   this.saveBase();
                 })
+              }
             }
-          }
-          .width('100%').padding(16).backgroundColor(Color.White).borderRadius(24).alignItems(HorizontalAlign.Start)
+            .width('100%').padding(16).backgroundColor(COLOR_CARD).borderRadius(24)
+            .shadow({ radius: 16, color: '#14263238', offsetX: 0, offsetY: 6 })
+            .alignItems(HorizontalAlign.Start)
 
-          // 专属设备凭证
-          Column() {
-            Text('📱 专属设备凭证').fontSize(16).fontWeight(800).fontColor('#2D2A26')
-            Text(this.hasDeviceToken ? '已绑定独立每日额度（无法自行重置）' : '未绑定，使用家庭默认额度')
-              .fontSize(12).fontColor('#9A9388').margin({ top: 4 })
-            TextInput({ placeholder: '在管理后台「设备管理」签发的 deviceToken', text: this.deviceTokenInput })
-              .height(52).fontSize(15).backgroundColor('#F7F5F2').borderRadius(16).margin({ top: 12 })
-              .onChange((v: string) => {
+            // 专属设备凭证
+            Column() {
+              this.SectionTitle('📱', '专属设备凭证', '')
+              Text(this.hasDeviceToken ? '已绑定独立每日额度（无法自行重置）' : '未绑定，使用家庭默认额度')
+                .fontSize(14).fontColor(COLOR_SUB).margin({ top: 8 })
+              this.Field('在管理后台「设备管理」签发的 deviceToken', this.deviceTokenInput, false, (v: string) => {
                 this.deviceTokenInput = v;
               })
-            Button('绑定凭证')
-              .width('100%').height(52).borderRadius(18).margin({ top: 10 })
-              .backgroundColor('#FF9F43').fontColor(Color.White).fontSize(16).fontWeight(FontWeight.Bold)
-              .enabled(this.deviceTokenInput.trim().length > 0)
-              .onClick(() => {
+              this.PrimaryButton('绑定凭证', !this.busy && this.deviceTokenInput.trim().length > 0, () => {
                 this.saveDeviceToken();
               })
-          }
-          .width('100%').padding(16).backgroundColor(Color.White).borderRadius(24).alignItems(HorizontalAlign.Start)
+            }
+            .width('100%').padding(16).backgroundColor(COLOR_CARD).borderRadius(24)
+            .shadow({ radius: 16, color: '#14263238', offsetX: 0, offsetY: 6 })
+            .alignItems(HorizontalAlign.Start)
 
-          Text('时长调小后不会补回，也不会退回已看时长；每天 0 点自动重新开始。')
-            .fontSize(12).fontColor('#9A9388').width('100%').textAlign(TextAlign.Center)
-          Text(this.hasDeviceToken ? '设备凭证：已绑定独立额度' : '设备凭证：未绑定（使用家庭默认额度）')
-            .fontSize(11).fontColor('#9A9388').width('100%').textAlign(TextAlign.Center)
+            Text('时长调小后不会补回，也不会退回已看时长；每天 0 点自动重新开始。')
+              .fontSize(14).fontColor(COLOR_MUTED).width('100%').textAlign(TextAlign.Center)
+              .lineHeight(20).margin({ top: 6 })
+            Text(this.hasDeviceToken ? '设备凭证：已绑定独立额度' : '设备凭证：未绑定（使用家庭默认额度）')
+              .fontSize(13).fontColor(COLOR_MUTED).width('100%').textAlign(TextAlign.Center)
+          }
+          .width('100%').padding({ left: 16, right: 16, bottom: 28 })
         }
-        .width('100%').padding({ left: 16, right: 16, bottom: 24 })
+        .width('100%').layoutWeight(1).scrollBar(BarState.Off)
       }
-      .width('100%').layoutWeight(1).scrollBar(BarState.Off)
+      .width('100%').constraintSize({ maxWidth: 880 }).height('100%')
     }
-    .width('100%').height('100%').backgroundColor('#FDF7EF')
+    .width('100%').height('100%').backgroundColor(COLOR_BG).justifyContent(FlexAlign.Center)
   }
 }

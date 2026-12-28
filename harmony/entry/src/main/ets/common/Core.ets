@@ -141,8 +141,8 @@ export function isStreamable(file: string): boolean {
   if (file.length === 0) {
     return false;
   }
-  return file.startsWith('/api/media/') || file.startsWith('http://') ||
-    file.startsWith('https://') || file.startsWith('//');
+  return file.startsWith('/api/media/') || file.startsWith('/api/video/') ||
+    file.startsWith('http://') || file.startsWith('https://') || file.startsWith('//');
 }
 
 export function fmtClock(sec: number): string {
@@ -167,12 +167,26 @@ export function ceilMinutes(sec: number): number {
   return Math.ceil(Math.max(0, sec) / 60);
 }
 
+/** 合集/分集时长展示：X分钟 或 X分Y秒 */
+export function fmtDuration(sec: number): string {
+  if (sec <= 0) {
+    return '—';
+  }
+  const s: number = Math.floor(sec);
+  const m: number = Math.floor(s / 60);
+  const r: number = s % 60;
+  if (r > 0) {
+    return m.toString() + '分' + r.toString() + '秒';
+  }
+  return m.toString() + '分钟';
+}
+
 export function zoneColor(zone: string): string {
   if (zone === '启蒙') {
-    return '#1DD1A1';
+    return '#2E8B62';
   }
   if (zone === '探索') {
-    return '#FF9F43';
+    return '#2F80ED';
   }
-  return '#54A0FF';
+  return '#6A5AE0';
 }

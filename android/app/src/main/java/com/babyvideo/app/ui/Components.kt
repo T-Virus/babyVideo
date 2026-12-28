@@ -1,6 +1,7 @@
 package com.babyvideo.app.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -8,6 +9,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -18,33 +20,44 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
+/** 主按钮：高度 56、圆角 20、主蓝底白字，禁用态灰底灰字 */
 @Composable
 fun PillButton(
     text: String,
     modifier: Modifier = Modifier,
-    background: Color = OrangeMain,
+    background: Color = BrandBlue,
     contentColor: Color = Color.White,
     enabled: Boolean = true,
+    height: Dp = 56.dp,
     onClick: () -> Unit,
 ) {
+    val shape = RoundedCornerShape(20.dp)
     Box(
         modifier = modifier
-            .height(52.dp)
-            .clip(RoundedCornerShape(18.dp))
-            .background(if (enabled) background else background.copy(alpha = 0.45f))
+            .height(height)
+            .shadow(if (enabled) 4.dp else 0.dp, shape, clip = false)
+            .clip(shape)
+            .background(if (enabled) background else DisabledBg)
             .clickable(enabled = enabled) { onClick() },
         contentAlignment = Alignment.Center,
     ) {
-        Text(text, color = contentColor, fontWeight = FontWeight.ExtraBold, fontSize = 16.sp)
+        Text(
+            text,
+            color = if (enabled) contentColor else MutedColor,
+            fontWeight = FontWeight.SemiBold,
+            fontSize = 18.sp,
+        )
     }
 }
 
@@ -52,14 +65,15 @@ fun PillButton(
 fun KidProgress(
     progress: Float,
     modifier: Modifier = Modifier,
-    track: Color = Color(0xFFFFE7CC),
-    start: Color = Color(0xFFFFC46B),
-    end: Color = Color(0xFFFF9F43),
+    track: Color = Color(0xFFF3EFE6),
+    start: Color = SunYellow,
+    end: Color = WarnColor,
+    height: Dp = 12.dp,
 ) {
     val p = progress.coerceIn(0f, 1f)
     Box(
         modifier = modifier
-            .height(14.dp)
+            .height(height)
             .clip(RoundedCornerShape(999.dp))
             .background(track)
     ) {
@@ -77,27 +91,39 @@ fun KidProgress(
 
 @Composable
 fun BackButton(onBack: () -> Unit, dark: Boolean = false) {
+    val shape = RoundedCornerShape(16.dp)
     Box(
         modifier = Modifier
-            .size(42.dp)
-            .clip(RoundedCornerShape(14.dp))
-            .background(if (dark) Color.White.copy(alpha = 0.12f) else Color.White)
+            .size(48.dp)
+            .then(
+                if (dark) Modifier
+                    .clip(shape)
+                    .background(Color.White.copy(alpha = 0.16f))
+                else Modifier
+                    .shadow(3.dp, shape, clip = false)
+                    .clip(shape)
+                    .background(Color.White)
+                    .border(1.dp, LineColor, shape)
+            )
             .clickable { onBack() },
         contentAlignment = Alignment.Center,
     ) {
-        Text("←", color = if (dark) Color.White else InkColor, fontSize = 19.sp, fontWeight = FontWeight.Bold)
+        Text("←", color = if (dark) Color.White else InkColor, fontSize = 20.sp, fontWeight = FontWeight.Bold)
     }
 }
 
+/** 标签：最小高度 28、圆角 12、14 号字 */
 @Composable
 fun Tag(text: String, color: Color) {
     Box(
         modifier = Modifier
-            .clip(RoundedCornerShape(8.dp))
-            .background(color.copy(alpha = 0.13f))
-            .padding(horizontal = 8.dp, vertical = 3.dp)
+            .heightIn(min = 28.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(color.copy(alpha = 0.14f))
+            .padding(horizontal = 10.dp, vertical = 4.dp),
+        contentAlignment = Alignment.Center,
     ) {
-        Text(text, color = color, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+        Text(text, color = color, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
     }
 }
 
@@ -112,21 +138,21 @@ fun KidField(
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .height(52.dp)
-            .clip(RoundedCornerShape(16.dp))
-            .background(Color(0xFFF7F5F2))
-            .padding(horizontal = 16.dp),
+            .height(56.dp)
+            .clip(RoundedCornerShape(20.dp))
+            .background(FieldBg)
+            .padding(horizontal = 18.dp),
         contentAlignment = Alignment.CenterStart,
     ) {
         if (value.isEmpty()) {
-            Text(placeholder, color = Color(0xFFB9B2A8), fontSize = 15.sp)
+            Text(placeholder, color = MutedColor, fontSize = 16.sp)
         }
         BasicTextField(
             value = value,
             onValueChange = onChange,
             singleLine = true,
-            textStyle = TextStyle(color = InkColor, fontSize = 15.sp, fontWeight = FontWeight.SemiBold),
-            cursorBrush = SolidColor(OrangeDeep),
+            textStyle = TextStyle(color = InkColor, fontSize = 16.sp, fontWeight = FontWeight.SemiBold),
+            cursorBrush = SolidColor(BrandBlue),
             keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
             modifier = Modifier.fillMaxWidth(),
         )
@@ -136,7 +162,7 @@ fun KidField(
 @Composable
 fun InfoRow(left: String, right: String, modifier: Modifier = Modifier) {
     Row(modifier = modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-        Text(left, color = SubColor, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-        Text(right, color = OrangeDeep, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+        Text(left, color = SubColor, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+        Text(right, color = BrandBlueDeep, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
     }
 }

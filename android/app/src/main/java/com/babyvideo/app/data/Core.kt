@@ -106,7 +106,8 @@ object Core {
 
     /** 分集是否走原生播放器（其余为封面动效模拟播放，与 Web 端一致） */
     fun isStreamable(file: String): Boolean =
-        file.startsWith("/api/media/") || Regex("^(https?:)?//", RegexOption.IGNORE_CASE).containsMatchIn(file)
+        file.startsWith("/api/media/") || file.startsWith("/api/video/") ||
+            Regex("^(https?:)?//", RegexOption.IGNORE_CASE).containsMatchIn(file)
 }
 
 /** 生日格式校验：YYYY-MM-DD 且为真实存在的日期 */
@@ -136,4 +137,12 @@ fun fmtMinutesCn(sec: Int): String {
     val m = s / 60
     val r = s % 60
     return if (r == 0) "${m} 分钟" else "${m} 分 ${r} 秒"
+}
+
+/** 合集/分集时长展示：X分钟 或 X分Y秒 */
+fun fmtDuration(sec: Int): String {
+    if (sec <= 0) return "—"
+    val m = sec / 60
+    val r = sec % 60
+    return if (r > 0) "${m}分${r}秒" else "${m}分钟"
 }
