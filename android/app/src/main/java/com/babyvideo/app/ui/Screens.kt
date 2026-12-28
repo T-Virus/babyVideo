@@ -791,6 +791,7 @@ fun SettingsScreen(vm: BabyViewModel, onBack: () -> Unit) {
     var editingBase by remember { mutableStateOf(false) }
     var baseInput by remember { mutableStateOf(vm.serverBase) }
     var keyInput by remember { mutableStateOf("") }
+    var pinInput by remember { mutableStateOf("") }
     var deviceTokenInput by remember { mutableStateOf("") }
 
     fun save(action: suspend () -> String?, successText: String, onSuccess: () -> Unit = {}) {
@@ -850,18 +851,32 @@ fun SettingsScreen(vm: BabyViewModel, onBack: () -> Unit) {
                     Spacer(Modifier.height(8.dp))
                 }
 
-                // 后台授权
+                // 家长中心解锁
                 SectionCard {
-                    SectionTitle("🔒", "后台授权")
+                    SectionTitle("🔒", "家长中心解锁")
                     Spacer(Modifier.height(10.dp))
                     if (vm.hasAdminToken) {
-                        Text("已授权，可修改生日与观看时长", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF2E7D55))
+                        Text("已解锁，可修改生日与观看时长", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF2E7D55))
+                        Spacer(Modifier.height(10.dp))
+                        PillButton("锁定家长中心", modifier = Modifier.fillMaxWidth()) {
+                            vm.logoutParent()
+                            pinInput = ""
+                            keyInput = ""
+                        }
                     } else {
                         Text(
-                            "修改设置前请粘贴后台授权密钥（见服务端 data/admin-key.txt）",
+                            "修改设置前请输入家长密码（可在 /admin 或 Web 家长中心设置）",
                             fontSize = 14.sp, color = SubColor, lineHeight = 20.sp
                         )
                         Spacer(Modifier.height(12.dp))
+                        KidField(pinInput, { pinInput = it }, "家长密码（6~32 位）", keyboardType = KeyboardType.Password)
+                        Spacer(Modifier.height(12.dp))
+                        PillButton("家长密码解锁", modifier = Modifier.fillMaxWidth(), enabled = !busy && pinInput.length >= 6) {
+                            save({ vm.verifyParentPin(pinInput) }, "家长中心已解锁") { pinInput = "" }
+                        }
+                        Spacer(Modifier.height(14.dp))
+                        Text("或使用后台授权密钥", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = SubColor)
+                        Spacer(Modifier.height(8.dp))
                         KidField(keyInput, { keyInput = it }, "粘贴后台授权密钥", keyboardType = KeyboardType.Password)
                         Spacer(Modifier.height(12.dp))
                         PillButton("验证授权密钥", modifier = Modifier.fillMaxWidth(), enabled = !busy && keyInput.isNotBlank()) {

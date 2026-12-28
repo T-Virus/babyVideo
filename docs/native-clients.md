@@ -17,7 +17,7 @@ npm run start        # http://localhost:3000
 
 - 数据库与上传文件位于 `data/`（已 gitignore），首次启动自动建表，**不写入任何演示数据**，内容全部由后台上传导入。
 - 管理后台 `/admin` 上传的封面与视频，通过 `/api/media/...` 提供给原生端播放；后台填写的外链视频由服务端解析并统一以 `/api/video/<分集ID>` 代理输出，原生端与浏览器共用同一播放地址。
-- **后台授权密钥（无 PIN）**：未设置 `BABY_ADMIN_KEY` 时，首次启动自动生成 512-bit 复杂随机密钥（64 字节 → 86 字符 base64url）写入 `data/admin-key.txt`（权限 0600）；设置 `BABY_ADMIN_KEY` 可覆盖。粘贴到 `/admin` 或原生端调用 `/api/auth/login` 换取 7 天签名令牌（Web 写 HttpOnly Cookie，原生端保存后用 `X-Admin-Token`）；也可在写接口直接传 `X-Admin-Key: <授权密钥>`。
+- **两级鉴权（后台授权密钥 + 家长中心密码）**：未设置 `BABY_ADMIN_KEY` 时，首次启动自动生成 512-bit 复杂随机密钥（64 字节 → 86 字符 base64url）写入 `data/admin-key.txt`（权限 0600）；设置 `BABY_ADMIN_KEY` 可覆盖。粘贴到 `/admin` 或原生端调用 `/api/auth/login` 换取 7 天签名令牌（Web 写 HttpOnly Cookie，原生端保存后用 `X-Admin-Token`）；也可在写接口直接传 `X-Admin-Key: <授权密钥>`。该密钥拥有全部后台内容管理权限。家长中心另设 6~32 位密码（scrypt 加盐哈希存 `data/parent-pin.txt`，连续错 5 次锁 5 分钟），通过 `/api/parent-auth` 换取 12 小时家长会话（HttpOnly Cookie `baby_parent` 或 `X-Parent-Token`，原生端复用 `X-Admin-Token` 槽位）；**家长会话仅能修改生日/时长/慢节奏等观看设置，不能操作合集/分集/上传/设备凭证**。首次设置或忘记密码须持后台授权密钥。
 - **AI 攻击拦截**：`proxy.ts` + `lib/server/ai-guard.ts` 在所有页面与 API 前拦截 AI/LLM 爬虫、漏洞扫描器 UA、常见探测路径（`.env`/`.git`/`wp-*`/`xmlrpc.php` 等），并按 IP 分级限流（读 600/分、写 120/分、登录 30/分）；返回 403/429 与 `X-Robots-Tag: noindex, nofollow`。浏览器与 Android/鸿蒙原生端不受影响，本机 curl 诊断放行。
 
 ## 2. 接口契约（双端与 Web 共用）
@@ -46,7 +46,7 @@ npm run start        # http://localhost:3000
 ### 原生端兼容约定
 
 - **`/api/settings` 同时提供 `POST` 别名**：Android `HttpURLConnection` 不支持 `PATCH`，鸿蒙 `http.RequestMethod` 也不含 `PATCH`；原生端统一用 `POST /api/settings`，与 `PATCH` 行为完全一致。
-- **后台授权**：所有写接口（设置、合集/分集 CRUD、上传）需 `X-Admin-Token`（或 `X-Admin-Key` 直传授权密钥）或后台 Cookie；原生端在引导页或设置页粘贴授权密钥调用 `/api/auth/login` 换取令牌并本地保存，切换服务端地址时清除令牌。
+- **后台授权与家长密码**：合集/分集 CRUD、上传、设备凭证、链接解析等管理写接口需 `X-Admin-Token`（或 `X-Admin-Key` 直传授权密钥）或后台 Cookie；`/api/settings` 额外接受家长会话（Cookie `baby_parent` / `X-Parent-Token` / 原生端 `X-Admin-Token` 中的家长令牌）。`/api/parent-auth` 提供 `GET` 状态与 `POST` `setup` / `verify` / `change` / `disable` / `logout`；原生端在设置页输入家长密码调用 `verify` 换取令牌并本地保存，切换服务端地址时清除令牌。
 - **设备身份以服务端凭证为准**：`X-Device-Id` 与 `deviceId` 参数不再被采信；未配对客户端统一落到 `default` 共享家庭额度，无法靠换 ID 或清缓存重置限额。在 `/admin` →「设备管理」签发 `deviceToken` 后，原生端填入「设置 → 专属设备凭证」，之后请求带 `X-Device-Token` 即拥有独立限额。
 - **时间以服务端为准**：请求体里的 `dayKey` 一律忽略，服务端只按当天记账；原生端回到前台时若本地日期与 `settings.dayKey` 不一致会重新 `bootstrap`。
 - **闸门是唯一权威**：两端起播前必须调用 `/api/gate/evaluate`；本地 `Core` 规则只用于首页/合集页的展示过滤，不参与最终放行。三端共用 `shared/rule-vectors.tsv` 校验规则一致性。
@@ -81,7 +81,7 @@ android/
 - 首页：年龄 / 分区徽标、今日进度条、分类 chips、合集宫格（封面图或渐变动效+emoji、分集数、已绑定数），锁定时整页置灰并跳结束页。
 - 合集详情：封面、简介、标签、分集列表（未绑定 / 不可看状态）。
 - 播放页：`/api/gate/evaluate` 判定（检查中 / 失败重试 / 不可见 / 每日锁 / 单次锁）；真实视频用 Media3 `ExoPlayer`（自动起播、缓冲、失败重试、切后台暂停、屏幕常亮）；演示数据模拟播放；按 `currentTime` 真实推进计时（暂停 / 缓冲 / 跳转不计），退出时结算尾数；到点 / 播完跳结束页。
-- 设置页：授权密钥解锁（一次验证后本机保存令牌）、生日、每日时长（5~60 分）、单次时长（按分区上限过滤）、只看慢节奏、服务端地址切换、专属设备凭证绑定。
+- 设置页：家长密码或后台授权密钥解锁（一次验证后本机保存令牌）、生日、每日时长（5~60 分）、单次时长（按分区上限过滤）、只看慢节奏、服务端地址切换、专属设备凭证绑定。
 - 用量上报经 `Mutex` 串行化，响应以「服务端回执 + 仍在队列中的本地增量」校正，防止并发乱序回退。
 
 ### 构建
@@ -167,4 +167,4 @@ node <...>/@ohos/hvigor/bin/hvigor.js --no-daemon --mode module -p product=defau
 - 已通过 ArkTS 编译与 HAP 打包，但尚未在真机 / 模拟器上运行验证交互与播放；在 DevEco 中打开后如遇 HarmonyOS SDK 专有差异（`phone` 设备画像、HMS Kit、签名配置）按 IDE 提示处理即可。
 - API 12 下 Network Kit 默认允许明文 HTTP，开发期无需额外 `network_config.json`；若后续升级到默认禁止明文的系统版本（API 18+ / 20+ 策略收紧），需在 `resources/base/profile/network_config.json` 中开启 `cleartextTrafficPermitted` 并配置信任锚。
 - 尚未实现：屏幕常亮、后台自动暂停、完整横竖屏全屏切换，可参照 Android 端逐项补齐。
-- 后台授权密钥与设备凭证已在引导页、设置页接入，与 Android/Web 共用同一套鉴权和 `shared/rule-vectors.tsv` 规则向量。
+- 家长中心密码、后台授权密钥与设备凭证已在引导页、设置页接入，与 Android/Web 共用同一套鉴权和 `shared/rule-vectors.tsv` 规则向量。

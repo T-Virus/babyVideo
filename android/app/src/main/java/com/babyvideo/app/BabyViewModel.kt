@@ -26,10 +26,12 @@ import java.util.Calendar
 class BabyViewModel(app: Application) : AndroidViewModel(app) {
 
     private val prefs = Prefs(app)
+    private var adminTokenState by mutableStateOf(prefs.adminToken)
+        private set
     private val api = BabyApi(
         { prefs.serverBase },
         { prefs.deviceId },
-        { prefs.adminToken },
+        { adminTokenState },
         { prefs.deviceToken },
     )
     private val usageMutex = Mutex()
@@ -62,7 +64,7 @@ class BabyViewModel(app: Application) : AndroidViewModel(app) {
     val remainOnceSec: Int get() = (onceLimitSec - sessionUsedSec).coerceAtLeast(0)
     val configured: Boolean get() = !data?.settings?.birthday.isNullOrBlank()
     val deviceId: String get() = prefs.deviceId
-    val hasAdminToken: Boolean get() = prefs.adminToken.isNotEmpty()
+    val hasAdminToken: Boolean get() = adminTokenState.isNotEmpty()
     val hasDeviceToken: Boolean get() = prefs.deviceToken.isNotEmpty()
 
     val settings: SettingsProfile? get() = data?.settings
@@ -194,6 +196,7 @@ class BabyViewModel(app: Application) : AndroidViewModel(app) {
         return try {
             val token = withContext(Dispatchers.IO) { api.login(key.trim()) }
             prefs.adminToken = token
+            adminTokenState = token
             null
         } catch (e: Exception) {
             e.message ?: "后台授权密钥验证失败"
@@ -230,6 +233,7 @@ class BabyViewModel(app: Application) : AndroidViewModel(app) {
             serverBase = prefs.serverBase
             // 切换服务端后旧令牌失效
             prefs.adminToken = ""
+            adminTokenState = ""
             prefs.deviceToken = ""
         }
         if (!key.isNullOrBlank()) {
@@ -242,12 +246,12 @@ class BabyViewModel(app: Application) : AndroidViewModel(app) {
                 return err
             }
         }
-        if (prefs.adminToken.isEmpty()) {
+        if (adminTokenState.isEmpty()) {
             if (newBase != null) {
                 prefs.serverBase = previousBase
                 serverBase = prefs.serverBase
             }
-            return "请先输入后台授权密钥"
+            return "请先输入家长密码或后台授权密钥"
         }
         return try {
             val s = withContext(Dispatchers.IO) {
@@ -268,6 +272,27 @@ class BabyViewModel(app: Application) : AndroidViewModel(app) {
             }
             e.message ?: "保存失败"
         }
+    }
+
+    /** 用家长密码换取家长会话令牌；令牌与后台授权共用本机槽位，但服务端权限不同 */
+    suspend fun verifyParentPin(pin: String): String? {
+        val value = pin.trim()
+        if (value.length < 6) return "家长密码至少 6 位"
+        return try {
+            val token = withContext(Dispatchers.IO) { api.parentAuth("verify", pin = value) }
+            if (token.isEmpty()) return "家长密码验证失败"
+            prefs.adminToken = token
+            adminTokenState = token
+            null
+        } catch (e: Exception) {
+            e.message ?: "家长密码验证失败"
+        }
+    }
+
+    /** 退出家长中心解锁（同时清除后台授权令牌） */
+    fun logoutParent() {
+        prefs.adminToken = ""
+        adminTokenState = ""
     }
 
     companion object {

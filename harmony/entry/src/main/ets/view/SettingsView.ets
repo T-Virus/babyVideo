@@ -43,6 +43,8 @@ export struct SettingsView {
   @Prop hasAdminToken: boolean = false;
   @Prop hasDeviceToken: boolean = false;
   onUnlock: (key: string) => Promise<string> = (): Promise<string> => Promise.resolve('');
+  onUnlockPin: (pin: string) => Promise<string> = (): Promise<string> => Promise.resolve('');
+  onLock: () => void = () => {};
   onSaveDeviceToken: (token: string) => string = (): string => '';
   onPatch: (patch: SettingsPatch) => Promise<string> = () => Promise.resolve('');
   onChangeBase: (base: string) => Promise<string> = () => Promise.resolve('');
@@ -56,6 +58,7 @@ export struct SettingsView {
   @State editingBase: boolean = false;
   @State baseInput: string = '';
   @State keyInput: string = '';
+  @State pinInput: string = '';
   @State deviceTokenInput: string = '';
 
   private perRow(): number {
@@ -121,6 +124,23 @@ export struct SettingsView {
     } else {
       this.okMsg = '后台授权成功';
       this.keyInput = '';
+    }
+  }
+
+  private async unlockPin(): Promise<void> {
+    if (this.busy || this.pinInput.trim().length < 6) {
+      return;
+    }
+    this.busy = true;
+    this.errMsg = '';
+    this.okMsg = '';
+    const msg: string = await this.onUnlockPin(this.pinInput);
+    this.busy = false;
+    if (msg.length > 0) {
+      this.errMsg = msg;
+    } else {
+      this.okMsg = '家长中心已解锁';
+      this.pinInput = '';
     }
   }
 
@@ -317,15 +337,28 @@ export struct SettingsView {
               this.Banner('✓ ' + this.okMsg, '#EAF8F0', '#2E7D55')
             }
 
-            // 后台授权
+            // 家长中心解锁
             Column() {
-              this.SectionTitle('🔒', '后台授权', '')
+              this.SectionTitle('🔒', '家长中心解锁', '')
               if (this.hasAdminToken) {
-                Text('已授权，可修改生日与观看时长')
+                Text('已解锁，可修改生日与观看时长')
                   .fontSize(15).fontWeight(FontWeight.SemiBold).fontColor('#2E7D55').margin({ top: 10 })
+                this.PrimaryButton('锁定家长中心', true, () => {
+                  this.onLock();
+                  this.pinInput = '';
+                  this.keyInput = '';
+                })
               } else {
-                Text('修改设置前请粘贴后台授权密钥（见服务端 data/admin-key.txt）')
+                Text('修改设置前请输入家长密码（可在 /admin 或 Web 家长中心设置）')
                   .fontSize(14).fontColor(COLOR_SUB).lineHeight(20).margin({ top: 10 })
+                this.Field('家长密码（6~32 位）', this.pinInput, true, (v: string) => {
+                  this.pinInput = v;
+                })
+                this.PrimaryButton('家长密码解锁', !this.busy && this.pinInput.trim().length >= 6, () => {
+                  this.unlockPin();
+                })
+                Text('或使用后台授权密钥')
+                  .fontSize(13).fontWeight(FontWeight.SemiBold).fontColor(COLOR_SUB).margin({ top: 14 })
                 this.Field('粘贴后台授权密钥', this.keyInput, true, (v: string) => {
                   this.keyInput = v;
                 })

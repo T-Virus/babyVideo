@@ -182,6 +182,29 @@ struct Index {
     }
   }
 
+  private async verifyParentPin(pin: string): Promise<string> {
+    const v: string = pin.trim();
+    if (v.length < 6) {
+      return '家长密码至少 6 位';
+    }
+    try {
+      const token: string = await BabyApi.parentAuth(this.serverBase, 'verify', v);
+      if (token.length === 0) {
+        return '家长密码验证失败';
+      }
+      this.adminToken = token;
+      setAdminToken(token);
+      return '';
+    } catch (e) {
+      return (e as Error).message;
+    }
+  }
+
+  private logoutParent(): void {
+    this.adminToken = '';
+    setAdminToken('');
+  }
+
   private saveDeviceToken(token: string): string {
     const v: string = token.trim();
     if (v.length === 0) {
@@ -195,7 +218,7 @@ struct Index {
 
   private async patchSettings(patch: SettingsPatch): Promise<string> {
     if (this.adminToken.length === 0) {
-      return '请先输入后台授权密钥';
+      return '请先输入家长密码或后台授权密钥';
     }
     try {
       const s: SettingsProfile = await BabyApi.patchSettings(
@@ -362,6 +385,12 @@ struct Index {
           hasDeviceToken: this.deviceToken.length > 0,
           onUnlock: (key: string): Promise<string> => {
             return this.login(key);
+          },
+          onUnlockPin: (pin: string): Promise<string> => {
+            return this.verifyParentPin(pin);
+          },
+          onLock: (): void => {
+            this.logoutParent();
           },
           onSaveDeviceToken: (token: string): string => {
             return this.saveDeviceToken(token);

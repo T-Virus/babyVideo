@@ -194,3 +194,109 @@ export function DevicePanel({ onClose }: { onClose: () => void }) {
     </div>
   );
 }
+
+export function ParentPinPanel({ onClose }: { onClose: () => void }) {
+  const [configured, setConfigured] = useState(false);
+  const [pin, setPin] = useState("");
+  const [confirm, setConfirm] = useState("");
+  const [error, setError] = useState("");
+  const [ok, setOk] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  const load = useCallback(async () => {
+    try {
+      const res = await fetch("/api/parent-auth", { cache: "no-store" });
+      const json = (await res.json()) as { ok?: boolean; data?: { configured?: boolean } };
+      setConfigured(Boolean(json.data?.configured));
+    } catch {
+      /* 忽略 */
+    }
+  }, []);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const post = async (action: string, body: Record<string, unknown> = {}) => {
+    setBusy(true);
+    setError("");
+    setOk("");
+    try {
+      const res = await fetch("/api/parent-auth", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action, ...body }),
+      });
+      const json = (await res.json()) as { ok?: boolean; error?: string };
+      if (!res.ok || !json.ok) throw new Error(json.error || "操作失败");
+      setOk(action === "disable" ? "已关闭家长密码" : "家长密码已保存");
+      setPin("");
+      setConfirm("");
+      await load();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "操作失败");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
+      <div className="w-full max-w-md rounded-2xl bg-white p-6">
+        <div className="flex items-center justify-between">
+          <h2 className="text-lg font-extrabold text-slate-800">🔑 家长中心密码</h2>
+          <button onClick={onClose} className="text-slate-400 hover:text-slate-600 text-xl">
+            ×
+          </button>
+        </div>
+        <p className="mt-1 text-xs text-slate-500 leading-relaxed">
+          {configured
+            ? "当前已开启家长密码，可用于解锁 Web / Android / Harmony 家长中心；忘记密码可直接在此重设。"
+            : "设置 6~32 位密码后，小朋友需要输入密码才能进入家长中心修改生日与观看时长。"}
+        </p>
+        {error && <p className="mt-3 text-sm font-bold text-rose-500">⚠️ {error}</p>}
+        {ok && <p className="mt-3 text-sm font-bold text-emerald-600">✓ {ok}</p>}
+        <div className="mt-4 space-y-2">
+          <input
+            type="password"
+            value={pin}
+            onChange={(e) => setPin(e.target.value)}
+            placeholder={configured ? "重设新密码（6~32 位）" : "新密码（6~32 位）"}
+            autoComplete="new-password"
+            className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm outline-none focus:border-orange-400"
+          />
+          <input
+            type="password"
+            value={confirm}
+            onChange={(e) => setConfirm(e.target.value)}
+            placeholder="确认新密码"
+            autoComplete="new-password"
+            className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm outline-none focus:border-orange-400"
+          />
+          <button
+            disabled={busy || !pin || !confirm}
+            onClick={() => {
+              if (pin !== confirm) {
+                setError("两次输入的密码不一致");
+                return;
+              }
+              void post("setup", { pin });
+            }}
+            className="w-full rounded-xl bg-orange-400 py-2.5 text-sm font-bold text-white disabled:opacity-50"
+          >
+            {busy ? "保存中…" : configured ? "重设家长密码" : "设置家长密码"}
+          </button>
+          {configured && (
+            <button
+              disabled={busy}
+              onClick={() => void post("disable")}
+              className="w-full rounded-xl py-2 text-xs font-bold text-slate-400 hover:text-rose-500"
+            >
+              关闭家长密码
+            </button>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

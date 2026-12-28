@@ -68,6 +68,14 @@ class BabyApi(
     fun login(key: String): String =
         request("/api/auth/login", "POST", JSONObject().put("key", key)).getString("token")
 
+    /** 家长密码解锁 / 设置 / 关闭，返回家长会话令牌 */
+    fun parentAuth(action: String, pin: String = "", newPin: String = ""): String {
+        val body = JSONObject().put("action", action)
+        if (pin.isNotEmpty()) body.put("pin", pin)
+        if (newPin.isNotEmpty()) body.put("newPin", newPin)
+        return request("/api/parent-auth", "POST", body).optString("token", "")
+    }
+
     fun evaluateGate(episodeId: String, sessionUsedSec: Int, dayKey: String): GateResponse {
         val body = JSONObject()
             .put("episodeId", episodeId)

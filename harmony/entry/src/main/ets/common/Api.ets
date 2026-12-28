@@ -27,6 +27,12 @@ interface LoginEnvelope {
   error?: string;
 }
 
+interface ParentAuthEnvelope {
+  ok: boolean;
+  data?: LoginData;
+  error?: string;
+}
+
 export class ApiError extends Error {
   constructor(message: string) {
     super(message);
@@ -100,6 +106,25 @@ export class BabyApi {
     const env: LoginEnvelope = JSON.parse(text) as LoginEnvelope;
     if (!env.ok || env.data === undefined) {
       throw new ApiError(env.error ?? '后台授权密钥验证失败');
+    }
+    return env.data.token;
+  }
+
+  /** 家长密码解锁 / 设置 / 关闭，返回家长会话令牌 */
+  static async parentAuth(base: string, action: string, pin: string = ''): Promise<string> {
+    const body: Record<string, string> = { action: action };
+    if (pin.length > 0) {
+      body.pin = pin;
+    }
+    const text: string = await send(
+      base + '/api/parent-auth',
+      http.RequestMethod.POST,
+      '',
+      JSON.stringify(body)
+    );
+    const env: ParentAuthEnvelope = JSON.parse(text) as ParentAuthEnvelope;
+    if (!env.ok || env.data === undefined) {
+      throw new ApiError(env.error ?? '家长密码验证失败');
     }
     return env.data.token;
   }

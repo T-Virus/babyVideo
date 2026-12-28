@@ -6,7 +6,8 @@ import Link from "next/link";
 import { coverOf, fmtDuration, type Orientation } from "@/lib/data";
 import { useContent } from "@/lib/content-context";
 import { useBaby } from "@/lib/baby-context";
-import { evaluate, type GateContext } from "@/lib/core";
+import { apiJson, apiRequest } from "@/lib/client-api";
+import { evaluate, type GateContext, type GateResult } from "@/lib/core";
 import { Cover } from "@/components/Cover";
 import { CleanEmbed } from "@/components/clean-embed";
 import { SourceVideo } from "@/components/source-video";
@@ -38,6 +39,7 @@ export default function PlayerPage() {
     remainDailySec,
     remainOnceSec,
     addUsage,
+    syncUsage,
     resetSession,
   } = useBaby();
 
@@ -54,6 +56,9 @@ export default function PlayerPage() {
   const [mediaError, setMediaError] = useState(false);
   const [embedFallback, setEmbedFallback] = useState(false);
   const [reloadNonce, setReloadNonce] = useState(0);
+  const [serverGate, setServerGate] = useState<
+    "checking" | "allow" | "daily" | "rest" | "invisible" | "fallback"
+  >("checking");
   const containerRef = useRef<HTMLDivElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const hideTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -85,8 +90,58 @@ export default function PlayerPage() {
     dailyLocked,
     paceOnly,
   };
-  const gateResult =
+  const localGate: GateResult =
     episode && collection ? evaluate(episode, collection, gateCtx) : "NotVisible";
+  // 起播前以服务端闸门为准；离线/网络异常时回退本地镜像，保证演示可用
+  const gateResult: GateResult =
+    serverGate === "checking"
+      ? "NotVisible"
+      : serverGate === "daily"
+      ? "DailyLock"
+      : serverGate === "rest"
+      ? "OnceLimit"
+      : serverGate === "invisible"
+      ? "NotVisible"
+      : localGate;
+
+  // 起播前权威闸门复核：与 Android / Harmony 一致调用 /api/gate/evaluate
+  useEffect(() => {
+    if (!episode?.id) {
+      setServerGate("fallback");
+      return;
+    }
+    let cancelled = false;
+    setServerGate("checking");
+    apiRequest<{
+      result: GateResult;
+      context: { dailyUsedSec: number; dayKey: string };
+    }>("/api/gate/evaluate", apiJson("POST", { episodeId: episode.id, sessionUsedSec: 0 }))
+      .then((res) => {
+        if (cancelled) return;
+        syncUsage(res.context.dailyUsedSec, res.context.dayKey);
+        setServerGate(
+          res.result === "Allow"
+            ? "allow"
+            : res.result === "DailyLock"
+            ? "daily"
+            : res.result === "OnceLimit"
+            ? "rest"
+            : "invisible"
+        );
+      })
+      .catch(() => {
+        if (!cancelled) setServerGate("fallback");
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [episode?.id, syncUsage]);
+
+  // 服务端闸门判定每日 / 单次到点 → 结束页
+  useEffect(() => {
+    if (serverGate === "daily") router.replace("/end?type=daily");
+    else if (serverGate === "rest") router.replace("/end?type=rest");
+  }, [serverGate, router]);
 
   // 进入播放页 / 切换分集：进度、单次计时清零，并按分集/合集方向初始化播放方向
   useEffect(() => {
@@ -270,7 +325,8 @@ export default function PlayerPage() {
   useEffect(() => {
     if (nativeSource || !playing || !episode?.file || gateResult !== "Allow") return;
     const id = setInterval(() => {
-      if (secRef.current >= duration) return;
+      // 时长未知（duration<=0）时仍须持续计入观看时长，由每日/单次上限兜底断播
+      if (duration > 0 && secRef.current >= duration) return;
       setSec((s) => s + 1);
       addUsage(1);
     }, 1000);
@@ -361,6 +417,17 @@ export default function PlayerPage() {
   }, [showEpisodes]);
 
   useEffect(() => () => exitFullscreen(), [exitFullscreen]);
+
+  if (serverGate === "checking") {
+    return (
+      <main className="min-h-[100dvh] bg-[#141A21] text-white flex flex-col items-center justify-center gap-3">
+        <span className="k-spinner" style={{ borderTopColor: "#4DA8FF" }} />
+        <span className="text-[15px] font-semibold text-white/80">
+          正在确认今天能不能看…
+        </span>
+      </main>
+    );
+  }
 
   if (gateResult === "DailyLock" || gateResult === "OnceLimit") return null;
 

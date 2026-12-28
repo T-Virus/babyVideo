@@ -15,7 +15,7 @@ import {
 import { useContent } from "@/lib/content-context";
 import { Cover } from "@/components/Cover";
 import { CollectionForm, EpisodeForm } from "@/components/admin-forms";
-import { AdminGate, DevicePanel } from "@/components/admin-gate";
+import { AdminGate, DevicePanel, ParentPinPanel } from "@/components/admin-gate";
 import { VideoPreviewModal } from "@/components/video-preview";
 import { useParentAuth } from "@/lib/parent-auth";
 
@@ -53,6 +53,7 @@ function AdminConsole() {
   } = useContent();
   const { logout } = useParentAuth();
   const [showDevices, setShowDevices] = useState(false);
+  const [showParentPin, setShowParentPin] = useState(false);
 
   const [activeCat, setActiveCat] = useState<string>("all");
   const [tab, setTab] = useState<"collections" | "episodes">("collections");
@@ -267,6 +268,13 @@ function AdminConsole() {
           <span className="hidden xl:inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-emerald-50 text-emerald-600 text-[11px] font-bold whitespace-nowrap">
             🔑 后台已授权
           </span>
+          <button
+            onClick={() => setShowParentPin(true)}
+            className="h-9 px-2.5 rounded-xl text-[11px] sm:text-xs font-bold text-slate-500 hover:bg-slate-100 transition whitespace-nowrap"
+            title="设置或重设家长中心密码"
+          >
+            家长密码
+          </button>
           <button
             onClick={() => setShowDevices(true)}
             className="h-9 px-2.5 rounded-xl text-[11px] sm:text-xs font-bold text-slate-500 hover:bg-slate-100 transition whitespace-nowrap"
@@ -1040,6 +1048,7 @@ function AdminConsole() {
       </div>
 
       {showDevices && <DevicePanel onClose={() => setShowDevices(false)} />}
+      {showParentPin && <ParentPinPanel onClose={() => setShowParentPin(false)} />}
 
       {colForm.open && (
         <CollectionForm

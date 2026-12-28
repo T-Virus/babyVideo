@@ -52,6 +52,7 @@ interface BabyProfile {
   setOnceLimitMin: (min: number) => void;
   setPaceOnly: (v: boolean) => void;
   addUsage: (sec: number) => void;
+  syncUsage: (usedSec: number, dayKey: string) => void;
   resetSession: () => void;
   newDayNotice: boolean;
   dismissNewDay: () => void;
@@ -208,6 +209,12 @@ export function BabyProvider({ children }: { children: ReactNode }) {
     });
   }, []);
 
+  // 以服务端权威闸门回执校正本地已看时长，避免多端共享额度时少计
+  const syncUsage = useCallback((usedSec: number, dayKey: string) => {
+    if (dayKey !== dateRef.current || usedSec <= 0) return;
+    setDailyUsedSec((prev) => Math.max(prev, usedSec));
+  }, []);
+
   const resetSession = useCallback(() => setSessionUsedSec(0), []);
   const dismissNewDay = useCallback(() => setNewDayNotice(false), []);
   const clearSettingsError = useCallback(() => setSettingsError(""), []);
@@ -234,6 +241,7 @@ export function BabyProvider({ children }: { children: ReactNode }) {
       setOnceLimitMin,
       setPaceOnly,
       addUsage,
+      syncUsage,
       resetSession,
       newDayNotice,
       dismissNewDay,
@@ -256,6 +264,7 @@ export function BabyProvider({ children }: { children: ReactNode }) {
       setOnceLimitMin,
       setPaceOnly,
       addUsage,
+      syncUsage,
       resetSession,
       newDayNotice,
       dismissNewDay,

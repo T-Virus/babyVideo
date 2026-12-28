@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useBaby } from "@/lib/baby-context";
 import { HARD_DAILY_CAP_SEC, ruleOf } from "@/lib/core";
+import { ParentPinGate } from "@/components/parent-pin-gate";
 
 const DAILY_OPTIONS = [5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55, 60];
 const ONCE_OPTIONS = [1, 2, 3, 5, 10, 15, 20];
@@ -30,6 +31,7 @@ export default function SettingsPage() {
   const onceOptions = ONCE_OPTIONS.filter((m) => m <= Math.floor(rule.onceSec / 60));
 
   return (
+    <ParentPinGate>
     <main className="min-h-[100dvh] bg-[#FFF9F0] text-[#263238]">
       <div className="mx-auto w-full max-w-3xl lg:max-w-4xl px-5 sm:px-6 lg:px-8 pt-4 sm:pt-6 pb-[max(2rem,env(safe-area-inset-bottom))]">
         <header className="flex items-center gap-3">
@@ -71,17 +73,17 @@ export default function SettingsPage() {
           </span>
           <div className="flex-1 min-w-0">
             <h2 className="text-[18px] sm:text-[20px] font-semibold text-[#263238]">
-              后台授权
+              后台管理
             </h2>
             <p className="mt-0.5 text-[14px] text-[#5B6470]">
-              修改生日与观看时长需要授权密钥，进入后台输入一次即可
+              管理视频内容与设备凭证；忘记家长密码时可在此重置
             </p>
           </div>
           <Link
             href="/admin"
             className="k-btn k-btn-secondary k-btn-sm shrink-0 !px-4"
           >
-            前往授权
+            进入后台
           </Link>
         </section>
 
@@ -224,5 +226,6 @@ export default function SettingsPage() {
         </p>
       </div>
     </main>
+    </ParentPinGate>
   );
 }

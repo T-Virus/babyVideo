@@ -641,3 +641,182 @@ test("删除合集级联清理分集，不给三端留孤儿数据", async () =>
   assert.ok(!boot.json.data.collections.some((x) => x.id === colId));
   assert.ok(!boot.json.data.episodes.some((x) => x.id === ep.json.data.id));
 });
+
+// ---------------- 所有外链视频源受同一观看时长闸门约束 ----------------
+
+test("直链/HLS/网页解析/平台内嵌均受每日与单次观看时长限制", async () => {
+  const pair = await req("/api/devices/pair", {
+    method: "POST",
+    headers: adminHeaders(),
+    body: { label: "外链时长闸门测试" },
+  });
+  assert.equal(pair.status, 201);
+  const { deviceId, token } = pair.json.data;
+  const devHeaders = { "X-Device-Token": token };
+
+  const col = await req("/api/collections", {
+    method: "POST",
+    headers: adminHeaders(),
+    body: { title: "外链时长合集", minAge: 0, maxAge: 144, zones: ["启蒙", "探索", "进阶"] },
+  });
+  assert.equal(col.status, 201);
+  const colId = col.json.data.id;
+
+  const sources = [
+    { kind: "direct", videoUrl: "https://media.example.com/a.mp4" },
+    { kind: "hls", videoUrl: "https://media.example.com/a.m3u8" },
+    { kind: "page", videoUrl: "https://www.bilibili.com/video/BV1GJ411x7h7" },
+    { kind: "embed", videoUrl: "https://www.youtube.com/watch?v=dQw4w9WgXcQ" },
+  ];
+  const episodes = [];
+  for (const s of sources) {
+    const ep = await req("/api/episodes", {
+      method: "POST",
+      headers: adminHeaders(),
+      body: {
+        collectionId: colId,
+        title: `外链 ${s.kind}`,
+        duration: 120,
+        playable: true,
+        videoUrl: s.videoUrl,
+        videoKind: s.kind,
+        videoEmbed: "https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ",
+      },
+    });
+    assert.equal(ep.status, 201, `${s.kind} 创建失败: ${ep.json.error}`);
+    assert.equal(ep.json.data.file, `/api/video/${ep.json.data.id}`);
+    episodes.push(ep.json.data);
+  }
+
+  const gate = (episodeId, sessionUsedSec = 0) =>
+    req("/api/gate/evaluate", {
+      method: "POST",
+      headers: devHeaders,
+      body: { episodeId, sessionUsedSec },
+    });
+
+  // 额度充足：全部视频源放行
+  for (const ep of episodes) {
+    const g = await gate(ep.id);
+    assert.equal(g.status, 200);
+    assert.equal(g.json.data.result, "Allow", `${ep.videoKind} 初始应放行`);
+  }
+
+  // 单次上限耗尽（探索档 15 分钟）：全部转为 OnceLimit
+  const once = await req("/api/usage", {
+    method: "POST",
+    headers: devHeaders,
+    body: { sec: 900 },
+  });
+  assert.equal(once.json.data.usedSec, 900);
+  for (const ep of episodes) {
+    const g = await gate(ep.id, 900);
+    assert.equal(g.json.data.result, "OnceLimit", `${ep.videoKind} 单次到点须拦截`);
+  }
+
+  // 每日上限耗尽（探索档 30 分钟）：全部转为 DailyLock
+  const daily = await req("/api/usage", {
+    method: "POST",
+    headers: devHeaders,
+    body: { sec: 900 },
+  });
+  assert.equal(daily.json.data.usedSec, 1800);
+  assert.equal(daily.json.data.dailyLocked, true);
+  for (const ep of episodes) {
+    const g = await gate(ep.id);
+    assert.equal(g.json.data.result, "DailyLock", `${ep.videoKind} 每日到点须拦截`);
+  }
+
+  const del = await req(`/api/devices/${deviceId}`, {
+    method: "DELETE",
+    headers: adminHeaders(),
+  });
+  assert.equal(del.status, 200);
+});
+
+// ---------------- 家长中心密码（两级鉴权） ----------------
+
+test("家长中心密码：设置/解锁/改密/重置与权限隔离", async () => {
+  const init = await req("/api/parent-auth");
+  assert.equal(init.status, 200);
+  assert.equal(init.json.data.configured, false);
+  assert.equal(init.json.data.authenticated, false);
+
+  const post = (body, headers = {}) =>
+    req("/api/parent-auth", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...headers },
+      body,
+    });
+
+  // 无授权 / 错误密钥不能设置或关闭密码
+  assert.equal((await post({ action: "setup", pin: "123456" })).status, 401);
+  assert.equal((await post({ action: "setup", pin: "123456", adminKey: WRONG_KEY })).status, 401);
+  assert.equal((await post({ action: "setup", pin: "123" })).json.ok, false);
+
+  // 后台授权设置家长密码
+  const setup = await post({ action: "setup", pin: "246810" }, adminHeaders());
+  assert.equal(setup.status, 200);
+  assert.equal(setup.json.data.configured, true);
+  assert.equal(setup.json.data.authenticated, true);
+  const parentToken = setup.json.data.token;
+  assert.ok(parentToken.length > 20);
+  assert.ok((setup.headers.get("set-cookie") || "").includes("baby_parent="));
+
+  // 错误密码限流（用独立 IP 避免影响其他用例）
+  const bruteHeaders = { "X-Forwarded-For": "10.9.8.7" };
+  for (let i = 0; i < 5; i++) {
+    const wrong = await post({ action: "verify", pin: "000000" }, bruteHeaders);
+    assert.equal(wrong.status, 401, `第 ${i + 1} 次错误密码应 401`);
+  }
+  const locked = await post({ action: "verify", pin: "246810" }, bruteHeaders);
+  assert.equal(locked.status, 429);
+  assert.ok(locked.json.error.includes("秒后重试"));
+
+  // 正确密码换取家长会话，后台会话仍为未授权
+  const verify = await post({ action: "verify", pin: "246810" });
+  assert.equal(verify.status, 200);
+  assert.equal(verify.json.data.authenticated, true);
+  const session = await req("/api/auth/session");
+  assert.equal(session.json.data.authenticated, false);
+
+  // 家长会话可改观看设置，但不能操作后台内容
+  const parentHeaders = { "X-Parent-Token": verify.json.data.token };
+  const patch = await req("/api/settings", {
+    method: "PATCH",
+    headers: parentHeaders,
+    body: { dailyLimitMin: 25 },
+  });
+  assert.equal(patch.status, 200);
+  assert.equal(patch.json.data.dailyLimitSec, 1500);
+  const forbidden = await req("/api/collections", {
+    method: "POST",
+    headers: parentHeaders,
+    body: { title: "越权合集", minAge: 0, maxAge: 144, zones: ["探索"] },
+  });
+  assert.equal(forbidden.status, 401);
+
+  // 原生端复用 X-Admin-Token 槽位携带家长令牌：同样只能改设置
+  const nativePatch = await req("/api/settings", {
+    method: "POST",
+    headers: { "X-Admin-Token": parentToken },
+    body: { dailyLimitMin: 20 },
+  });
+  assert.equal(nativePatch.status, 200);
+  assert.equal(nativePatch.json.data.dailyLimitSec, 1200);
+
+  // 修改密码后旧密码失效
+  const changed = await post(
+    { action: "change", pin: "246810", newPin: "135790" },
+    parentHeaders
+  );
+  assert.equal(changed.status, 200);
+  assert.equal((await post({ action: "verify", pin: "246810" })).status, 401);
+  assert.equal((await post({ action: "verify", pin: "135790" })).status, 200);
+
+  // 后台授权可关闭密码
+  assert.equal((await post({ action: "disable" })).status, 401);
+  const disabled = await post({ action: "disable" }, adminHeaders());
+  assert.equal(disabled.status, 200);
+  assert.equal(disabled.json.data.configured, false);
+});
