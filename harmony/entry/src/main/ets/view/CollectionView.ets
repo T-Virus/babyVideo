@@ -1,6 +1,13 @@
 import { CollectionItem, EpisodeItem, SettingsProfile, emptySettings } from '../common/Models';
-import { fmtDuration, visibleCollection, visibleEpisode, zoneColor } from '../common/Core';
+import { fmtClock, fmtDuration, visibleCollection, visibleEpisode, zoneColor } from '../common/Core';
 import { CATEGORIES, CategoryItem } from '../common/Categories';
+import {
+  collectionResume,
+  getWatchProgress,
+  isProgressCompleted,
+  RESUME_MIN_SEC,
+  ResumeTarget
+} from '../common/WatchProgress';
 import { CoverTile, EmptyStateCard, ScreenClass, screenClassOf } from './Adaptive';
 import {
   COLOR_BG,
@@ -16,8 +23,8 @@ import {
 } from '../common/Theme';
 
 // ============================================================
-// 合集详情：封面 + 简介 + 分集列表
-// 按《3～5 岁儿童视频 APP 统一设计规范》重构，与 Web、Android 端保持一致
+// 合集详情：紧凑合集信息 + 本机「继续观看」入口 + 内部滚动的紧凑选集列表
+// 与 Web / Android 端保持一致，合集信息占比小，宝宝一眼找到上次看到哪里
 // ============================================================
 
 @Component
@@ -68,6 +75,85 @@ export struct CollectionView {
     return visibleEpisode(ep, this.collection, this.settings.age, this.settings.zone, this.settings.paceOnly);
   }
 
+  /** 当前年龄 / 分区 / 节奏过滤后仍可看的分集（续播候选只从这里挑） */
+  private visibleEpisodes(): EpisodeItem[] {
+    const eps: EpisodeItem[] = this.episodes();
+    const out: EpisodeItem[] = [];
+    for (let i = 0; i < eps.length; i++) {
+      if (this.episodePlayable(eps[i])) {
+        out.push(eps[i]);
+      }
+    }
+    return out;
+  }
+
+  private resumeTarget(): ResumeTarget | null {
+    return collectionResume(this.collection.id, this.visibleEpisodes());
+  }
+
+  private resumeEpisode(): EpisodeItem | null {
+    const r: ResumeTarget | null = this.resumeTarget();
+    if (r === null) {
+      return null;
+    }
+    const eps: EpisodeItem[] = this.visibleEpisodes();
+    for (let i = 0; i < eps.length; i++) {
+      if (eps[i].id === r.episodeId) {
+        return eps[i];
+      }
+    }
+    return null;
+  }
+
+  private resumeLabel(): string {
+    const r: ResumeTarget | null = this.resumeTarget();
+    if (r === null) {
+      return '开始观看';
+    }
+    if (r.reason === 'continue') {
+      return '继续观看';
+    }
+    if (r.reason === 'next') {
+      return '接着看下一集';
+    }
+    if (r.reason === 'rewatch') {
+      return '再看一遍';
+    }
+    return '开始观看';
+  }
+
+  private resumeSub(): string {
+    const r: ResumeTarget | null = this.resumeTarget();
+    if (r === null) {
+      return '从第一集开始看吧';
+    }
+    if (r.reason === 'continue' && r.posSec > 0) {
+      return '上次看到 ' + fmtClock(r.posSec);
+    }
+    if (r.reason === 'continue') {
+      return '从头开始看这一集';
+    }
+    if (r.reason === 'next') {
+      return '上一集已看完，从这一集开始';
+    }
+    if (r.reason === 'rewatch') {
+      return '这个合集已全部看完啦';
+    }
+    return '从第一集开始看吧';
+  }
+
+  private resumePct(): number {
+    const r: ResumeTarget | null = this.resumeTarget();
+    if (r === null) {
+      return 0;
+    }
+    const saved = getWatchProgress(r.episodeId);
+    if (saved === null || saved.durationSec <= 0) {
+      return 0;
+    }
+    return Math.round(saved.posSec * 100 / saved.durationSec);
+  }
+
   private catNames(): string[] {
     const names: string[] = [];
     for (let i = 0; i < this.collection.cat.length; i++) {
@@ -89,30 +175,166 @@ export struct CollectionView {
     return COLOR_FIELD;
   }
 
-  private coverBadge(): string {
-    const n: number = this.episodes().length;
-    return n > 0 ? n.toString() + ' 集' : '待添加';
-  }
-
-  private coverDuration(): string {
-    const total: number = this.totalSec();
-    return total > 0 ? fmtDuration(total) : '';
-  }
-
-  @Builder
-  TagChip(text: string, color: string) {
-    Text(text)
-      .fontSize(14).fontWeight(600).fontColor(color)
-      .backgroundColor(this.soft(color)).borderRadius(12)
-      .padding({ left: 10, right: 10, top: 5, bottom: 5 })
-  }
-
   private epOrientation(ep: EpisodeItem): string {
     return ep.orientation !== undefined && ep.orientation.length > 0 ? ep.orientation : this.collection.orientation;
   }
 
   private epCoverWidth(ep: EpisodeItem): number {
-    return this.epOrientation(ep) === 'portrait' ? 78 : 120;
+    return this.epOrientation(ep) === 'portrait' ? 46 : 78;
+  }
+
+  @Builder
+  TagChip(text: string, color: string) {
+    Text(text)
+      .fontSize(12).fontWeight(600).fontColor(color)
+      .backgroundColor(this.soft(color)).borderRadius(10)
+      .padding({ left: 8, right: 8, top: 3, bottom: 3 })
+  }
+
+  @Builder
+  CompactInfo() {
+    Row() {
+      Stack({ alignContent: Alignment.Center }) {
+        CoverTile({
+          serverBase: this.serverBase,
+          cover: this.collection.cover,
+          emoji: this.collection.emoji,
+          from: this.collection.from,
+          to: this.collection.to,
+          orientation: this.collection.orientation,
+          emojiSize: 28,
+          radius: 14
+        })
+      }
+      .width(this.collection.orientation === 'portrait' ? 54 : 104)
+
+      Column() {
+        Text(this.collection.title)
+          .fontSize(20).fontWeight(FontWeight.Bold).fontColor(COLOR_INK)
+          .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).width('100%')
+        Text(this.collection.desc.length > 0 ? this.collection.desc : '适合宝宝的动画合集')
+          .fontSize(14).fontColor(COLOR_SUB).lineHeight(20)
+          .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+          .width('100%').margin({ top: 3 })
+        Scroll() {
+          Row({ space: 6 }) {
+            ForEach(this.catNames(), (name: string) => {
+              this.TagChip(name, COLOR_PRIMARY_DEEP)
+            }, (name: string) => name)
+            ForEach(this.collection.zones, (z: string) => {
+              this.TagChip(z + '档', zoneColor(z))
+            }, (z: string) => z)
+            if (this.collection.pace !== '正常') {
+              this.TagChip(this.collection.pace + '节奏', '#8A5A00')
+            }
+            this.TagChip(
+              '共 ' + this.episodes().length.toString() + ' 集' +
+                (this.totalSec() > 0 ? ' · ' + fmtDuration(this.totalSec()) : ''),
+              COLOR_SUB
+            )
+          }
+        }
+        .scrollable(ScrollDirection.Horizontal)
+        .scrollBar(BarState.Off)
+        .width('100%').margin({ top: 6 })
+      }
+      .alignItems(HorizontalAlign.Start).layoutWeight(1).margin({ left: 12 })
+    }
+    .width('100%').padding(10)
+    .backgroundColor(COLOR_CARD).borderRadius(22)
+    .alignItems(VerticalAlign.Center)
+    .shadow({ radius: 12, color: '#0F263238', offsetX: 0, offsetY: 4 })
+  }
+
+  @Builder
+  ResumeCard() {
+    Row() {
+      Stack({ alignContent: Alignment.Center }) {
+        CoverTile({
+          serverBase: this.serverBase,
+          cover: this.resumeEpisode()!.cover !== undefined && this.resumeEpisode()!.cover!.length > 0
+            ? this.resumeEpisode()!.cover! : this.collection.cover,
+          emoji: this.resumeEpisode()!.emoji !== undefined && this.resumeEpisode()!.emoji!.length > 0
+            ? this.resumeEpisode()!.emoji! : this.collection.emoji,
+          from: this.resumeEpisode()!.from !== undefined ? this.resumeEpisode()!.from! : this.collection.from,
+          to: this.resumeEpisode()!.to !== undefined ? this.resumeEpisode()!.to! : this.collection.to,
+          orientation: this.epOrientation(this.resumeEpisode()!),
+          emojiSize: 22,
+          radius: 12
+        })
+      }
+      .width(this.epOrientation(this.resumeEpisode()!) === 'portrait' ? 44 : 82)
+
+      Column() {
+        Text('⏱ ' + this.resumeLabel())
+          .fontSize(12).fontWeight(FontWeight.Bold).fontColor(COLOR_PRIMARY_DEEP)
+        Text('第 ' + this.resumeEpisode()!.no.toString() + ' 集 · ' + this.resumeEpisode()!.title)
+          .fontSize(16).fontWeight(FontWeight.Bold).fontColor(COLOR_INK)
+          .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).width('100%')
+        Text(this.resumeSub())
+          .fontSize(13).fontWeight(600).fontColor(COLOR_SUB)
+        if (this.resumePct() > 0) {
+          Row() {
+            Row()
+              .width(this.resumePct() + '%').height(6)
+              .backgroundColor(COLOR_PRIMARY).borderRadius(3)
+          }
+          .width('100%').height(6).backgroundColor(COLOR_CARD).borderRadius(3)
+          .margin({ top: 5 })
+        }
+      }
+      .alignItems(HorizontalAlign.Start).layoutWeight(1).margin({ left: 12 })
+
+      Row() {
+        Text('▶').fontSize(20).fontWeight(FontWeight.Bold).fontColor(Color.White)
+      }
+      .width(46).height(46).justifyContent(FlexAlign.Center)
+      .backgroundColor(COLOR_PRIMARY).borderRadius(23).margin({ left: 10 })
+    }
+    .width('100%').padding(10).borderRadius(22)
+    .backgroundColor(COLOR_PRIMARY_SOFT)
+    .border({ width: 2, color: COLOR_PRIMARY })
+    .alignItems(VerticalAlign.Center)
+    .margin({ top: 10 })
+    .onClick(() => {
+      if (this.dailyLocked || this.remainDailySec <= 0) {
+        this.onEnd('daily');
+      } else {
+        const r: ResumeTarget | null = this.resumeTarget();
+        if (r !== null) {
+          this.onPlay(r.episodeId);
+        }
+      }
+    })
+  }
+
+  private isDone(ep: EpisodeItem): boolean {
+    return isProgressCompleted(getWatchProgress(ep.id));
+  }
+
+  private isInProgress(ep: EpisodeItem): boolean {
+    const saved = getWatchProgress(ep.id);
+    return saved !== null && !isProgressCompleted(saved) && saved.posSec >= RESUME_MIN_SEC;
+  }
+
+  private progressPct(ep: EpisodeItem): number {
+    const saved = getWatchProgress(ep.id);
+    if (saved === null || saved.durationSec <= 0) {
+      return 0;
+    }
+    return Math.round(saved.posSec * 100 / saved.durationSec);
+  }
+
+  private progressText(ep: EpisodeItem): string {
+    const saved = getWatchProgress(ep.id);
+    if (saved !== null && this.isInProgress(ep)) {
+      return '第 ' + ep.no.toString() + ' 集 · ' +
+        (this.episodePlayable(ep) ? fmtDuration(ep.duration) : '还没有内容') +
+        '  ·  上次看到 ' + fmtClock(saved.posSec);
+    }
+    return '第 ' + ep.no.toString() + ' 集 · ' +
+      (this.episodePlayable(ep) ? fmtDuration(ep.duration) : '还没有内容') +
+      (this.isDone(ep) ? '  ✓ 已看完' : '');
   }
 
   @Builder
@@ -126,46 +348,44 @@ export struct CollectionView {
           from: ep.from !== undefined ? ep.from : this.collection.from,
           to: ep.to !== undefined ? ep.to : this.collection.to,
           orientation: this.epOrientation(ep),
-          emojiSize: 28,
-          radius: 16
+          emojiSize: 22,
+          radius: 12
         })
-        Text(this.episodePlayable(ep) ? fmtDuration(ep.duration) : '待绑定')
-          .fontSize(11).fontWeight(600).fontColor(Color.White)
-          .backgroundColor('#A6263238').borderRadius(8)
-          .padding({ left: 6, right: 6, top: 2, bottom: 2 })
-          .margin({ right: 6, bottom: 6 })
       }
       .width(this.epCoverWidth(ep))
 
       Column() {
         Text(ep.title)
-          .fontSize(18).fontWeight(600).fontColor(COLOR_INK)
-          .maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis }).lineHeight(24)
-        Text('第 ' + ep.no.toString() + ' 集 · ' + (this.episodePlayable(ep) ? fmtDuration(ep.duration) : '还没有内容'))
-          .fontSize(14).fontColor(COLOR_SUB).margin({ top: 4 })
-        if (this.episodePlayable(ep) && ep.pace !== '正常') {
-          Text(ep.pace + '节奏')
-            .fontSize(13).fontWeight(600).fontColor('#8A5A00')
-            .backgroundColor('#FFF4D6').borderRadius(12)
-            .padding({ left: 10, right: 10, top: 4, bottom: 4 })
-            .margin({ top: 6 })
+          .fontSize(16).fontWeight(600).fontColor(COLOR_INK)
+          .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+        Text(this.progressText(ep))
+          .fontSize(12).fontWeight(600)
+          .fontColor(this.isInProgress(ep) ? COLOR_PRIMARY_DEEP : COLOR_SUB)
+          .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).margin({ top: 3 })
+        if (this.isInProgress(ep)) {
+          Row() {
+            Row()
+              .width(this.progressPct(ep).toString() + '%').height(5)
+              .backgroundColor(COLOR_PRIMARY).borderRadius(3)
+          }
+          .width('100%').height(5).backgroundColor(COLOR_PRIMARY_SOFT).borderRadius(3)
+          .margin({ top: 4 })
         }
       }
-      .alignItems(HorizontalAlign.Start).layoutWeight(1).margin({ left: 12 })
+      .alignItems(HorizontalAlign.Start).layoutWeight(1).margin({ left: 10 })
 
       Row() {
         Text(this.episodePlayable(ep) ? '▶' : '🔒')
-          .fontSize(this.episodePlayable(ep) ? 20 : 18).fontWeight(FontWeight.Bold)
+          .fontSize(this.episodePlayable(ep) ? 18 : 16).fontWeight(FontWeight.Bold)
           .fontColor(this.episodePlayable(ep) ? Color.White : COLOR_MUTED)
       }
-      .width(56).height(56).justifyContent(FlexAlign.Center)
-      .backgroundColor(this.episodePlayable(ep) ? COLOR_PRIMARY : COLOR_FIELD).borderRadius(28)
+      .width(44).height(44).justifyContent(FlexAlign.Center)
+      .backgroundColor(this.episodePlayable(ep) ? COLOR_PRIMARY : COLOR_FIELD).borderRadius(22)
     }
-    .width('100%').padding(12).backgroundColor(COLOR_CARD).borderRadius(22)
-    .shadow({ radius: 14, color: '#0F263238', offsetX: 0, offsetY: 5 })
+    .width('100%').padding(8).backgroundColor(COLOR_CARD).borderRadius(18)
+    .border({ width: 2, color: COLOR_LINE })
     .opacity(this.episodePlayable(ep) ? 1 : 0.6)
     .alignItems(VerticalAlign.Center)
-    .margin({ bottom: 10 })
     .onClick(() => {
       if (!this.episodePlayable(ep)) {
         return;
@@ -176,53 +396,6 @@ export struct CollectionView {
         this.onPlay(ep.id);
       }
     })
-  }
-
-  @Builder
-  CoverArea() {
-    if (this.collection.orientation === 'portrait') {
-      Row() {
-        Row() {
-          Column() {
-            CoverTile({
-              serverBase: this.serverBase,
-              cover: this.collection.cover,
-              emoji: this.collection.emoji,
-              from: this.collection.from,
-              to: this.collection.to,
-              orientation: this.collection.orientation,
-              badge: this.coverBadge(),
-              duration: this.coverDuration(),
-              emojiSize: 64,
-              radius: 20
-            })
-          }
-          .width('100%').constraintSize({ maxWidth: 300 })
-        }
-        .width('100%').padding(16).backgroundColor(COLOR_PRIMARY_SOFT).borderRadius(28)
-        .justifyContent(FlexAlign.Center)
-      }
-      .width('100%').justifyContent(FlexAlign.Center)
-    } else {
-      Row() {
-        Column() {
-          CoverTile({
-            serverBase: this.serverBase,
-            cover: this.collection.cover,
-            emoji: this.collection.emoji,
-            from: this.collection.from,
-            to: this.collection.to,
-            orientation: this.collection.orientation,
-            badge: this.coverBadge(),
-            duration: this.coverDuration(),
-            emojiSize: 72,
-            radius: 24
-          })
-        }
-        .width('100%').constraintSize({ maxWidth: 880 })
-      }
-      .width('100%').justifyContent(FlexAlign.Center)
-    }
   }
 
   build() {
@@ -250,7 +423,7 @@ export struct CollectionView {
             }
             .alignItems(HorizontalAlign.Start).layoutWeight(1).margin({ left: 12 })
           }
-          .width('100%').padding({ left: 16, right: 16, top: 12, bottom: 12 })
+          .width('100%').padding({ left: 16, right: 16, top: 12, bottom: 10 })
           .alignItems(VerticalAlign.Center)
 
           if (!this.visible()) {
@@ -271,68 +444,47 @@ export struct CollectionView {
             }
             .width('100%').layoutWeight(1).padding(20).justifyContent(FlexAlign.Center)
           } else {
-            Scroll() {
-              Column() {
-                this.CoverArea()
+            Column() {
+              this.CompactInfo()
 
-                Text(this.collection.title)
-                  .fontSize(26).fontWeight(FontWeight.Bold).fontColor(COLOR_INK)
-                  .lineHeight(34).width('100%').margin({ top: 18 })
-                Text(this.collection.desc.length > 0 ? this.collection.desc : '适合宝宝的动画合集')
-                  .fontSize(16).fontColor(COLOR_SUB).lineHeight(24).width('100%').margin({ top: 8 })
+              if (this.resumeEpisode() !== null) {
+                this.ResumeCard()
+              }
 
-                Scroll() {
-                  Row({ space: 6 }) {
-                    ForEach(this.catNames(), (name: string) => {
-                      this.TagChip(name, COLOR_PRIMARY_DEEP)
-                    }, (name: string) => name)
-                    ForEach(this.collection.zones, (z: string) => {
-                      this.TagChip(z + '档', zoneColor(z))
-                    }, (z: string) => z)
-                    if (this.collection.pace !== '正常') {
-                      this.TagChip(this.collection.pace + '节奏', '#8A5A00')
-                    }
-                    this.TagChip(
-                      '共 ' + this.episodes().length.toString() + ' 集' +
-                        (this.totalSec() > 0 ? ' · ' + fmtDuration(this.totalSec()) : ''),
-                      COLOR_SUB
-                    )
-                  }
+              Row() {
+                Text('选一集').fontSize(18).fontWeight(FontWeight.Bold).fontColor(COLOR_INK)
+                Text('共 ' + this.episodes().length.toString() + ' 集 · 可拖动进度 / 自动下一集')
+                  .fontSize(12).fontWeight(600).fontColor(COLOR_SUB)
+              }
+              .width('100%').alignItems(VerticalAlign.Bottom).margin({ top: 12, bottom: 8 })
+
+              if (this.episodes().length === 0) {
+                Row() {
+                  EmptyStateCard({
+                    icon: '📼',
+                    title: '还没有分集',
+                    desc: '请前往管理后台添加分集并绑定本地视频'
+                  })
                 }
-                .scrollable(ScrollDirection.Horizontal)
-                .scrollBar(BarState.Off)
-                .width('100%').margin({ top: 12 })
-
-                Text(this.episodes().length === 0 ? '分集' : '分集（' + this.episodes().length.toString() + '）')
-                  .fontSize(22).fontWeight(FontWeight.Bold).fontColor(COLOR_INK)
-                  .width('100%').margin({ top: 22, bottom: 12 })
-
-                if (this.episodes().length === 0) {
-                  Row() {
-                    EmptyStateCard({
-                      icon: '📼',
-                      title: '还没有分集',
-                      desc: '请前往管理后台添加分集并绑定本地视频'
-                    })
-                  }
-                  .width('100%').justifyContent(FlexAlign.Center)
-                } else {
-                  Column() {
+                .width('100%').justifyContent(FlexAlign.Center)
+              } else {
+                Scroll() {
+                  Column({ space: 8 }) {
                     ForEach(this.episodes(), (ep: EpisodeItem) => {
                       this.EpisodeRow(ep)
                     }, (ep: EpisodeItem) => ep.id)
                   }
-                  .width('100%')
+                  .width('100%').padding({ bottom: 16 })
                 }
+                .width('100%').layoutWeight(1).scrollBar(BarState.Off)
               }
-              .width('100%').alignItems(HorizontalAlign.Start)
-              .padding({
-                left: this.cls() === ScreenClass.Compact ? 16 : 24,
-                right: this.cls() === ScreenClass.Compact ? 16 : 24,
-                bottom: 28
-              })
             }
-            .width('100%').layoutWeight(1).scrollBar(BarState.Off)
+            .width('100%').layoutWeight(1)
+            .padding({
+              left: this.cls() === ScreenClass.Compact ? 16 : 24,
+              right: this.cls() === ScreenClass.Compact ? 16 : 24,
+              bottom: 8
+            })
           }
         }
         .width('100%').height('100%')

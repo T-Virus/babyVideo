@@ -13,6 +13,15 @@ import { CleanEmbed } from "@/components/clean-embed";
 import { SourceVideo } from "@/components/source-video";
 import { Modal } from "@/components/modal";
 import { playbackPlan } from "@/lib/playback-source";
+import {
+  getAutoNext,
+  getWatchProgress,
+  isProgressCompleted,
+  nextPlayableEpisode,
+  saveWatchProgress,
+  setAutoNext,
+  RESUME_MIN_SEC,
+} from "@/lib/watch-progress";
 
 export default function PlayerPage() {
   const params = useParams<{ id: string }>();
@@ -52,12 +61,20 @@ export default function PlayerPage() {
   const [serverGate, setServerGate] = useState<
     "checking" | "allow" | "daily" | "rest" | "invisible" | "fallback"
   >("checking");
+  const [autoNext, setAutoNextState] = useState(true);
+  const [seeking, setSeeking] = useState(false);
+  const [resumeHint, setResumeHint] = useState("");
   const containerRef = useRef<HTMLDivElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const hideTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const secRef = useRef(0);
   const lastPosRef = useRef(0);
   const usageAccRef = useRef(0);
+  const seekingRef = useRef(false);
+  const resumedRef = useRef("");
+  const completedRef = useRef(false);
+  const lastSaveRef = useRef(0);
+  const hintTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const isFullscreen = nativeFs || cssFs;
   // 与后台管理预览 / Android / HarmonyOS 共用同一套播放源与回退决策
@@ -72,6 +89,57 @@ export default function PlayerPage() {
       ? Math.round(mediaDuration)
       : episode?.duration ?? 0;
   const eps = collection ? episodesOf(collection.id) : [];
+  const nextEp = episode ? nextPlayableEpisode(eps, episode.id) : null;
+  const canSeek = !externalEmbed && duration > 0;
+
+  const showResumeHint = useCallback((text: string) => {
+    setResumeHint(text);
+    if (hintTimer.current) clearTimeout(hintTimer.current);
+    hintTimer.current = setTimeout(() => setResumeHint(""), 2600);
+  }, []);
+
+  const persistProgress = useCallback(
+    (posSec: number, durSec: number, completed = false) => {
+      if (!episode?.id || !collection?.id) return;
+      // 平台内嵌无法观测或控制播放位置：不记录中途位置，仅在播完时标记已看完
+      if (externalEmbed && !completed) return;
+      saveWatchProgress(episode.id, collection.id, posSec, durSec, completed);
+    },
+    [episode?.id, collection?.id, externalEmbed]
+  );
+
+  const handleAutoNext = useCallback(() => {
+    if (!episode?.id || !collection?.id || completedRef.current) return;
+    completedRef.current = true;
+    // 无论后续是自动连播还是跳结束页，先把本集记为已看完
+    persistProgress(duration, duration, true);
+    if (dailyLocked || remainDailySec <= 0) {
+      router.replace("/end?type=daily");
+      return;
+    }
+    if (remainOnceSec <= 0) {
+      router.replace("/end?type=rest");
+      return;
+    }
+    // 闸门到点优先于自动连播；未到点且有下一集时自动切换并从头播放
+    if (!autoNext || !nextEp || serverGate === "daily" || serverGate === "rest") {
+      router.replace("/end?type=done");
+      return;
+    }
+    router.replace(`/player/${nextEp.id}`);
+  }, [
+    episode?.id,
+    collection?.id,
+    dailyLocked,
+    remainDailySec,
+    remainOnceSec,
+    autoNext,
+    nextEp,
+    serverGate,
+    persistProgress,
+    duration,
+    router,
+  ]);
 
   const gateCtx: GateContext = {
     age,
@@ -136,36 +204,97 @@ export default function PlayerPage() {
     else if (serverGate === "rest") router.replace("/end?type=rest");
   }, [serverGate, router]);
 
-  // 进入播放页 / 切换分集：进度、单次计时清零，并按分集/合集方向初始化播放方向
+  // 读取本机自动连播偏好；并持久化退出前的观看位置
   useEffect(() => {
-    secRef.current = 0;
-    lastPosRef.current = 0;
+    setAutoNextState(getAutoNext());
+  }, []);
+
+  // 进入播放页 / 切换分集：进度、单次计时清零，恢复本机上次观看位置
+  useEffect(() => {
+    const p = episode ? playbackPlan(episode) : null;
+    const initialEmbed = Boolean(p && p.initialEmbed);
+    // 平台内嵌无法定位到上次位置，跳过续播；其余（真实视频 / 封面动效模拟）恢复断点
+    const saved =
+      episode?.id && !initialEmbed ? getWatchProgress(episode.id) : null;
+    const resumeSec =
+      saved && !isProgressCompleted(saved) && saved.posSec >= RESUME_MIN_SEC
+        ? saved.posSec
+        : 0;
+    resumedRef.current = "";
+    completedRef.current = false;
+    secRef.current = resumeSec;
+    lastPosRef.current = resumeSec;
     usageAccRef.current = 0;
-    setSec(0);
+    lastSaveRef.current = 0;
+    setSec(resumeSec);
     setMediaDuration(0);
     setMediaReady(false);
     setBuffering(false);
     setMediaError(false);
     setEmbedFallback(false);
+    setResumeHint("");
     // 平台内嵌需要一次点击才能带声音起播，初始显示播放按钮
     setPlaying(!(episode?.videoKind === "embed" && episode?.videoEmbed));
     setOrientation(
       episode?.orientation ?? collection?.orientation ?? "landscape"
     );
+    // 无真实视频源的模拟播放在这里直接提示续播；真实视频等元数据就绪跳转后再提示
+    if (resumeSec > 0 && p && !p.src) {
+      showResumeHint(`已从上次位置 ${fmtDuration(resumeSec)} 继续`);
+    }
     resetSession();
-  }, [episode?.id, episode?.orientation, collection?.orientation, resetSession]);
+  }, [
+    episode?.id,
+    episode?.orientation,
+    collection?.orientation,
+    resetSession,
+    showResumeHint,
+  ]);
 
-  // 切到后台或息屏：立即暂停并停表，回前台不自动续播
+  // 切到后台或息屏：立即暂停、停表并保存观看位置，回前台不自动续播
   useEffect(() => {
     const onVis = () => {
       if (document.hidden) {
         videoRef.current?.pause();
         setPlaying(false);
+        if (!completedRef.current) persistProgress(secRef.current, duration);
       }
     };
+    const onPageHide = () => {
+      if (!completedRef.current) persistProgress(secRef.current, duration);
+    };
     document.addEventListener("visibilitychange", onVis);
-    return () => document.removeEventListener("visibilitychange", onVis);
-  }, []);
+    window.addEventListener("pagehide", onPageHide);
+    return () => {
+      document.removeEventListener("visibilitychange", onVis);
+      window.removeEventListener("pagehide", onPageHide);
+      // 自动连播 / 播完后已写入「已看完」，清理时不能再写回未完成状态
+      if (!completedRef.current) persistProgress(secRef.current, duration);
+    };
+  }, [persistProgress, duration]);
+
+  // 拖动进度条：指针在进度条外松开也能可靠结束拖动（鼠标 / 触屏）
+  useEffect(() => {
+    if (!seeking) return;
+    const end = () => {
+      seekingRef.current = false;
+      setSeeking(false);
+      persistProgress(secRef.current, duration);
+    };
+    window.addEventListener("pointerup", end);
+    window.addEventListener("pointercancel", end);
+    return () => {
+      window.removeEventListener("pointerup", end);
+      window.removeEventListener("pointercancel", end);
+    };
+  }, [seeking, persistProgress, duration]);
+
+  useEffect(
+    () => () => {
+      if (hintTimer.current) clearTimeout(hintTimer.current);
+    },
+    []
+  );
 
   // 同步浏览器全屏状态
   useEffect(() => {
@@ -188,6 +317,9 @@ export default function PlayerPage() {
   }, []);
 
   const retryVideo = useCallback(() => {
+    // 重试前先保存当前位置，重载元数据后按断点续播跳回
+    if (!completedRef.current) persistProgress(secRef.current, duration);
+    resumedRef.current = "";
     setMediaError(false);
     setMediaReady(false);
     setBuffering(true);
@@ -199,7 +331,7 @@ export default function PlayerPage() {
       if (p) p.catch(() => {});
     }
     bumpControls();
-  }, [bumpControls]);
+  }, [bumpControls, persistProgress, duration]);
 
   const handleVideoError = useCallback(() => {
     if (plan.embedFallbackUrl) {
@@ -312,7 +444,8 @@ export default function PlayerPage() {
   // 模拟播放（内置演示数据）：仅前台播放态且闸门放行时每秒累计观看时长
   // 用 secRef 读取最新进度，避免将 sec 纳入依赖导致每秒重建定时器
   useEffect(() => {
-    secRef.current = sec;
+    // 拖动中 secRef 由进度条直接维护，避免旧的 sec 渲染值回写覆盖拖动目标
+    if (!seekingRef.current) secRef.current = sec;
   }, [sec]);
 
   useEffect(() => {
@@ -320,17 +453,23 @@ export default function PlayerPage() {
     const id = setInterval(() => {
       // 时长未知（duration<=0）时仍须持续计入观看时长，由每日/单次上限兜底断播
       if (duration > 0 && secRef.current >= duration) return;
-      setSec((s) => s + 1);
+      const next = secRef.current + 1;
+      secRef.current = next;
+      setSec(next);
       addUsage(1);
+      if (Date.now() - lastSaveRef.current >= 3000) {
+        lastSaveRef.current = Date.now();
+        persistProgress(next, duration);
+      }
     }, 1000);
     return () => clearInterval(id);
-  }, [nativeSource, playing, episode?.file, gateResult, duration, addUsage]);
+  }, [nativeSource, playing, episode?.file, gateResult, duration, addUsage, persistProgress]);
 
   // 真实视频播放：按 currentTime 真实推进累计观看时长
   // 仅当播放头正常前进（未暂停 / 缓冲 / 跳转）时计时，缓冲停顿不误扣时长
   useEffect(() => {
     if (!nativeSource || !episode?.id || gateResult !== "Allow") return;
-    lastPosRef.current = videoRef.current?.currentTime ?? 0;
+    lastPosRef.current = videoRef.current?.currentTime ?? secRef.current;
     usageAccRef.current = 0;
     const id = setInterval(() => {
       const v = videoRef.current;
@@ -339,14 +478,21 @@ export default function PlayerPage() {
       const delta = pos - lastPosRef.current;
       lastPosRef.current = pos;
       const whole = Math.max(0, Math.floor(pos));
-      setSec((prev) => (prev === whole ? prev : whole));
-      if (v.paused || v.seeking || v.ended) return;
+      if (!seekingRef.current) {
+        secRef.current = whole;
+        setSec((prev) => (prev === whole ? prev : whole));
+      }
+      if (v.paused || v.seeking || seekingRef.current || v.ended) return;
       if (!(delta > 0) || delta > 1.5) return;
       usageAccRef.current += delta;
       const use = Math.floor(usageAccRef.current);
       if (use >= 1) {
         usageAccRef.current -= use;
         addUsage(use);
+      }
+      if (Date.now() - lastSaveRef.current >= 3000) {
+        lastSaveRef.current = Date.now();
+        persistProgress(whole, duration);
       }
     }, 250);
     return () => {
@@ -355,10 +501,11 @@ export default function PlayerPage() {
       const extra = Math.round(usageAccRef.current);
       usageAccRef.current = 0;
       if (extra > 0) addUsage(extra);
+      if (!completedRef.current) persistProgress(secRef.current, duration);
     };
-  }, [nativeSource, episode?.id, gateResult, addUsage]);
+  }, [nativeSource, episode?.id, gateResult, addUsage, persistProgress, duration]);
 
-  // 闸门到点：每日锁定 / 单次到点 / 播完 → 结束页（不自动连播）
+  // 闸门到点：每日锁定 / 单次到点优先；模拟播放播完交给自动连播决策
   useEffect(() => {
     if (!episode?.file) return;
     if (dailyLocked || remainDailySec <= 0) {
@@ -368,7 +515,7 @@ export default function PlayerPage() {
       videoRef.current?.pause();
       router.replace("/end?type=rest");
     } else if (!nativeSource && duration > 0 && sec >= duration) {
-      router.replace("/end?type=done");
+      handleAutoNext();
     }
   }, [
     episode?.file,
@@ -379,6 +526,7 @@ export default function PlayerPage() {
     sec,
     nativeSource,
     router,
+    handleAutoNext,
   ]);
 
   // 快捷键：空格 播放/暂停，F 全屏切换，R 横竖屏切换
@@ -566,8 +714,39 @@ export default function PlayerPage() {
               poster={spec.cover || undefined}
               className="absolute inset-0 w-full h-full object-contain bg-black pointer-events-none"
               onLoadedMetadata={(e) => {
-                const d = e.currentTarget.duration;
+                const v = e.currentTarget;
+                const d = v.duration;
                 if (Number.isFinite(d) && d > 0) setMediaDuration(d);
+                // 真实视频元数据就绪后跳到本机上次观看位置（仅一次）
+                if (resumedRef.current !== episode.id) {
+                  resumedRef.current = episode.id;
+                  const saved = getWatchProgress(episode.id);
+                  if (
+                    saved &&
+                    !isProgressCompleted(saved) &&
+                    saved.posSec >= RESUME_MIN_SEC &&
+                    Number.isFinite(d) &&
+                    d > 0
+                  ) {
+                    const target = Math.min(saved.posSec, Math.max(0, d - 2));
+                    if (target > 0) {
+                      v.currentTime = target;
+                      lastPosRef.current = target;
+                      secRef.current = Math.round(target);
+                      setSec(Math.round(target));
+                      showResumeHint(
+                        `已从上次位置 ${fmtDuration(Math.round(target))} 继续`
+                      );
+                    }
+                  }
+                }
+              }}
+              onSeeking={(e) => {
+                lastPosRef.current = e.currentTarget.currentTime;
+              }}
+              onSeeked={(e) => {
+                lastPosRef.current = e.currentTarget.currentTime;
+                persistProgress(e.currentTarget.currentTime, duration);
               }}
               onCanPlay={() => {
                 setMediaReady(true);
@@ -579,12 +758,15 @@ export default function PlayerPage() {
                 setMediaReady(true);
               }}
               onPlay={() => setPlaying(true)}
-              onPause={() => setPlaying(false)}
+              onPause={() => {
+                setPlaying(false);
+                if (!completedRef.current) persistProgress(secRef.current, duration);
+              }}
               onWaiting={() => setBuffering(true)}
               onError={handleVideoError}
               onFatalError={handleVideoError}
               onPlayBlocked={() => setPlaying(false)}
-              onEnded={() => router.replace("/end?type=done")}
+              onEnded={handleAutoNext}
             />
           ) : null}
           {!nativeSource &&
@@ -681,18 +863,62 @@ export default function PlayerPage() {
           pointerEvents: showControls ? "auto" : "none",
         }}
       >
-        <div className="flex items-center gap-3 text-[14px] sm:text-[15px] text-white/85 mb-3 sm:mb-4 font-semibold">
-          <span>{fmtDuration(sec)}</span>
-          <div className="flex-1 h-2 sm:h-2.5 rounded-full bg-white/20 overflow-hidden">
-            <div
-              className="h-full bg-[#4DA8FF] rounded-full transition-all"
-              style={{ width: `${pct}%` }}
+        <div className="flex items-center gap-3 text-[14px] sm:text-[15px] text-white/85 font-semibold">
+          <span className="shrink-0 tabular-nums">{fmtDuration(sec)}</span>
+          {canSeek ? (
+            <input
+              type="range"
+              min={0}
+              max={duration}
+              step={1}
+              value={Math.min(sec, duration)}
+              aria-label="拖动播放进度"
+              className="k-seek flex-1 min-w-0"
+              style={{ "--seek-pct": `${pct}%` } as React.CSSProperties}
+              onPointerDown={(e) => {
+                seekingRef.current = true;
+                setSeeking(true);
+                try {
+                  // 捕获指针，保证拖出进度条外松开时事件仍回到输入框
+                  e.currentTarget.setPointerCapture(e.pointerId);
+                } catch {
+                  /* 不支持指针捕获时由 window 监听兜底 */
+                }
+                bumpControls();
+              }}
+              onBlur={() => {
+                seekingRef.current = false;
+                setSeeking(false);
+              }}
+              onChange={(e) => {
+                const target = Math.max(0, Math.min(duration, Number(e.target.value)));
+                secRef.current = target;
+                lastPosRef.current = target;
+                setSec(target);
+                const v = videoRef.current;
+                if (nativeSource && v) {
+                  try {
+                    v.currentTime = target;
+                  } catch {
+                    /* ignore */
+                  }
+                }
+                persistProgress(target, duration);
+                bumpControls();
+              }}
             />
-          </div>
-          <span>{fmtDuration(duration)}</span>
+          ) : (
+            <div className="flex-1 h-2 sm:h-2.5 rounded-full bg-white/20 overflow-hidden">
+              <div
+                className="h-full bg-[#4DA8FF] rounded-full transition-all"
+                style={{ width: `${pct}%` }}
+              />
+            </div>
+          )}
+          <span className="shrink-0 tabular-nums">{fmtDuration(duration)}</span>
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-3 mt-2 sm:mt-3">
           <button
             onClick={togglePlay}
             className="k-btn k-btn-primary flex-1 !min-h-[60px] !text-[19px]"
@@ -719,6 +945,21 @@ export default function PlayerPage() {
         </div>
 
         <div className="flex flex-wrap gap-2 mt-3 sm:mt-4 text-[14px] font-semibold">
+          <button
+            onClick={() => {
+              const v = !autoNext;
+              setAutoNextState(v);
+              setAutoNext(v);
+              bumpControls();
+            }}
+            className={`px-3 py-1.5 rounded-[12px] transition-colors ${
+              autoNext ? "bg-[#4DA8FF]/25 text-[#BFE2FF]" : "bg-white/10"
+            }`}
+            aria-pressed={autoNext}
+            title="播完后自动播放下一集"
+          >
+            ⏭ 自动下一集 {autoNext ? "开" : "关"}
+          </button>
           <span className="px-3 py-1.5 rounded-[12px] bg-white/10">
             单次还能看 {Math.ceil(remainOnceSec / 60)} 分钟
           </span>
@@ -727,6 +968,12 @@ export default function PlayerPage() {
           </span>
         </div>
       </div>
+
+      {resumeHint && (
+        <div className="pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 z-30 px-5 py-3 rounded-[18px] bg-black/75 text-white text-[15px] font-semibold shadow-lg">
+          {resumeHint}
+        </div>
+      )}
 
       {/* 选集弹出框：统一弹窗封装，仅按钮关闭 */}
       {showEpisodes && (
@@ -846,7 +1093,7 @@ export default function PlayerPage() {
                 </div>
               )}
               <p className="text-center text-[14px] text-[#9AA3AF] mt-4 font-semibold">
-                点击分集立即切换 · 不会自动连播
+                点击分集立即切换 · {autoNext ? "播完自动下一集" : "自动下一集已关闭"}
               </p>
             </div>
         </Modal>

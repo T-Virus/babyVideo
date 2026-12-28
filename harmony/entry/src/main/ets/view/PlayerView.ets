@@ -2,6 +2,15 @@ import webview from '@ohos.web.webview';
 import { CollectionItem, EpisodeItem, GateContext, GateData, SettingsProfile, emptySettings } from '../common/Models';
 import { fmtClock, fmtDuration, fmtMinutesCn, isStreamable } from '../common/Core';
 import { ApiError, BabyApi } from '../common/Api';
+import {
+  getAutoNext,
+  getWatchProgress,
+  isProgressCompleted,
+  nextPlayableEpisode,
+  RESUME_MIN_SEC,
+  saveWatchProgress,
+  setAutoNext
+} from '../common/WatchProgress';
 import { CoverTile } from './Adaptive';
 import {
   COLOR_CARD,
@@ -20,7 +29,7 @@ import {
 // 1) 进入先调用 /api/gate/evaluate 做权威判定（Allow / DailyLock / OnceLimit / NotVisible）
 // 2) 已上传视频（/api/media/ 或 http(s)）走 Video 组件真实播放，演示数据走封面动效模拟
 // 3) 只统计真实播放推进的时间（暂停/缓冲/跳转不计），实时回调 onUsage 上报
-// 4) 每日到点 / 单次到点 / 播完 → onEnd(type)，不自动连播
+// 4) 拖动进度 / 本地断点续播 / 自动下一集；每日与单次到点始终优先
 // 界面按《3～5 岁儿童视频 APP 统一设计规范》重构，与 Web、Android 端保持一致
 // ============================================================
 
@@ -28,11 +37,16 @@ interface VideoTimeEvent {
   time: number;
 }
 
+interface PreparedTimeEvent {
+  duration: number;
+}
+
 const EMBED_DESKTOP_UA: string =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 
 @Component
 export struct PlayerView {
+  @Prop @Watch('onEpisodeIdChanged') episodeId: string = '';
   @Prop episode: EpisodeItem = {
     id: '', collectionId: '', no: 1, title: '', duration: 0, pace: '慢', file: '', source: '', playable: false
   };
@@ -67,29 +81,103 @@ export struct PlayerView {
   @State stageAreaH: number = 0;
   @State orientation: string = 'landscape';
   @State showEpisodes: boolean = false;
+  @State autoNext: boolean = true;
+  @State seeking: boolean = false;
+  @State resumeHint: string = '';
+  @State mediaDurationSec: number = 0;
 
   private timerId: number = -1;
+  private hintTimerId: number = -1;
   private lastPos: number = 0;
   private accum: number = 0;
+  private lastSave: number = 0;
+  private pendingResumeSec: number = 0;
+  private resumed: boolean = false;
   private finished: boolean = false;
   private videoController: VideoController = new VideoController();
   private webController: webview.WebviewController = new webview.WebviewController();
 
   aboutToAppear(): void {
+    // 先复位回退标记，避免上一集的内嵌回退状态影响本集的续播与起播判断
+    this.embedFallback = false;
+    this.directFallback = false;
     this.orientation = this.episode.orientation !== undefined && this.episode.orientation.length > 0
       ? this.episode.orientation
       : this.collection.orientation;
+    this.autoNext = getAutoNext();
+    // 本机上次观看位置：仅未完成且超过 3 秒时续播；平台内嵌无法定位，跳过续播
+    const saved = this.isEmbed() ? null : getWatchProgress(this.episode.id);
+    this.pendingResumeSec = saved !== null && !isProgressCompleted(saved) &&
+      saved.posSec >= RESUME_MIN_SEC ? saved.posSec : 0;
+    this.progressSec = this.pendingResumeSec;
+    this.lastPos = this.pendingResumeSec;
+    this.resumed = false;
+    this.seeking = false;
+    this.lastSave = 0;
     // 内嵌播放器需用户点击起播（与 Web 端一致）
     this.playing = !this.isEmbed();
     this.videoSrc = this.realUrl();
     this.evaluate();
   }
 
-  aboutToDisappear(): void {
+  // 自动连播切换分集时，父组件 episodeId 变更会触发这里重新走闸门与起播流程
+  private onEpisodeIdChanged(): void {
     this.clearTimer();
     if (this.isReal()) {
       this.videoController.pause();
     }
+    this.aboutToAppear();
+  }
+
+  aboutToDisappear(): void {
+    this.clearTimer();
+    if (this.hintTimerId >= 0) {
+      clearTimeout(this.hintTimerId);
+      this.hintTimerId = -1;
+    }
+    // 播完 / 到点已保存过完成或到点状态，离开时不要再写回未完成进度
+    if (!this.finished) {
+      this.saveProgress(false);
+    }
+    if (this.isReal()) {
+      this.videoController.pause();
+    }
+  }
+
+  private durationSec(): number {
+    return this.mediaDurationSec > 0 ? this.mediaDurationSec : this.episode.duration;
+  }
+
+  private canSeek(): boolean {
+    return !this.isEmbed() && (this.isReal() || this.episode.duration > 0);
+  }
+
+  private saveProgress(completed: boolean): void {
+    if (this.episode.id.length === 0) {
+      return;
+    }
+    // 平台内嵌无法观测 / 控制播放位置：不记录中途位置，仅在播完时标记已看完
+    if (this.isEmbed() && !completed) {
+      return;
+    }
+    saveWatchProgress(
+      this.episode.id,
+      this.collection.id,
+      Math.round(this.progressSec),
+      Math.round(this.durationSec()),
+      completed
+    );
+  }
+
+  private showResumeHint(text: string): void {
+    this.resumeHint = text;
+    if (this.hintTimerId >= 0) {
+      clearTimeout(this.hintTimerId);
+    }
+    this.hintTimerId = setTimeout(() => {
+      this.resumeHint = '';
+      this.hintTimerId = -1;
+    }, 2400);
   }
 
   // 平台内嵌视频（B站 / YouTube / 腾讯 / 优酷 / 土豆 / 抖音等）走纯净 WebView，与 Web / Android 端一致
@@ -229,13 +317,19 @@ export struct PlayerView {
     this.gate = 'checking';
     this.gateError = '';
     this.finished = false;
-    this.progressSec = 0;
-    this.lastPos = 0;
+    this.progressSec = this.pendingResumeSec;
+    this.lastPos = this.pendingResumeSec;
     this.accum = 0;
+    this.lastSave = 0;
     this.localSessionUsed = 0;
     this.mediaReady = false;
     this.mediaError = '';
+    this.mediaDurationSec = 0;
     this.directFallback = false;
+    this.embedFallback = false;
+    this.resumed = false;
+    this.seeking = false;
+    this.resumeHint = '';
     this.videoSrc = this.realUrl();
     try {
       const res: GateData = await BabyApi.evaluateGate(
@@ -294,12 +388,16 @@ export struct PlayerView {
     }
   }
 
-  // 真实视频：progressSec 由 Video onUpdate 回调更新，按进度增量计时
+  // 真实视频：progressSec 由 Video onUpdate 回调更新，按进度增量计时；拖动期间不计入时长
   private realTick(): void {
     if (this.finished) {
       return;
     }
     const cur: number = this.progressSec;
+    if (this.seeking) {
+      this.lastPos = cur;
+      return;
+    }
     const delta: number = cur - this.lastPos;
     this.lastPos = cur;
     if (delta <= 0 || delta > 2.0) {
@@ -310,6 +408,11 @@ export struct PlayerView {
     if (whole >= 1) {
       this.accum -= whole;
       this.addUsage(whole);
+    }
+    const now: number = Date.now();
+    if (now - this.lastSave >= 3000) {
+      this.lastSave = now;
+      this.saveProgress(false);
     }
   }
 
@@ -324,6 +427,11 @@ export struct PlayerView {
     }
     this.progressSec += 1;
     this.addUsage(1);
+    const now: number = Date.now();
+    if (now - this.lastSave >= 3000) {
+      this.lastSave = now;
+      this.saveProgress(false);
+    }
     if (this.episode.duration > 0 && this.progressSec >= this.episode.duration) {
       this.finish('done');
     }
@@ -343,13 +451,51 @@ export struct PlayerView {
     }
   }
 
-  private finish(type: string): void {
+  private limitReached(): string {
+    if (this.dailyLimitSec > 0 && this.localDailyUsed >= this.dailyLimitSec) {
+      return 'daily';
+    }
+    if (this.onceLimitSec > 0 && this.localSessionUsed >= this.onceLimitSec) {
+      return 'rest';
+    }
+    return '';
+  }
+
+  // 单集正常播完：标记已看完，每日/单次到点优先，否则按开关自动下一集
+  private onEpisodeDone(): void {
     if (this.finished) {
       return;
     }
     this.finished = true;
     this.playing = false;
     this.clearTimer();
+    this.saveProgress(true);
+    if (this.isReal()) {
+      this.videoController.pause();
+    }
+    const next: EpisodeItem | null = nextPlayableEpisode(this.allEpisodes, this.episode.id);
+    const limit: string = this.limitReached();
+    if (limit.length > 0) {
+      this.onEnd(limit);
+    } else if (this.autoNext && next !== null) {
+      this.onSwitch(next.id);
+    } else {
+      this.onEnd('done');
+    }
+  }
+
+  private finish(type: string): void {
+    if (this.finished) {
+      return;
+    }
+    if (type === 'done') {
+      this.onEpisodeDone();
+      return;
+    }
+    this.finished = true;
+    this.playing = false;
+    this.clearTimer();
+    this.saveProgress(false);
     // 真实播放：结算不足 1 秒的尾数
     if (this.isReal() && this.accum > 0) {
       const tail: number = Math.round(this.accum);
@@ -373,6 +519,13 @@ export struct PlayerView {
     if (this.isReal() && this.mediaError.length > 0) {
       this.mediaError = '';
       this.mediaReady = false;
+      // 重试前保存当前位置，重新装载后在 onPrepared 里按断点续播跳回
+      this.saveProgress(false);
+      const saved = getWatchProgress(this.episode.id);
+      this.pendingResumeSec = saved !== null && !isProgressCompleted(saved) &&
+        saved.posSec >= RESUME_MIN_SEC ? saved.posSec : 0;
+      this.resumed = false;
+      this.seeking = false;
       // 直连也失败时重试先回到服务端代理（服务端可能已恢复）
       this.directFallback = false;
       this.embedFallback = false;
@@ -388,7 +541,10 @@ export struct PlayerView {
         this.videoController.start();
       } else {
         this.videoController.pause();
+        this.saveProgress(false);
       }
+    } else {
+      this.saveProgress(false);
     }
   }
 
@@ -411,6 +567,10 @@ export struct PlayerView {
       this.playing = false;
       this.mediaError = '';
       this.mediaReady = false;
+      this.seeking = false;
+      // 切换到内嵌后改为每秒模拟计时（与 Web / Android 一致），否则回退内嵌后观看时长不再累计
+      this.clearTimer();
+      this.startTimer();
       return;
     }
     this.mediaError = '视频加载失败';
@@ -624,11 +784,37 @@ export struct PlayerView {
               .objectFit(ImageFit.Contain)
               .borderRadius(24)
               .clip(true)
-              .onPrepared(() => {
+              .onPrepared((event?: PreparedTimeEvent) => {
                 this.mediaReady = true;
+                if (event !== undefined && event.duration > 0) {
+                  this.mediaDurationSec = event.duration / 1000;
+                }
+                // 元数据就绪后跳到本机上次观看位置（仅一次）
+                if (!this.resumed) {
+                  this.resumed = true;
+                  if (this.pendingResumeSec > 0 && this.durationSec() > 0) {
+                    const targetMs: number = Math.round(
+                      Math.min(this.pendingResumeSec, Math.max(0, this.durationSec() - 2)) * 1000
+                    );
+                    if (targetMs > 0) {
+                      this.videoController.setCurrentTime(targetMs, SeekMode.Accurate);
+                      this.progressSec = targetMs / 1000;
+                      this.lastPos = targetMs / 1000;
+                      this.showResumeHint('已从上次位置 ' + fmtClock(this.pendingResumeSec) + ' 继续');
+                    }
+                  }
+                }
+              })
+              .onSeeking(() => {
+                this.seeking = true;
+              })
+              .onSeeked(() => {
+                this.seeking = false;
+                this.lastPos = this.progressSec;
+                this.saveProgress(false);
               })
               .onUpdate((event?: VideoTimeEvent) => {
-                if (event !== undefined) {
+                if (event !== undefined && !this.seeking) {
                   this.progressSec = event.time;
                 }
               })
@@ -699,7 +885,8 @@ export struct PlayerView {
             Text('选集').fontSize(14).fontWeight(600).fontColor(COLOR_MUTED)
             Text(this.collection.title).fontSize(20).fontWeight(FontWeight.Bold).fontColor(COLOR_INK)
               .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
-            Text('共 ' + this.collectionEpisodes().length.toString() + ' 集 · 点击分集立即切换')
+            Text('共 ' + this.collectionEpisodes().length.toString() + ' 集 · 点击分集立即切换' +
+              (this.autoNext ? ' · 播完自动下一集' : ' · 自动下一集已关闭'))
               .fontSize(14).fontWeight(600).fontColor(COLOR_SUB).margin({ top: 2 })
           }
           .alignItems(HorizontalAlign.Start).layoutWeight(1)
@@ -767,6 +954,10 @@ export struct PlayerView {
               .onClick(() => {
                 if (this.sheetCanPlay(e) && e.id !== this.episode.id) {
                   this.showEpisodes = false;
+                  // 手动切集前先保存本集当前进度，避免丢失最近几秒
+                  if (!this.finished) {
+                    this.saveProgress(false);
+                  }
                   this.onSwitch(e.id);
                 }
               })
@@ -794,14 +985,47 @@ export struct PlayerView {
     Column() {
       Row() {
         Text(fmtClock(this.progressSec)).fontSize(14).fontWeight(600).fontColor('#D9FFFFFF')
-        Progress({
-          value: this.progressSec,
-          total: this.episode.duration > 0 ? this.episode.duration : 1,
-          type: ProgressType.Linear
-        })
-          .layoutWeight(1).height(8).color(COLOR_PRIMARY).backgroundColor('#33FFFFFF')
-          .margin({ left: 10, right: 10 })
-        Text(fmtClock(this.episode.duration)).fontSize(14).fontWeight(600).fontColor('#D9FFFFFF')
+        if (this.canSeek()) {
+          Slider({
+            value: Math.min(this.progressSec, Math.max(this.durationSec(), 1)),
+            min: 0,
+            max: Math.max(this.durationSec(), 1),
+            step: 1,
+            style: SliderStyle.OutSet
+          })
+            .blockColor(Color.White)
+            .trackColor('#33FFFFFF')
+            .selectedColor(COLOR_PRIMARY)
+            .layoutWeight(1)
+            .height(36)
+            .margin({ left: 10, right: 10 })
+            .onChange((value: number, mode: SliderChangeMode) => {
+              const maxSec: number = Math.max(this.durationSec(), 1);
+              if (mode === SliderChangeMode.Begin || mode === SliderChangeMode.Moving) {
+                this.seeking = true;
+              }
+              this.progressSec = Math.min(value, maxSec);
+              this.lastPos = this.progressSec;
+              if (this.isReal() && mode !== SliderChangeMode.Begin) {
+                this.videoController.setCurrentTime(
+                  Math.round(this.progressSec * 1000), SeekMode.Accurate
+                );
+              }
+              if (mode === SliderChangeMode.End || mode === SliderChangeMode.Click) {
+                this.seeking = false;
+                this.saveProgress(false);
+              }
+            })
+        } else {
+          Progress({
+            value: this.progressSec,
+            total: this.episode.duration > 0 ? this.episode.duration : 1,
+            type: ProgressType.Linear
+          })
+            .layoutWeight(1).height(8).color(COLOR_PRIMARY).backgroundColor('#33FFFFFF')
+            .margin({ left: 10, right: 10 })
+        }
+        Text(fmtClock(this.durationSec())).fontSize(14).fontWeight(600).fontColor('#D9FFFFFF')
       }
       .width('100%').alignItems(VerticalAlign.Center)
 
@@ -819,9 +1043,17 @@ export struct PlayerView {
             this.showEpisodes = true;
           })
       }
-      .width('100%').alignItems(VerticalAlign.Center).margin({ top: 14 })
+      .width('100%').alignItems(VerticalAlign.Center).margin({ top: 8 })
 
       Row({ space: 8 }) {
+        Text('⏭ 自动下一集 ' + (this.autoNext ? '开' : '关'))
+          .fontSize(13).fontWeight(600).fontColor(Color.White)
+          .backgroundColor(this.autoNext ? '#47A8FF' : '#1AFFFFFF')
+          .borderRadius(12).padding({ left: 10, right: 10, top: 5, bottom: 5 })
+          .onClick(() => {
+            this.autoNext = !this.autoNext;
+            setAutoNext(this.autoNext);
+          })
         Text('单次还能看 ' + fmtMinutesCn(this.onceRemainSec()))
           .fontSize(13).fontWeight(600).fontColor('#D9FFFFFF')
           .backgroundColor('#1AFFFFFF').borderRadius(12).padding({ left: 10, right: 10, top: 5, bottom: 5 })
@@ -903,6 +1135,12 @@ export struct PlayerView {
         }
         .width('100%').height('100%')
 
+        if (this.resumeHint.length > 0) {
+          Text(this.resumeHint)
+            .fontSize(15).fontWeight(600).fontColor(Color.White)
+            .backgroundColor('#BF000000').borderRadius(18)
+            .padding({ left: 20, right: 20, top: 12, bottom: 12 })
+        }
         if (this.showEpisodes) {
           this.EpisodeSheet()
         }

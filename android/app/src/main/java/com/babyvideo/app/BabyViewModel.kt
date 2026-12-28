@@ -15,6 +15,7 @@ import com.babyvideo.app.data.EpisodeItem
 import com.babyvideo.app.data.GateResponse
 import com.babyvideo.app.data.Prefs
 import com.babyvideo.app.data.SettingsProfile
+import com.babyvideo.app.data.WatchProgress
 import com.babyvideo.app.data.isValidBirthday
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -26,6 +27,8 @@ import java.util.Calendar
 class BabyViewModel(app: Application) : AndroidViewModel(app) {
 
     private val prefs = Prefs(app)
+    /** 本机观看进度与自动连播偏好（三端同契约，仅本机保存） */
+    val watchProgress = WatchProgress(prefs)
     private var adminTokenState by mutableStateOf(prefs.adminToken)
         private set
     private var parentTokenState by mutableStateOf(prefs.parentToken)

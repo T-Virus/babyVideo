@@ -482,6 +482,7 @@ struct Index {
         })
       } else if (this.page === 'player') {
         PlayerView({
+          episodeId: this.episodeId,
           episode: this.currentEpisode(),
           collection: this.currentCollection(),
           allEpisodes: this.episodes,

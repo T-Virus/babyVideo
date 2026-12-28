@@ -7,6 +7,8 @@ const STORE_NAME: string = 'baby_prefs';
 const KEY_BASE: string = 'baby.server.base';
 const KEY_ADMIN_TOKEN: string = 'baby.admin.token';
 const KEY_PARENT_TOKEN: string = 'baby.parent.token';
+const KEY_WATCH_PROGRESS: string = 'baby.watch.progress';
+const KEY_AUTO_NEXT: string = 'baby.auto.next';
 
 export const DEFAULT_BASE: string = 'http://10.0.2.2:3000';
 
@@ -79,6 +81,42 @@ export function setParentToken(token: string): void {
     return;
   }
   store.putSync(KEY_PARENT_TOKEN, token);
+  store.flush().then(() => {
+  }).catch(() => {
+  });
+}
+
+/** 本机观看进度 JSON（与 Web / Android 使用相同键名与字段） */
+export function getWatchProgressRaw(): string {
+  if (store === null) {
+    return '{}';
+  }
+  return store.getSync(KEY_WATCH_PROGRESS, '{}') as string;
+}
+
+export function setWatchProgressRaw(raw: string): void {
+  if (store === null) {
+    return;
+  }
+  store.putSync(KEY_WATCH_PROGRESS, raw);
+  store.flush().then(() => {
+  }).catch(() => {
+  });
+}
+
+/** 播完自动下一集开关，默认开启 */
+export function getAutoNext(): boolean {
+  if (store === null) {
+    return true;
+  }
+  return (store.getSync(KEY_AUTO_NEXT, '1') as string) !== '0';
+}
+
+export function setAutoNext(enabled: boolean): void {
+  if (store === null) {
+    return;
+  }
+  store.putSync(KEY_AUTO_NEXT, enabled ? '1' : '0');
   store.flush().then(() => {
   }).catch(() => {
   });

@@ -49,6 +49,7 @@ import com.babyvideo.app.data.Category
 import com.babyvideo.app.data.CollectionItem
 import com.babyvideo.app.data.Core
 import com.babyvideo.app.data.EpisodeItem
+import com.babyvideo.app.data.WatchProgress
 import com.babyvideo.app.data.fmtClock
 import com.babyvideo.app.data.fmtDuration
 import kotlinx.coroutines.launch
@@ -584,18 +585,35 @@ fun CollectionScreen(
             } else {
                 val eps = vm.episodesOf(c.id)
                 val totalSec = eps.sumOf { it.duration }
-                Column(
-                    Modifier
-                        .weight(1f)
-                        .verticalScroll(rememberScrollState())
-                        .padding(horizontal = 16.dp)
-                ) {
-                    if (c.orientation == "portrait") {
-                        Box(
-                            Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp))
-                                .background(BrandBlueSoft).padding(16.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
+                val watch = vm.watchProgress
+                // 续播只在当前可见 / 可看的分集里挑，避免推荐到年龄或节奏过滤掉的分集
+                val visibleEps = eps.filter { Core.visibleEpisode(it, c, age, zone, paceOnly) }
+                val resume = watch.resumeTarget(c.id, visibleEps)
+                val resumeEp = eps.firstOrNull { it.id == resume?.episodeId }
+                val resumeEntry = resume?.let { watch.get(it.episodeId) }
+                val resumePct = if (resumeEntry != null && resumeEntry.durationSec > 0)
+                    (resumeEntry.posSec.toFloat() / resumeEntry.durationSec).coerceIn(0f, 1f) else 0f
+                val resumeLabel = when (resume?.reason) {
+                    "continue" -> "继续观看"
+                    "next" -> "接着看下一集"
+                    "rewatch" -> "再看一遍"
+                    else -> "开始观看"
+                }
+                val resumeSub = when {
+                    resume?.reason == "continue" && resume.posSec > 0 -> "上次看到 ${fmtClock(resume.posSec)}"
+                    resume?.reason == "continue" -> "从头开始看这一集"
+                    resume?.reason == "next" -> "上一集已看完，从这一集开始"
+                    resume?.reason == "rewatch" -> "这个合集已全部看完啦"
+                    else -> "从第一集开始看吧"
+                }
+
+                Column(Modifier.weight(1f).padding(horizontal = 16.dp)) {
+                    // 紧凑合集信息：封面 + 标题 + 单行简介 + 标签，不再占用整屏
+                    Row(
+                        Modifier.fillMaxWidth().kidCard(22.dp).padding(10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(Modifier.width(if (c.orientation == "portrait") 54.dp else 104.dp)) {
                             CoverImage(
                                 vm = vm,
                                 cover = c.cover,
@@ -603,78 +621,119 @@ fun CollectionScreen(
                                 from = c.from,
                                 to = c.to,
                                 orientation = c.orientation,
-                                modifier = Modifier.widthIn(max = 300.dp),
-                                emojiSp = 64,
-                                radius = 20.dp,
+                                modifier = Modifier.fillMaxWidth(),
+                                emojiSp = 28,
+                                radius = 14.dp,
                             )
                         }
-                    } else {
-                        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
-                            Box(Modifier.widthIn(max = 880.dp).fillMaxWidth()) {
-                                CoverImage(
-                                    vm = vm,
-                                    cover = c.cover,
-                                    emoji = c.emoji,
-                                    from = c.from,
-                                    to = c.to,
-                                    orientation = c.orientation,
-                                    modifier = Modifier.fillMaxWidth(),
-                                    emojiSp = 72,
-                                    radius = 24.dp,
-                                )
-                                Box(
-                                    Modifier.align(Alignment.TopStart).padding(12.dp)
-                                        .clip(RoundedCornerShape(12.dp)).background(Color(0x8C263238))
-                                        .padding(horizontal = 10.dp, vertical = 5.dp)
-                                ) {
-                                    Text(
-                                        if (eps.isNotEmpty()) "${eps.size} 集" else "待添加",
-                                        color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold
-                                    )
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                c.title,
+                                fontSize = 20.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = InkColor,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                c.desc.ifBlank { "适合宝宝的动画合集" },
+                                fontSize = 14.sp,
+                                color = SubColor,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Spacer(Modifier.height(6.dp))
+                            Row(
+                                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                c.cat.forEach { cid ->
+                                    CATEGORIES.firstOrNull { it.id == cid }?.let { Tag(it.name, BrandBlueDeep) }
                                 }
+                                c.zones.forEach { z -> Tag("${z}档", zoneColor(z)) }
+                                if (c.pace != "正常") Tag("${c.pace}节奏", Color(0xFF8A5A00))
+                                Tag(
+                                    "共 ${eps.size} 集" + if (totalSec > 0) " · ${fmtDuration(totalSec)}" else "",
+                                    SubColor
+                                )
                             }
                         }
                     }
 
-                    Spacer(Modifier.height(18.dp))
-                    Text(c.title, fontSize = 26.sp, fontWeight = FontWeight.Bold, color = InkColor, lineHeight = 34.sp)
-                    Spacer(Modifier.height(8.dp))
-                    Text(
-                        c.desc.ifBlank { "适合宝宝的动画合集" },
-                        fontSize = 16.sp, color = SubColor, lineHeight = 24.sp
-                    )
-                    Spacer(Modifier.height(12.dp))
-                    Row(
-                        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        c.cat.forEach { cid ->
-                            CATEGORIES.firstOrNull { it.id == cid }?.let { Tag(it.name, BrandBlueDeep) }
+                    // 继续观看：本机记住上次看到哪一集、哪一秒
+                    if (resume != null && resumeEp != null) {
+                        Spacer(Modifier.height(10.dp))
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(22.dp))
+                                .background(BrandBlueSoft)
+                                .border(2.dp, BrandBlue, RoundedCornerShape(22.dp))
+                                .clickable {
+                                    if (vm.dailyLocked || vm.remainDailySec <= 0) onEnd("daily")
+                                    else onPlay(resume.episodeId)
+                                }
+                                .padding(10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(
+                                Modifier.width(
+                                    if ((resumeEp.orientation ?: c.orientation) == "portrait") 44.dp else 82.dp
+                                )
+                            ) {
+                                CoverImage(
+                                    vm = vm,
+                                    cover = resumeEp.cover ?: c.cover,
+                                    emoji = resumeEp.emoji ?: c.emoji,
+                                    from = resumeEp.from ?: c.from,
+                                    to = resumeEp.to ?: c.to,
+                                    orientation = resumeEp.orientation ?: c.orientation,
+                                    modifier = Modifier.fillMaxWidth(),
+                                    emojiSp = 24,
+                                    radius = 12.dp,
+                                )
+                            }
+                            Spacer(Modifier.width(12.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text("⏱ $resumeLabel", fontSize = 12.sp, color = BrandBlueDeep, fontWeight = FontWeight.Bold)
+                                Text(
+                                    "第 ${resumeEp.no} 集 · ${resumeEp.title}",
+                                    fontSize = 16.sp, fontWeight = FontWeight.Bold, color = InkColor,
+                                    maxLines = 1, overflow = TextOverflow.Ellipsis
+                                )
+                                Text(resumeSub, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = SubColor)
+                                if (resumePct > 0f) {
+                                    Spacer(Modifier.height(5.dp))
+                                    KidProgress(resumePct, Modifier.fillMaxWidth(), height = 6.dp)
+                                }
+                            }
+                            Spacer(Modifier.width(10.dp))
+                            Box(
+                                Modifier.size(46.dp).clip(CircleShape).background(BrandBlue),
+                                contentAlignment = Alignment.Center
+                            ) { Text("▶", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold) }
                         }
-                        c.zones.forEach { z -> Tag("${z}档", zoneColor(z)) }
-                        if (c.pace != "正常") Tag("${c.pace}节奏", Color(0xFF8A5A00))
-                        Tag(
-                            "共 ${eps.size} 集" + if (totalSec > 0) " · ${fmtDuration(totalSec)}" else "",
-                            SubColor
-                        )
                     }
 
-                    Spacer(Modifier.height(22.dp))
-                    Text(
-                        if (eps.isEmpty()) "分集" else "分集（${eps.size}）",
-                        fontSize = 22.sp, fontWeight = FontWeight.Bold, color = InkColor
-                    )
                     Spacer(Modifier.height(12.dp))
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
+                        Text("选一集", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = InkColor)
+                        Spacer(Modifier.weight(1f))
+                        Text("共 ${eps.size} 集 · 可拖动进度 / 自动下一集", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = SubColor)
+                    }
+                    Spacer(Modifier.height(8.dp))
                     if (eps.isEmpty()) {
-                        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
-                            EmptyStateCard(
-                                icon = "📼",
-                                title = "还没有分集",
-                                desc = "请前往管理后台添加分集并绑定本地视频",
-                            )
-                        }
+                        EmptyStateCard(
+                            icon = "📼",
+                            title = "还没有分集",
+                            desc = "请前往管理后台添加分集并绑定本地视频",
+                        )
                     } else {
-                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Column(
+                            Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(bottom = 12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
                             eps.forEach { ep ->
                                 val playable = Core.visibleEpisode(ep, c, age, zone, paceOnly)
                                 EpisodeRow(vm, c, ep, playable) {
@@ -683,7 +742,6 @@ fun CollectionScreen(
                             }
                         }
                     }
-                    Spacer(Modifier.height(28.dp))
                 }
             }
         }
@@ -699,14 +757,24 @@ private fun EpisodeRow(
     onClick: () -> Unit,
 ) {
     val o = ep.orientation ?: c.orientation
-    val coverW = if (o == "portrait") 78.dp else 120.dp
+    val coverW = if (o == "portrait") 46.dp else 78.dp
+    val saved = vm.watchProgress.get(ep.id)
+    val done = vm.watchProgress.isCompleted(saved)
+    val inProgress = saved != null && !done && saved.posSec >= WatchProgress.RESUME_MIN_SEC
+    val epPct = if (saved != null && saved.durationSec > 0)
+        (saved.posSec.toFloat() / saved.durationSec).coerceIn(0f, 1f) else 0f
     Row(
         Modifier
             .fillMaxWidth()
             .alpha(if (playable) 1f else 0.6f)
-            .kidCard(22.dp)
+            .kidCard(18.dp)
+            .border(
+                if (inProgress) 2.dp else 0.dp,
+                if (inProgress) BrandBlue else Color.Transparent,
+                RoundedCornerShape(18.dp)
+            )
             .clickable(enabled = playable) { onClick() }
-            .padding(12.dp),
+            .padding(8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box(Modifier.width(coverW)) {
@@ -718,57 +786,48 @@ private fun EpisodeRow(
                 to = ep.to ?: c.to,
                 orientation = o,
                 modifier = Modifier.fillMaxWidth(),
-                emojiSp = 28,
-                radius = 16.dp,
+                emojiSp = 22,
+                radius = 12.dp,
             )
-            Box(
-                Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(4.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(Color(0xA6263238))
-                    .padding(horizontal = 6.dp, vertical = 2.dp)
-            ) {
-                Text(
-                    if (playable) fmtDuration(ep.duration) else "待绑定",
-                    color = Color.White,
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.SemiBold
-                )
-            }
         }
-        Spacer(Modifier.width(12.dp))
+        Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f)) {
             Text(
                 ep.title,
-                fontSize = 18.sp,
+                fontSize = 16.sp,
                 fontWeight = FontWeight.SemiBold,
                 color = InkColor,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                lineHeight = 24.sp
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
-            Spacer(Modifier.height(4.dp))
+            Spacer(Modifier.height(3.dp))
             Text(
-                "第 ${ep.no} 集 · " + if (playable) fmtDuration(ep.duration) else "还没有内容",
-                fontSize = 14.sp,
-                color = SubColor
+                "第 ${ep.no} 集 · " + (if (playable) fmtDuration(ep.duration) else "还没有内容") +
+                    when {
+                        done -> "  ✓ 已看完"
+                        inProgress -> "  ·  上次看到 ${fmtClock(saved!!.posSec)}"
+                        else -> ""
+                    },
+                fontSize = 12.sp,
+                color = if (inProgress) BrandBlueDeep else SubColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
-            if (playable && ep.pace != "正常") {
+            if (inProgress) {
                 Spacer(Modifier.height(4.dp))
-                Tag("${ep.pace}节奏", Color(0xFF8A5A00))
+                KidProgress(epPct, Modifier.fillMaxWidth(), height = 5.dp)
             }
         }
-        Spacer(Modifier.width(10.dp))
+        Spacer(Modifier.width(8.dp))
         Box(
-            Modifier.size(56.dp).clip(CircleShape)
+            Modifier.size(44.dp).clip(CircleShape)
                 .background(if (playable) BrandBlue else Color(0xFFF1F5F9)),
             contentAlignment = Alignment.Center
         ) {
             Text(
                 if (playable) "▶" else "🔒",
                 color = if (playable) Color.White else MutedColor,
-                fontSize = 20.sp,
+                fontSize = 18.sp,
                 fontWeight = FontWeight.Bold
             )
         }

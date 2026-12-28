@@ -1,0 +1,266 @@
+// 三端统一的本地观看记录契约（Web / Android / HarmonyOS 使用同一套键名与语义）
+// 仅保存在本机，不参与家庭共享时长的服务端记账；用于「上次看到哪里」和断点续播。
+//   localStorage["baby.watch.progress"] = { [episodeId]: WatchProgressEntry }
+//   localStorage["baby.auto.next"] = "1" | "0"（默认 "1"）
+
+export interface WatchProgressEntry {
+  collectionId: string;
+  posSec: number;
+  durationSec: number;
+  updatedAt: number;
+  completed?: boolean;
+}
+
+export type ResumeReason = "continue" | "next" | "start" | "rewatch";
+
+export interface ResumeTarget {
+  episodeId: string;
+  posSec: number;
+  reason: ResumeReason;
+  updatedAt: number;
+}
+
+export interface ProgressEpisode {
+  id: string;
+  collectionId: string;
+  no: number;
+  duration: number;
+  file: string;
+  playable: boolean;
+}
+
+const PROGRESS_KEY = "baby.watch.progress";
+const AUTO_NEXT_KEY = "baby.auto.next";
+const MAX_ENTRIES = 500;
+
+/** 少于 3 秒不视为有效续播点，避免刚打开就跳走 */
+export const RESUME_MIN_SEC = 3;
+/** 距片尾不足 5 秒视为已看完 */
+export const COMPLETE_TAIL_SEC = 5;
+
+// 原始 JSON 字符串 → 解析结果缓存（localStorage 变化时自动失效）
+let cachedRaw: string | null | undefined = undefined;
+let cachedMap: Record<string, WatchProgressEntry> | null = null;
+
+function storage(): Storage | null {
+  if (typeof window === "undefined") return null;
+  try {
+    return window.localStorage;
+  } catch {
+    return null;
+  }
+}
+
+function readMap(): Record<string, WatchProgressEntry> {
+  const s = storage();
+  if (!s) return {};
+  let raw: string | null;
+  try {
+    raw = s.getItem(PROGRESS_KEY);
+  } catch {
+    return {};
+  }
+  // 同一次渲染中会连续读取多集进度，按原始字符串缓存解析结果避免重复 JSON.parse
+  if (raw === cachedRaw && cachedMap) return cachedMap;
+  let out: Record<string, WatchProgressEntry> = {};
+  try {
+    const parsed: unknown = JSON.parse(raw || "{}");
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+      for (const [id, item] of Object.entries(parsed as Record<string, unknown>)) {
+        if (!item || typeof item !== "object") continue;
+        const e = item as Record<string, unknown>;
+        if (typeof e.collectionId !== "string") continue;
+        out[id] = {
+          collectionId: e.collectionId,
+          posSec: Number(e.posSec) || 0,
+          durationSec: Number(e.durationSec) || 0,
+          updatedAt: Number(e.updatedAt) || 0,
+          completed: Boolean(e.completed),
+        };
+      }
+    }
+  } catch {
+    out = {};
+  }
+  cachedRaw = raw;
+  cachedMap = out;
+  return out;
+}
+
+// 保证同一毫秒内连续保存也有确定的先后顺序（例如自动连播瞬间标记已看完并推荐下一集）
+let lastUpdatedAt = 0;
+
+function nextUpdatedAt(): number {
+  lastUpdatedAt = Math.max(Date.now(), lastUpdatedAt + 1);
+  return lastUpdatedAt;
+}
+
+function writeMap(map: Record<string, WatchProgressEntry>): void {
+  const s = storage();
+  if (!s) return;
+  const keys = Object.keys(map);
+  if (keys.length > MAX_ENTRIES) {
+    keys
+      .sort((a, b) => (map[a].updatedAt || 0) - (map[b].updatedAt || 0))
+      .slice(0, keys.length - MAX_ENTRIES)
+      .forEach((k) => delete map[k]);
+  }
+  try {
+    const json = JSON.stringify(map);
+    s.setItem(PROGRESS_KEY, json);
+    cachedRaw = json;
+    cachedMap = map;
+  } catch {
+    /* 隐私模式或空间不足时静默降级，不影响播放；同时丢弃内存中的未落盘改动 */
+    cachedRaw = undefined;
+    cachedMap = null;
+  }
+}
+
+export function getWatchProgress(episodeId: string): WatchProgressEntry | null {
+  return readMap()[episodeId] ?? null;
+}
+
+export function saveWatchProgress(
+  episodeId: string,
+  collectionId: string,
+  posSec: number,
+  durationSec: number,
+  completed = false
+): void {
+  if (!episodeId) return;
+  const map = readMap();
+  const pos = Math.max(0, Math.round(posSec));
+  // 已看完的分集再次打开，不足续播阈值就退出时不覆盖「已看完」标记
+  const prev = map[episodeId];
+  if (!completed && pos < RESUME_MIN_SEC && prev && isProgressCompleted(prev)) return;
+  map[episodeId] = {
+    collectionId,
+    posSec: pos,
+    durationSec: Math.max(0, Math.round(durationSec)),
+    updatedAt: nextUpdatedAt(),
+    completed,
+  };
+  writeMap(map);
+}
+
+export function clearWatchProgress(episodeId: string): void {
+  const map = readMap();
+  if (!(episodeId in map)) return;
+  delete map[episodeId];
+  writeMap(map);
+}
+
+export function isProgressCompleted(entry: WatchProgressEntry | null): boolean {
+  if (!entry) return false;
+  if (entry.completed) return true;
+  return entry.durationSec > 0 && entry.posSec >= entry.durationSec - COMPLETE_TAIL_SEC;
+}
+
+export function getAutoNext(): boolean {
+  const s = storage();
+  if (!s) return true;
+  try {
+    return s.getItem(AUTO_NEXT_KEY) !== "0";
+  } catch {
+    return true;
+  }
+}
+
+export function setAutoNext(enabled: boolean): void {
+  const s = storage();
+  if (!s) return;
+  try {
+    s.setItem(AUTO_NEXT_KEY, enabled ? "1" : "0");
+  } catch {
+    /* ignore */
+  }
+}
+
+export function isPlayableEpisode(e: ProgressEpisode): boolean {
+  return Boolean(e.file && e.playable);
+}
+
+/** 按集数升序返回可播放分集 */
+export function playableEpisodes<T extends ProgressEpisode>(eps: T[]): T[] {
+  return eps.filter(isPlayableEpisode).sort((a, b) => a.no - b.no);
+}
+
+/** 当前集之后的下一集可播放分集 */
+export function nextPlayableEpisode<T extends ProgressEpisode>(
+  eps: T[],
+  currentId: string
+): T | null {
+  const ordered = playableEpisodes(eps);
+  const idx = ordered.findIndex((e) => e.id === currentId);
+  if (idx < 0) return null;
+  return ordered[idx + 1] ?? null;
+}
+
+/**
+ * 计算某合集的「继续观看」目标：
+ * 1. 最近更新的未完成分集（进度 >= 3 秒）→ 从上次位置续播；
+ * 2. 最近更新的已看完分集 → 推荐下一集（若有），否则重看该集；
+ * 3. 无记录 → 第一集从头开始。
+ */
+export function collectionResume(
+  collectionId: string,
+  episodes: ProgressEpisode[]
+): ResumeTarget | null {
+  const ordered = playableEpisodes(
+    episodes.filter((e) => e.collectionId === collectionId)
+  );
+  if (ordered.length === 0) return null;
+  const map = readMap();
+  const entries = ordered
+    .map((ep) => ({ ep, entry: map[ep.id] ?? null }))
+    .filter((x): x is { ep: ProgressEpisode; entry: WatchProgressEntry } => x.entry !== null)
+    .sort((a, b) => b.entry.updatedAt - a.entry.updatedAt);
+
+  const inProgress = entries.find(
+    (x) => !isProgressCompleted(x.entry) && x.entry.posSec >= RESUME_MIN_SEC
+  );
+  if (inProgress) {
+    return {
+      episodeId: inProgress.ep.id,
+      posSec: inProgress.entry.posSec,
+      reason: "continue",
+      updatedAt: inProgress.entry.updatedAt,
+    };
+  }
+
+  const latest = entries[0];
+  if (latest) {
+    if (isProgressCompleted(latest.entry)) {
+      const idx = ordered.findIndex((e) => e.id === latest.ep.id);
+      const next = ordered[idx + 1];
+      if (next) {
+        return {
+          episodeId: next.id,
+          posSec: 0,
+          reason: "next",
+          updatedAt: latest.entry.updatedAt,
+        };
+      }
+      return {
+        episodeId: latest.ep.id,
+        posSec: 0,
+        reason: "rewatch",
+        updatedAt: latest.entry.updatedAt,
+      };
+    }
+    return {
+      episodeId: latest.ep.id,
+      posSec: 0,
+      reason: "continue",
+      updatedAt: latest.entry.updatedAt,
+    };
+  }
+
+  return {
+    episodeId: ordered[0].id,
+    posSec: 0,
+    reason: "start",
+    updatedAt: 0,
+  };
+}

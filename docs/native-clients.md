@@ -53,6 +53,11 @@ npm run start        # http://localhost:3000
 - **闸门是唯一权威**：两端起播前必须调用 `/api/gate/evaluate`；本地 `Core` 规则只用于首页/合集页的展示过滤，不参与最终放行。三端共用 `shared/rule-vectors.tsv` 校验规则一致性。
 - **媒体播放**：`file` 以 `/api/media/`、`/api/video/` 或 `http(s)://` 开头时走真实播放器；其他空/非流媒体路径仅显示封面，不进入模拟播放。
 - **三端 + 后台预览统一播放源决策**：Web 儿童端（`app/player/[id]/page.tsx`）与后台多尺寸预览（`components/video-preview.tsx`）共用 `lib/playback-source.ts` 的 `playbackPlan`；Android（`ui/PlayerScreen.kt`）与 HarmonyOS（`view/PlayerView.ets`）遵循同一回退链：① `videoKind=embed` 且有 `videoEmbed` → 直接纯净内嵌；② 否则原生播放 `file`（本地上传 `/api/media/...` 或外链代理 `/api/video/<分集ID>`），HLS 自动识别并启用 hls.js / ExoPlayer HLS；③ 代理失败且 `file` 以 `/api/video/` 开头、`videoStream` 为 http(s) → 客户端直连 `videoStream`；④ 代理与直连均失败且存在 `videoEmbed` → 回退纯净内嵌（仅显示视频画面，需点击起播）；⑤ 仍失败 → 显示错误并提供「重试播放」，重置回服务端代理。后台预览与儿童端使用完全相同的代理地址、HLS 判定与直连/内嵌回退。
+- **三端统一播放交互与本地观看记录**：Web（`app/player/[id]/page.tsx` + `lib/watch-progress.ts`）、Android（`ui/PlayerScreen.kt` + `data/WatchProgress.kt` + `data/Prefs.kt`）、HarmonyOS（`view/PlayerView.ets` + `common/WatchProgress.ets` + `common/Prefs.ets`）统一实现：
+  - **进度可拖动**：真实视频与模拟播放均提供大触控进度条，支持拖动/点击跳转；拖动期间不计入观看时长，拖动与暂停/后台/退出时保存位置。平台纯净内嵌（B站/YouTube 等 iframe/WebView）无法取得底层进度，进度条保留展示但不可拖动，由内嵌播放器自身控制。
+  - **自动下一集**：播完先写入本机「已看完」记录，再按集数升序自动切换同合集下一集可播放分集（跳过未绑定分集），默认开启，控制栏提供「⏭ 自动下一集 开/关」开关并持久化本机偏好；每日上限 / 单次上限到点始终优先跳结束页（同样保留已完成记录），最后一集播完或开关关闭时跳「看完啦」。
+  - **本地续播记录**：各端在本机保存 `baby.watch.progress`（JSON map：`episodeId → { collectionId, posSec, durationSec, updatedAt, completed }`）与 `baby.auto.next`（`"1" | "0"`，默认 `"1"`），仅本机生效，不影响服务端共享的家庭额度。进度 >= 3 秒且未看完的分集在再次进入播放页时自动跳到上次位置并提示「已从上次位置 … 继续」，播完标记已看完；距片尾不足 5 秒视为已看完；已看完的分集重新打开后不足 3 秒即退出时保留「已看完」标记，不覆盖为未完成。**平台内嵌（B站 / YouTube 等 iframe / WebView）无法观测或控制播放位置，不保存中途位置、不做断点续播，仅在计时走完时标记已看完。** 合集详情页据此计算最近未看完分集（候选只在当前年龄 / 分区 / 节奏过滤后仍可看的分集里挑选），展示醒目的「继续观看」卡片（含上次看到时间/进度条），并在分集列表标注「上次看到」「✓ 已看完」；重试播放会先保存当前进度，重新装载后回到断点位置。
+  - **合集详情页紧凑化**：三端统一将合集封面/简介压缩为顶部紧凑信息卡（小封面 + 单行简介 + 标签），下方为「继续观看 / 开始观看」主操作卡，选集区改为紧凑行并在固定高度区域内滚动，避免合集信息占比过大与长列表一直往下翻。
 - **外链视频**：后台解析后外链分集的 `file` 统一为 `/api/video/<分集ID>`，同时附带 `videoKind`（`direct` / `hls` / `page` / `embed`）、`videoPlatform`、`videoEmbed` 等字段；代理会自动补齐 `Referer`/`User-Agent`、透传 `Range`，HLS 播放列表改写为签名分片地址。Android ExoPlayer 已引入 `androidx.media3:media3-exoplayer-hls`，可直接播放直链与 HLS；HarmonyOS `Video` 组件对 HLS 的支持取决于系统解码能力，直链代理通用。已内置识别的平台包括 B站、YouTube、腾讯视频、优酷、土豆网（`play.tudou.com` / `www.tudou.com`，已并入优酷，从 `id_<vid>` 提取 vid 并复用优酷纯净内嵌播放器，同时解析页面标题、封面与时长）、抖音与央视网（`tv.cctv.cn` / `cntv.cn` / `cctv.com` / `cntv.com`）：央视网从页面 `var guid` 提取分集视频 ID（不使用 `parentGuid` 整期节目 ID，**保留 GUID 原始大小写**，公开视频信息接口 `getHttpVideoInfo.do?pid=` 对大小写敏感，老视频 GUID 常含大写字母），调用公开视频信息接口解析出 HLS 流、标题、封面与时长，返回 `kind="hls"` 且 `videoStream` 保存 HLS 地址（`/api/video/<id>` 优先代理 `videoStream`）；旧版 `page` 类型外链若解析出 `.m3u8` 流，Web 播放页与后台预览同样自动启用 hls.js。若公网服务器出口 IP 被央视主 CDN 拒绝（上游返回 403），代理会自动切换 `hls.cntv.lxdns.com` / `dh5ws01.v.cntv.cn` / `dhls2.cntv.cdn20.com` / `dhls.cntv.qcloudcdn.com` 备用线路（可用 `BABY_CCTV_ALTERNATE_BASES` 覆盖）；Web 播放页与后台预览在服务端代理彻底失败时还会回退到 `videoStream` 直连（央视 CDN 允许 CORS），三端回退顺序与上一条完全一致。`videoKind=embed` 的平台内嵌（B站 / YouTube / 腾讯视频 / 优酷 / 土豆网 / 抖音等）三端统一支持：Web 使用 `CleanEmbed` iframe，Android 使用纯净 WebView（`ui/EmbedStage.kt`），HarmonyOS 使用 `Web` 组件（`view/PlayerView.ets`）；三端均按 `autoplay=1/0` 起播、关闭推荐/弹幕、拦截平台跳转与弹窗、用上下遮罩覆盖平台标题与底栏，点击画面仅控制暂停/继续，且初始需用户点击起播。原生端对 `embed` 分集直接渲染内嵌播放器，不再请求 `/api/video/<id>`（避免 415）。内嵌播放的观看时长由客户端每秒计时并经 `/api/gate/evaluate` 权威判定、`/api/usage` 上报封顶，与直链 / HLS 规则完全一致。
 
 ### 后台管理端交互约定
@@ -75,7 +80,8 @@ android/
     data/Models.kt             接口数据模型与 JSON 解析
     data/BabyApi.kt            HttpURLConnection 客户端（X-Admin-Token / X-Parent-Token）
     data/Core.kt               服务端 lib/core.ts 的规则镜像
-    data/Prefs.kt              服务端地址（默认 http://10.0.2.2:3000）与授权令牌
+    data/Prefs.kt              服务端地址（默认 http://10.0.2.2:3000）、授权令牌与本机观看记录
+    data/WatchProgress.kt      三端统一的本机观看进度与自动连播偏好
     data/Categories.kt         分类定义
     ui/Theme.kt / Components.kt
     ui/Screens.kt              Setup / Home / Collection / Settings / End
@@ -87,8 +93,8 @@ android/
 
 - 首次启动填写服务端地址、宝宝生日与后台授权密钥；地址不可达或密钥错误时回退到该引导页并回滚地址。
 - 首页：年龄 / 分区徽标、今日进度条、分类 chips、合集宫格（封面图或渐变动效+emoji、分集数、已绑定数），锁定时整页置灰并跳结束页。
-- 合集详情：封面、简介、标签、分集列表（未绑定 / 不可看状态）。
-- 播放页：`/api/gate/evaluate` 判定（检查中 / 失败重试 / 不可见 / 每日锁 / 单次锁）；真实视频用 Media3 `ExoPlayer`（自动起播、缓冲、失败重试、切后台暂停、屏幕常亮）；演示数据模拟播放；按 `currentTime` 真实推进计时（暂停 / 缓冲 / 跳转不计），退出时结算尾数；到点 / 播完跳结束页。
+- 合集详情：紧凑封面/简介/标签 + 本机「继续观看」主操作卡 + 紧凑可滚动分集列表（上次看到 / 已看完标记）。
+- 播放页：`/api/gate/evaluate` 判定（检查中 / 失败重试 / 不可见 / 每日锁 / 单次锁）；真实视频用 Media3 `ExoPlayer`（自动起播、缓冲、失败重试、切后台暂停、屏幕常亮）；演示数据模拟播放；按 `currentTime` 真实推进计时（暂停 / 缓冲 / 跳转不计），退出时结算尾数；支持拖动进度条、断点续播与自动下一集；到点 / 最后一集播完跳结束页。
 - 设置页（家长中心）：先凭访问密码解锁（首次可直接设置、解锁后可修改）；解锁后修改生日/时长仍需后台授权密钥；含生日、每日时长（5~60 分）、单次时长（按分区上限过滤）、只看慢节奏、服务端地址切换。
 - 用量上报经 `Mutex` 串行化，响应以「服务端回执 + 仍在队列中的本地增量」校正，防止并发乱序回退。
 
@@ -130,7 +136,8 @@ harmony/
     common/Models.ets                      与接口一致的数据模型
     common/Core.ets                        规则镜像（年龄/分区/钳制/可见性/可播判定）
     common/Api.ets                         http 客户端（POST 别名、X-Admin-Token / X-Parent-Token）
-    common/Prefs.ets                       preferences 保存地址与授权令牌
+    common/Prefs.ets                       preferences 保存地址、授权令牌与本机观看记录
+    common/WatchProgress.ets               三端统一的本机观看进度与自动连播偏好
     common/Categories.ets
     pages/Index.ets                        单页容器：启动 / 页面切换 / 用量队列 / 设置
     view/SetupView.ets / HomeView.ets / CollectionView.ets
@@ -171,7 +178,7 @@ node <...>/@ohos/hvigor/bin/hvigor.js --no-daemon --mode module -p product=defau
 
 - 播放页舞台通过 `onAreaChange` 测量可用区域，按 16:9 / 9:16 等比缩放画面并居中，避免横屏 / 平板下溢出顶栏与底部控制条；顶栏与控制区最大宽度 1040vp 居中。
 - 安装包：本仓库仅能产出未签名 HAP（见上方 `assembleHap` 产物，OpenHarmony 公共 SDK 编译），不能直接安装到 HarmonyOS 平板；需用 DevEco Studio 打开工程、配置华为开发者账号自动签名后运行到平板或生成已签名 `.hap` / `.app`。仓库不提交任何构建产物与签名材料。
-- 真实播放使用 ArkUI 内置 `Video` 组件，通过 `onUpdate` 的时间回调做增量计时；播放完成、错误重试、单次 / 每日到点跳结束页与 Android 对齐。
+- 真实播放使用 ArkUI 内置 `Video` 组件，通过 `onUpdate` 的时间回调做增量计时，`VideoController.setCurrentTime` 支持进度拖动与断点续播；播放完成自动下一集、错误重试保留断点位置、单次 / 每日到点跳结束页与 Android 对齐；服务端代理与直连均失败回退到纯净内嵌时切换为每秒模拟计时，观看时长仍正常累计并受上限约束。
 - 已通过 ArkTS 编译与 HAP 打包，但尚未在真机 / 模拟器上运行验证交互与播放；在 DevEco 中打开后如遇 HarmonyOS SDK 专有差异（`phone` 设备画像、HMS Kit、签名配置）按 IDE 提示处理即可。
 - API 12 下 Network Kit 默认允许明文 HTTP，开发期无需额外 `network_config.json`；若后续升级到默认禁止明文的系统版本（API 18+ / 20+ 策略收紧），需在 `resources/base/profile/network_config.json` 中开启 `cleartextTrafficPermitted` 并配置信任锚。
 - 尚未实现：屏幕常亮、后台自动暂停、完整横竖屏全屏切换，可参照 Android 端逐项补齐。

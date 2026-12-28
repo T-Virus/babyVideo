@@ -22,11 +22,23 @@ class Prefs(context: Context) {
         get() = sp.getString(KEY_PARENT_TOKEN, "") ?: ""
         set(value) { sp.edit().putString(KEY_PARENT_TOKEN, value).apply() }
 
+    /** 本机观看进度记录（JSON map，键名与 Web / HarmonyOS 一致） */
+    var watchProgressJson: String
+        get() = sp.getString(KEY_WATCH_PROGRESS, "{}") ?: "{}"
+        set(value) { sp.edit().putString(KEY_WATCH_PROGRESS, value).commit() }
+
+    /** 播完自动下一集开关，默认开启 */
+    var autoNext: Boolean
+        get() = sp.getBoolean(KEY_AUTO_NEXT, true)
+        set(value) { sp.edit().putBoolean(KEY_AUTO_NEXT, value).commit() }
+
     companion object {
         const val DEFAULT_BASE = "http://10.0.2.2:3000"
         private const val KEY_BASE = "baby.server.base"
         private const val KEY_ADMIN_TOKEN = "baby.admin.token"
         private const val KEY_PARENT_TOKEN = "baby.parent.token"
+        private const val KEY_WATCH_PROGRESS = "baby.watch.progress"
+        private const val KEY_AUTO_NEXT = "baby.auto.next"
 
         fun normalizeBase(raw: String): String {
             var s = raw.trim()

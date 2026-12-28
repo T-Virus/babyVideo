@@ -25,6 +25,8 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -63,16 +65,18 @@ import com.babyvideo.app.data.EpisodeItem
 import com.babyvideo.app.data.fmtClock
 import com.babyvideo.app.data.fmtDuration
 import com.babyvideo.app.data.fmtMinutesCn
+import com.babyvideo.app.data.WatchProgress
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlin.math.round
+import kotlin.math.roundToInt
 
 // ============================================================
 // 播放页：
 // 1) 进入先调用 /api/gate/evaluate 做权威判定（Allow / DailyLock / OnceLimit / NotVisible）
 // 2) 已上传视频（/api/media/ 或 http(s)）走 ExoPlayer 真实播放，演示数据走封面动效模拟播放
 // 3) 计时只统计真实播放推进的时间（暂停/缓冲/跳转不计），实时上报 /api/usage
-// 4) 每日到点 / 单次到点 / 播完 → 结束页（不自动连播）
+// 4) 拖动进度 / 本地断点续播 / 自动下一集；每日与单次到点始终优先
 // ============================================================
 
 private sealed interface GateState {
@@ -116,6 +120,12 @@ fun PlayerScreen(
     val embedFallbackState = rememberUpdatedState(embedFallback)
     val showEmbed = isEmbed || (embedFallback && episode.videoEmbed.isNotEmpty())
     val real = Core.isStreamable(episode.file) && !showEmbed
+
+    // 平台内嵌无法观测 / 控制播放位置：不记录中途位置，仅在播完时标记已看完
+    fun saveProgress(posSec: Int, durSec: Int, done: Boolean = false) {
+        if (showEmbed && !done) return
+        vm.watchProgress.save(episodeId, collection.id, posSec, durSec, done)
+    }
     var orientation by remember(episodeId, episode.orientation, collection.orientation) {
         mutableStateOf(episode.orientation ?: collection.orientation)
     }
@@ -127,7 +137,20 @@ fun PlayerScreen(
 
     // 内嵌播放器需用户点击起播（满足平台自动播放策略），与 Web 端初始状态一致
     var playing by remember(episodeId, isEmbed) { mutableStateOf(!isEmbed) }
-    var progressSec by remember { mutableStateOf(0f) }
+    val savedProgress = remember(episodeId) { vm.watchProgress.get(episodeId) }
+    // 平台内嵌无法定位到上次位置，跳过断点续播
+    val resumeSec = if (!isEmbed && savedProgress != null &&
+        !vm.watchProgress.isCompleted(savedProgress) &&
+        savedProgress.posSec >= WatchProgress.RESUME_MIN_SEC
+    ) savedProgress.posSec.toFloat() else 0f
+    var progressSec by remember(episodeId) { mutableStateOf(resumeSec) }
+    var mediaDurationSec by remember(episodeId) { mutableStateOf(duration.toFloat()) }
+    var seeking by remember(episodeId) { mutableStateOf(false) }
+    val seekingState = rememberUpdatedState(seeking)
+    var resumed by remember(episodeId) { mutableStateOf(false) }
+    var completed by remember(episodeId) { mutableStateOf(false) }
+    var autoNext by remember(episodeId) { mutableStateOf(vm.watchProgress.autoNext) }
+    var resumeHint by remember(episodeId) { mutableStateOf("") }
     var mediaReady by remember { mutableStateOf(false) }
     var mediaEnded by remember { mutableStateOf(false) }
     var mediaError by remember { mutableStateOf<String?>(null) }
@@ -140,6 +163,16 @@ fun PlayerScreen(
 
     val exo: ExoPlayer? = remember(episodeId, real) {
         if (real) ExoPlayer.Builder(context).build() else null
+    }
+    val seekMax = if (real && mediaDurationSec > 0f) mediaDurationSec else duration.toFloat()
+    val canSeek = !showEmbed && (real || duration > 0)
+    val nextEp = vm.watchProgress.nextPlayable(vm.episodesOf(collection.id), episodeId)
+
+    LaunchedEffect(resumeHint) {
+        if (resumeHint.isNotEmpty()) {
+            delay(2400)
+            resumeHint = ""
+        }
     }
 
     // 1) 起播前请求服务端权威判定
@@ -184,6 +217,28 @@ fun PlayerScreen(
                     mediaReady = playbackState == Player.STATE_READY
                     buffering = playbackState == Player.STATE_BUFFERING
                     mediaEnded = playbackState == Player.STATE_ENDED
+                    if (playbackState == Player.STATE_READY && exo.duration > 0) {
+                        mediaDurationSec = exo.duration / 1000f
+                        // 元数据就绪后跳到本机上次观看位置（仅一次）
+                        if (!resumed && !showEmbed) {
+                            resumed = true
+                            val saved = vm.watchProgress.get(episodeId)
+                            if (saved != null &&
+                                !vm.watchProgress.isCompleted(saved) &&
+                                saved.posSec >= WatchProgress.RESUME_MIN_SEC
+                            ) {
+                                val target = minOf(
+                                    saved.posSec.toLong() * 1000L,
+                                    (exo.duration - 2000L).coerceAtLeast(0L)
+                                )
+                                if (target > 0) {
+                                    exo.seekTo(target)
+                                    progressSec = target / 1000f
+                                    resumeHint = "已从上次位置 ${fmtClock(saved.posSec)} 继续"
+                                }
+                            }
+                        }
+                    }
                 }
 
                 override fun onPlayerError(error: PlaybackException) {
@@ -237,22 +292,41 @@ fun PlayerScreen(
         if (gate is GateState.Allowed && exo != null) exo.playWhenReady = playing
     }
 
-    // 2) 真实视频计时：按 currentTime 前进累计观看时长
+    // 播完决策：每日/单次到点优先，否则按开关自动下一集；同时标记本机已看完
+    val onEpisodeDone: () -> Unit = {
+        if (!completed && gate is GateState.Allowed) {
+            completed = true
+            saveProgress(seekMax.roundToInt(), seekMax.roundToInt(), true)
+            if (vm.dailyLimitSec > 0 && (vm.dailyLocked || vm.remainDailySec <= 0)) {
+                onEnd("daily")
+            } else if (vm.onceLimitSec > 0 && vm.remainOnceSec <= 0) {
+                onEnd("rest")
+            } else if (autoNext && nextEp != null) {
+                onSwitch(nextEp.id)
+            } else {
+                onEnd("done")
+            }
+        }
+    }
+
+    // 2) 真实视频计时：按 currentTime 前进累计观看时长；拖动期间不计入时长
     LaunchedEffect(gate, exo) {
         val player = exo ?: return@LaunchedEffect
         if (gate !is GateState.Allowed) return@LaunchedEffect
-        var lastPos = 0L
+        var lastPos = player.currentPosition
         var acc = 0.0
+        var lastSave = 0L
         try {
             while (isActive) {
                 delay(250)
                 val posMs = player.currentPosition
                 val delta = (posMs - lastPos) / 1000.0
                 lastPos = posMs
-                progressSec = posMs / 1000f
+                if (player.duration > 0) mediaDurationSec = player.duration / 1000f
+                if (!seekingState.value) progressSec = posMs / 1000f
                 val st = player.playbackState
                 val counting = (player.isPlaying && st == Player.STATE_READY) || st == Player.STATE_ENDED
-                if (!counting) continue
+                if (!counting || seekingState.value) continue
                 if (delta <= 0.0 || delta > 1.5) continue
                 acc += delta
                 val whole = acc.toInt()
@@ -260,28 +334,43 @@ fun PlayerScreen(
                     acc -= whole
                     vm.reportUsage(whole)
                 }
+                val now = System.currentTimeMillis()
+                if (now - lastSave >= 3000) {
+                    lastSave = now
+                    val durSec = if (player.duration > 0) player.duration / 1000f else seekMax
+                    saveProgress((posMs / 1000f).roundToInt(), durSec.roundToInt())
+                }
             }
         } finally {
             // 离开或切集时结算不足 1 秒的尾数
             val tail = round(acc).toInt()
             if (tail > 0) vm.reportUsage(tail)
+            val durSec = if (player.duration > 0) player.duration / 1000f else seekMax
+            if (!completed) saveProgress(progressSec.roundToInt(), durSec.roundToInt())
         }
     }
 
     // 3) 模拟播放计时（演示数据）：每秒推进 1 秒
     LaunchedEffect(gate, exo) {
         if (exo != null || gate !is GateState.Allowed) return@LaunchedEffect
+        var lastSave = 0L
         while (isActive) {
             delay(1000)
             if (!playing) continue
             if (progressSec >= duration.toFloat()) break
             progressSec += 1f
             vm.reportUsage(1)
+            val now = System.currentTimeMillis()
+            if (now - lastSave >= 3000) {
+                lastSave = now
+                saveProgress(progressSec.roundToInt(), duration)
+            }
         }
+        if (!completed) saveProgress(progressSec.roundToInt(), duration)
     }
 
-    // 4) 闸门到点 / 播完 → 结束页
-    LaunchedEffect(gate, progressSec, mediaEnded, vm.dailyUsedSec, vm.sessionUsedSec, vm.dailyLocked) {
+    // 4) 闸门到点 / 播完 → 结束页或自动下一集
+    LaunchedEffect(gate, progressSec, mediaEnded, vm.dailyUsedSec, vm.sessionUsedSec, vm.dailyLocked, onEpisodeDone) {
         if (gate !is GateState.Allowed || navigated) return@LaunchedEffect
         when {
             vm.dailyLimitSec > 0 && (vm.dailyLocked || vm.remainDailySec <= 0) -> {
@@ -294,7 +383,7 @@ fun PlayerScreen(
             }
             (real && mediaEnded) || (!real && duration > 0 && progressSec >= duration.toFloat()) -> {
                 navigated = true
-                onEnd("done")
+                onEpisodeDone()
             }
         }
     }
@@ -310,6 +399,9 @@ fun PlayerScreen(
 
     val onToggle: () -> Unit = {
         if (real && mediaError != null) {
+            // 重试前保存当前位置，重新装载后由 STATE_READY 按断点续播跳回
+            if (!completed) saveProgress(progressSec.roundToInt(), seekMax.roundToInt())
+            resumed = false
             playing = true
             mediaError = null
             // 直连也失败时重试先回到服务端代理（服务端可能已恢复）
@@ -453,17 +545,41 @@ fun PlayerScreen(
                                             fontWeight = FontWeight.SemiBold
                                         )
                                         Spacer(Modifier.width(10.dp))
-                                        KidProgress(
-                                            progress = if (duration > 0) progressSec / duration else 0f,
-                                            modifier = Modifier.weight(1f),
-                                            track = Color.White.copy(alpha = 0.2f),
-                                            start = BrandBlue,
-                                            end = BrandBlue,
-                                            height = 8.dp,
-                                        )
+                                        if (canSeek) {
+                                            val maxSec = seekMax.coerceAtLeast(1f)
+                                            Slider(
+                                                value = progressSec.coerceIn(0f, maxSec),
+                                                onValueChange = { v ->
+                                                    seeking = true
+                                                    progressSec = v.coerceIn(0f, maxSec)
+                                                },
+                                                onValueChangeFinished = {
+                                                    seeking = false
+                                                    // 拖动过程中只更新展示值，松手后再真正跳转，避免高频 seek
+                                                    exo?.seekTo((progressSec * 1000f).toLong())
+                                                    saveProgress(progressSec.roundToInt(), seekMax.roundToInt())
+                                                },
+                                                valueRange = 0f..maxSec,
+                                                colors = SliderDefaults.colors(
+                                                    thumbColor = Color.White,
+                                                    activeTrackColor = BrandBlue,
+                                                    inactiveTrackColor = Color.White.copy(alpha = 0.22f),
+                                                ),
+                                                modifier = Modifier.weight(1f).height(36.dp),
+                                            )
+                                        } else {
+                                            KidProgress(
+                                                progress = if (duration > 0) progressSec / duration else 0f,
+                                                modifier = Modifier.weight(1f),
+                                                track = Color.White.copy(alpha = 0.2f),
+                                                start = BrandBlue,
+                                                end = BrandBlue,
+                                                height = 8.dp,
+                                            )
+                                        }
                                         Spacer(Modifier.width(10.dp))
                                         Text(
-                                            fmtClock(duration),
+                                            fmtClock(seekMax.roundToInt()),
                                             color = Color.White.copy(alpha = 0.85f),
                                             fontSize = 14.sp,
                                             fontWeight = FontWeight.SemiBold
@@ -500,6 +616,25 @@ fun PlayerScreen(
                                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                         Box(
                                             Modifier.clip(RoundedCornerShape(12.dp))
+                                                .background(
+                                                    if (autoNext) BrandBlue.copy(alpha = 0.28f)
+                                                    else Color.White.copy(alpha = 0.1f)
+                                                )
+                                                .clickable {
+                                                    autoNext = !autoNext
+                                                    vm.watchProgress.autoNext = autoNext
+                                                }
+                                                .padding(horizontal = 10.dp, vertical = 5.dp)
+                                        ) {
+                                            Text(
+                                                "⏭ 自动下一集 ${if (autoNext) "开" else "关"}",
+                                                color = Color.White,
+                                                fontSize = 13.sp,
+                                                fontWeight = FontWeight.SemiBold
+                                            )
+                                        }
+                                        Box(
+                                            Modifier.clip(RoundedCornerShape(12.dp))
                                                 .background(Color.White.copy(alpha = 0.1f))
                                                 .padding(horizontal = 10.dp, vertical = 5.dp)
                                         ) {
@@ -530,11 +665,26 @@ fun PlayerScreen(
                 }
             }
         }
+        if (resumeHint.isNotEmpty()) {
+            Box(
+                Modifier.fillMaxSize().padding(24.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Box(
+                    Modifier.clip(RoundedCornerShape(18.dp))
+                        .background(Color.Black.copy(alpha = 0.75f))
+                        .padding(horizontal = 20.dp, vertical = 12.dp)
+                ) {
+                    Text(resumeHint, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                }
+            }
+        }
         if (showEpisodes) {
             EpisodeSheet(
                 vm = vm,
                 collection = collection,
                 currentId = episodeId,
+                autoNext = autoNext,
                 onClose = { showEpisodes = false },
                 onPick = { eid ->
                     showEpisodes = false
@@ -550,6 +700,7 @@ private fun EpisodeSheet(
     vm: BabyViewModel,
     collection: CollectionItem,
     currentId: String,
+    autoNext: Boolean,
     onClose: () -> Unit,
     onPick: (String) -> Unit,
 ) {
@@ -574,7 +725,11 @@ private fun EpisodeSheet(
                 Column(Modifier.weight(1f)) {
                     Text("选集", fontSize = 14.sp, color = MutedColor, fontWeight = FontWeight.SemiBold)
                     Text(collection.title, fontSize = 20.sp, color = InkColor, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text("共 ${eps.size} 集 · 点击分集立即切换", fontSize = 14.sp, color = SubColor, fontWeight = FontWeight.SemiBold)
+                    Text(
+                        "共 ${eps.size} 集 · 点击分集立即切换" +
+                            if (autoNext) " · 播完自动下一集" else " · 自动下一集已关闭",
+                        fontSize = 14.sp, color = SubColor, fontWeight = FontWeight.SemiBold
+                    )
                 }
                 Box(
                     Modifier.size(48.dp).clip(CircleShape).background(Color(0xFFF1F5F9)).clickable { onClose() },
