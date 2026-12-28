@@ -58,6 +58,7 @@ export struct PlayerView {
   @State mediaError: string = '';
   @State videoSrc: string = '';
   @State directFallback: boolean = false;
+  @State embedFallback: boolean = false;
   @State localDailyUsed: number = 0;
   @State localSessionUsed: number = 0;
   @State dailyLimitSec: number = 0;
@@ -92,10 +93,14 @@ export struct PlayerView {
   }
 
   // 平台内嵌视频（B站 / YouTube / 腾讯 / 优酷 / 土豆 / 抖音等）走纯净 WebView，与 Web / Android 端一致
+  // 代理与直连均失败时同样回退到纯净内嵌
   private isEmbed(): boolean {
     const kind: string | undefined = this.episode.videoKind;
     const embed: string | undefined = this.episode.videoEmbed;
-    return kind !== undefined && kind === 'embed' && embed !== undefined && embed.length > 0;
+    if (embed === undefined || embed.length === 0) {
+      return false;
+    }
+    return kind === 'embed' || this.embedFallback;
   }
 
   private isReal(): boolean {
@@ -370,6 +375,7 @@ export struct PlayerView {
       this.mediaReady = false;
       // 直连也失败时重试先回到服务端代理（服务端可能已恢复）
       this.directFallback = false;
+      this.embedFallback = false;
       const base: string = this.realUrl();
       const sep: string = base.indexOf('?') >= 0 ? '&' : '?';
       this.videoSrc = base + sep + 'r=' + Date.now().toString();
@@ -396,6 +402,15 @@ export struct PlayerView {
       if (this.playing) {
         this.videoController.start();
       }
+      return;
+    }
+    // 代理与直连均失败：有内嵌地址则回退纯净内嵌（与 Web / Android 端一致）
+    const embed: string = this.episode.videoEmbed ?? '';
+    if (!this.embedFallback && (this.episode.videoKind ?? '') !== 'embed' && embed.length > 0) {
+      this.embedFallback = true;
+      this.playing = false;
+      this.mediaError = '';
+      this.mediaReady = false;
       return;
     }
     this.mediaError = '视频加载失败';

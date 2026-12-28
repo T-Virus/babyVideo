@@ -14,6 +14,7 @@ import {
   updateCollection,
 } from "@/lib/server/db";
 import {
+  assignBulkImportNumbers,
   BULK_IMPORT_MAX_ITEMS,
   BULK_IMPORT_MAX_RAW,
   inferCollectionTitle,
@@ -106,13 +107,21 @@ export async function POST(req: Request) {
 
   const resolveVideos = body.resolveVideos !== false;
   const skipDuplicates = body.skipDuplicates !== false;
+  const allEpisodes = listEpisodes();
   const existingUrls = new Set(
-    listEpisodes()
+    allEpisodes
       .map((e) => e.videoUrl)
       .filter((u): u is string => Boolean(u))
   );
+  // 缺少集数的条目按列表顺序自增；导入已有合集时接续该合集已有最大集数
+  const targetMaxNo = collection
+    ? allEpisodes
+        .filter((e) => e.collectionId === collection!.id)
+        .reduce((max, e) => Math.max(max, e.no), 0)
+    : 0;
+  const numberedItems = assignBulkImportNumbers(items, targetMaxNo);
 
-  const toImport = items.filter((item) => {
+  const toImport = numberedItems.filter((item) => {
     if (!skipDuplicates) return true;
     if (existingUrls.has(item.url)) return false;
     existingUrls.add(item.url);
@@ -140,7 +149,7 @@ export async function POST(req: Request) {
 
   const importUrls = new Set(toImport.map((item) => item.url));
   const details: BulkImportDetail[] = [];
-  for (const item of items) {
+  for (const item of numberedItems) {
     if (skipDuplicates && !importUrls.has(item.url)) {
       details.push({ url: item.url, title: item.title, status: "skipped", reason: "已存在相同视频链接" });
     }
@@ -154,8 +163,8 @@ export async function POST(req: Request) {
     try {
       const input = parseEpisodeInput({
         collectionId: collection.id,
-        no: item.no ?? i + 1,
-        title: item.title || item.fullTitle || `第 ${i + 1} 集`,
+        no: item.no,
+        title: item.title || item.fullTitle || `第 ${item.no} 集`,
         duration:
           resolved?.durationSec && resolved.durationSec > 0
             ? resolved.durationSec

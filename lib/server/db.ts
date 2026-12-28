@@ -388,6 +388,48 @@ export function deleteEpisode(id: string): boolean {
   return Number(info.changes) > 0;
 }
 
+/** 批量删除合集（级联清理其下分集），单事务完成 */
+export function deleteCollections(ids: string[]): number {
+  const unique = [...new Set(ids.map((s) => s.trim()).filter(Boolean))];
+  if (unique.length === 0) return 0;
+  const db = getDb();
+  db.exec("BEGIN");
+  try {
+    const delEps = db.prepare("DELETE FROM episodes WHERE collection_id = ?");
+    const delCol = db.prepare("DELETE FROM collections WHERE id = ?");
+    let deleted = 0;
+    for (const id of unique) {
+      delEps.run(id);
+      if (Number(delCol.run(id).changes) > 0) deleted += 1;
+    }
+    db.exec("COMMIT");
+    return deleted;
+  } catch (e) {
+    db.exec("ROLLBACK");
+    throw e;
+  }
+}
+
+/** 批量删除分集，单事务完成 */
+export function deleteEpisodes(ids: string[]): number {
+  const unique = [...new Set(ids.map((s) => s.trim()).filter(Boolean))];
+  if (unique.length === 0) return 0;
+  const db = getDb();
+  db.exec("BEGIN");
+  try {
+    const stmt = db.prepare("DELETE FROM episodes WHERE id = ?");
+    let deleted = 0;
+    for (const id of unique) {
+      if (Number(stmt.run(id).changes) > 0) deleted += 1;
+    }
+    db.exec("COMMIT");
+    return deleted;
+  } catch (e) {
+    db.exec("ROLLBACK");
+    throw e;
+  }
+}
+
 // ---------- 设置与用量 ----------
 export function getSettings(deviceId: string = DEFAULT_DEVICE_ID): SettingsRow {
   const row = getDb().prepare("SELECT * FROM settings WHERE device_id = ?").get(deviceId) as

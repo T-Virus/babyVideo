@@ -226,8 +226,9 @@ function detectPlatform(u: URL): PlatformHint {
     hostIs(host, "cntv.com")
   ) {
     const queryGuid = u.searchParams.get("guid") || u.searchParams.get("pid") || "";
+    // 央视视频信息接口对 GUID 大小写敏感（老视频 GUID 含大写字母），必须保留原始写法
     if (/^[0-9a-f]{32}$/i.test(queryGuid)) {
-      return { platform: "cctv", cctvGuid: queryGuid.toLowerCase(), page };
+      return { platform: "cctv", cctvGuid: queryGuid, page };
     }
     const vid =
       pathname.match(/VID[A-Za-z0-9]{10,}/i)?.[0] ||
@@ -706,10 +707,9 @@ async function resolveCctv(
       }
       const html = (await readLimited(res, MAX_HTML_BYTES)).toString("utf8");
       // 只认 var guid = "<32位hex>"：parentGuid 是整期节目，guid_Ad_VideoCode 是广告位变量
+      // 保留原始大小写：央视 getHttpVideoInfo.do 对 pid 大小写敏感
       guid =
-        html
-          .match(/\bvar\s+guid\s*=\s*["']([0-9a-f]{32})["']/i)?.[1]
-          ?.toLowerCase() || "";
+        html.match(/\bvar\s+guid\s*=\s*["']([0-9a-f]{32})["']/i)?.[1] || "";
     } catch {
       return null;
     }

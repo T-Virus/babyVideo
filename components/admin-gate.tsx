@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { useParentAuth } from "@/lib/parent-auth";
+import { Modal } from "@/components/modal";
 
 export function AdminGate({ children }: { children: ReactNode }) {
   const { authenticated, loading, login } = useParentAuth();
@@ -117,15 +118,27 @@ export function ParentPinPanel({ onClose }: { onClose: () => void }) {
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-      <div className="w-full max-w-md rounded-2xl bg-white p-6">
-        <div className="flex items-center justify-between">
-          <h2 className="text-lg font-extrabold text-slate-800">🔑 家长中心密码</h2>
-          <button onClick={onClose} className="text-slate-400 hover:text-slate-600 text-xl">
-            ×
+    <Modal
+      size="md"
+      zIndex={50}
+      backdrop="bg-black/40"
+      panelClassName="rounded-2xl"
+      title="🔑 家长中心密码"
+      ariaLabel="家长中心密码"
+      onClose={onClose}
+      footer={
+        <div className="px-6 py-4 border-t border-slate-100 bg-slate-50/70 flex items-center justify-end">
+          <button
+            type="button"
+            onClick={onClose}
+            className="h-10 px-5 rounded-xl border border-slate-200 bg-white text-slate-500 text-sm font-bold hover:bg-slate-50 transition"
+          >
+            取消
           </button>
         </div>
-        <p className="mt-1 text-xs text-slate-500 leading-relaxed">
+      }
+    >
+        <p className="text-xs text-slate-500 leading-relaxed">
           {configured
             ? "当前已开启家长中心访问密码，三端进入家长中心均需输入；忘记密码可凭后台授权在此直接重设。"
             : "设置 6~32 位访问密码后，小朋友需输入密码才能进入宝宝端家长中心；也可在家长中心内自行设置/修改。"}
@@ -172,7 +185,6 @@ export function ParentPinPanel({ onClose }: { onClose: () => void }) {
             </button>
           )}
         </div>
-      </div>
-    </div>
+    </Modal>
   );
 }

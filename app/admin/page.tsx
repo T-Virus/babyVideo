@@ -13,13 +13,16 @@ import {
   type Zone,
 } from "@/lib/data";
 import { useContent } from "@/lib/content-context";
+import { apiJson, apiRequest } from "@/lib/client-api";
 import { Cover } from "@/components/Cover";
+import { Pagination } from "@/components/pagination";
 import { CollectionForm, EpisodeForm } from "@/components/admin-forms";
 import { BulkImportModal } from "@/components/bulk-import";
 import { SelectMenu } from "@/components/select-menu";
 import { AdminGate, ParentPinPanel } from "@/components/admin-gate";
 import { ParentPinGate } from "@/components/parent-pin-gate";
 import { VideoPreviewModal } from "@/components/video-preview";
+import { Modal } from "@/components/modal";
 import { useParentAuth } from "@/lib/parent-auth";
 
 const ZONE_COLOR: Record<Zone, string> = {
@@ -38,6 +41,33 @@ type ConfirmState = {
   danger?: boolean;
   onConfirm: () => void;
 } | null;
+
+function Checkbox({
+  checked,
+  indeterminate,
+  onChange,
+  ariaLabel,
+}: {
+  checked: boolean;
+  indeterminate?: boolean;
+  onChange: () => void;
+  ariaLabel: string;
+}) {
+  const ref = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (ref.current) ref.current.indeterminate = Boolean(indeterminate) && !checked;
+  }, [indeterminate, checked]);
+  return (
+    <input
+      ref={ref}
+      type="checkbox"
+      checked={checked}
+      onChange={onChange}
+      aria-label={ariaLabel}
+      className="w-4 h-4 rounded border-slate-300 accent-blue-500 cursor-pointer align-middle"
+    />
+  );
+}
 
 function AdminConsole() {
   const {
@@ -78,6 +108,9 @@ function AdminConsole() {
   const [confirmState, setConfirmState] = useState<ConfirmState>(null);
   const [previewEp, setPreviewEp] = useState<Episode | null>(null);
   const [apiError, setApiError] = useState("");
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(20);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const searchRef = useRef<HTMLInputElement>(null);
 
   const runApi = (fn: () => Promise<unknown>, onDone?: () => void) => {
@@ -182,11 +215,76 @@ function AdminConsole() {
   );
 
   const filtered = tab === "collections" ? visibleCollections : visibleEpisodes;
+  const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
+  const safePage = Math.min(Math.max(1, page), totalPages);
+  const pageItems = filtered.slice((safePage - 1) * pageSize, safePage * pageSize);
+  const pageAllSelected =
+    pageItems.length > 0 && pageItems.every((it) => selectedIds.has(it.id));
+  const pageSomeSelected = pageItems.some((it) => selectedIds.has(it.id));
   const hasFilter =
     q.trim() !== "" ||
     activeCat !== "all" ||
     collectionFilter !== "all" ||
     bindFilter !== "all";
+
+  // 切换视图、筛选条件或每页条数时回到第一页并清空勾选，避免误删隐藏条目
+  useEffect(() => {
+    setPage(1);
+    setSelectedIds(new Set());
+  }, [tab, q, activeCat, collectionFilter, bindFilter, pageSize]);
+
+  useEffect(() => {
+    if (page > totalPages) setPage(totalPages);
+  }, [page, totalPages]);
+
+  const toggleSelect = (id: string) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  const toggleSelectPage = () => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (pageAllSelected) pageItems.forEach((it) => next.delete(it.id));
+      else pageItems.forEach((it) => next.add(it.id));
+      return next;
+    });
+  };
+
+  const onBatchDelete = () => {
+    const ids = [...selectedIds];
+    if (ids.length === 0) return;
+    const isCol = tab === "collections";
+    const idSet = new Set(ids);
+    const affectedEps = isCol
+      ? episodes.filter((e) => idSet.has(e.collectionId)).length
+      : 0;
+    setConfirmState({
+      title: `批量删除${isCol ? "合集" : "分集"}`,
+      desc: `确定删除已选中的 ${ids.length} 个${isCol ? "合集" : "分集"}吗？`,
+      detail: isCol
+        ? `其下 ${affectedEps} 个分集及已绑定的视频信息会一并删除，删除后不可恢复。`
+        : "已绑定的视频信息（本地文件或外链配置）会一并移除，删除后不可恢复。",
+      confirmLabel: `确认删除 ${ids.length} 项`,
+      danger: true,
+      onConfirm: () =>
+        runApi(async () => {
+          await apiRequest(
+            "/api/admin/batch-delete",
+            apiJson("POST", {
+              type: isCol ? "collections" : "episodes",
+              ids,
+            })
+          );
+          await refresh();
+          setSelectedIds(new Set());
+        }),
+    });
+  };
 
   const clearFilters = () => {
     setQ("");
@@ -215,7 +313,9 @@ function AdminConsole() {
       (collectionFilter !== "all" ? collectionFilter : "") ||
       visibleCollections[0]?.id ||
       collections[0]?.id;
-    const nextNo = cid ? episodesOf(cid).length + 1 : 1;
+    const nextNo = cid
+      ? episodesOf(cid).reduce((max, e) => Math.max(max, e.no), 0) + 1
+      : 1;
     setEpForm({ open: true, defaultCollectionId: cid, defaultNo: nextNo });
   };
 
@@ -499,11 +599,40 @@ function AdminConsole() {
                   )}
                   {q.trim() && <> · 关键词「{q.trim()}」</>}
                 </span>
-                <span className="hidden sm:inline">
-                  {tab === "collections"
-                    ? "点击「加集」为合集添加分集视频"
-                    : "点击「绑定视频」上传本地文件或接入外链"}
-                </span>
+                <div className="flex items-center gap-2 flex-wrap">
+                  {filtered.length > 0 && (
+                    <button
+                      onClick={toggleSelectPage}
+                      className="h-8 px-2.5 rounded-lg text-xs font-bold text-slate-500 hover:bg-slate-200/70 transition whitespace-nowrap"
+                    >
+                      {pageAllSelected ? "取消本页全选" : "全选本页"}
+                    </button>
+                  )}
+                  {selectedIds.size > 0 && (
+                    <>
+                      <span className="px-2 py-1 rounded-lg bg-blue-50 text-blue-600 font-bold whitespace-nowrap">
+                        已选 {selectedIds.size} 项
+                      </span>
+                      <button
+                        onClick={onBatchDelete}
+                        className="h-8 px-3 rounded-lg bg-red-500 text-white text-xs font-bold hover:bg-red-600 transition whitespace-nowrap"
+                      >
+                        🗑️ 批量删除
+                      </button>
+                      <button
+                        onClick={() => setSelectedIds(new Set())}
+                        className="h-8 px-2 rounded-lg text-xs font-bold text-slate-400 hover:text-slate-600 whitespace-nowrap"
+                      >
+                        清空选择
+                      </button>
+                    </>
+                  )}
+                  <span className="hidden xl:inline">
+                    {tab === "collections"
+                      ? "点击「加集」为合集添加分集视频"
+                      : "点击「绑定视频」上传本地文件或接入外链"}
+                  </span>
+                </div>
               </div>
 
               {/* 列表滚动区：仅列表行滚动，上方工具栏与表头保持固定 */}
@@ -514,6 +643,14 @@ function AdminConsole() {
                   <table className="w-full text-sm min-w-[780px]">
                     <thead className="sticky top-0 z-10 bg-white shadow-[0_1px_0_#f1f5f9]">
                       <tr className="text-left text-[11px] text-slate-400 bg-white border-b border-slate-100">
+                        <th className="px-3 py-3 w-10">
+                          <Checkbox
+                            checked={pageAllSelected}
+                            indeterminate={pageSomeSelected}
+                            onChange={toggleSelectPage}
+                            ariaLabel="全选本页合集"
+                          />
+                        </th>
                         <th className="px-4 py-3 font-bold">封面 / 合集</th>
                         <th className="px-4 py-3 font-bold">分类</th>
                         <th className="px-4 py-3 font-bold">分区</th>
@@ -524,14 +661,24 @@ function AdminConsole() {
                       </tr>
                     </thead>
                     <tbody>
-                      {visibleCollections.map((c) => {
+                      {(pageItems as Collection[]).map((c) => {
                         const eps = episodesOf(c.id);
                         const n = boundCountOf(c.id);
+                        const checked = selectedIds.has(c.id);
                         return (
                           <tr
                             key={c.id}
-                            className="border-b border-slate-50 hover:bg-orange-50/30 transition"
+                            className={`border-b border-slate-50 transition ${
+                              checked ? "bg-blue-50/70" : "hover:bg-orange-50/30"
+                            }`}
                           >
+                            <td className="px-3 py-3">
+                              <Checkbox
+                                checked={checked}
+                                onChange={() => toggleSelect(c.id)}
+                                ariaLabel={`选择合集 ${c.title}`}
+                              />
+                            </td>
                             <td className="px-4 py-3">
                               <div className="flex items-center gap-3">
                                 <div
@@ -652,6 +799,14 @@ function AdminConsole() {
                   <table className="w-full text-sm min-w-[760px]">
                     <thead className="sticky top-0 z-10 bg-white shadow-[0_1px_0_#f1f5f9]">
                       <tr className="text-left text-[11px] text-slate-400 bg-white border-b border-slate-100">
+                        <th className="px-3 py-3 w-10">
+                          <Checkbox
+                            checked={pageAllSelected}
+                            indeterminate={pageSomeSelected}
+                            onChange={toggleSelectPage}
+                            ariaLabel="全选本页分集"
+                          />
+                        </th>
                         <th className="px-4 py-3 font-bold">封面 / 分集</th>
                         <th className="px-4 py-3 font-bold">所属合集</th>
                         <th className="px-4 py-3 font-bold">时长</th>
@@ -661,21 +816,31 @@ function AdminConsole() {
                       </tr>
                     </thead>
                     <tbody>
-                      {visibleEpisodes.map((e) => {
+                      {(pageItems as Episode[]).map((e) => {
                         const c = collections.find(
                           (x) => x.id === e.collectionId
                         );
                         if (!c) return null;
                         const canPlay = Boolean(e.file && e.playable);
+                        const checked = selectedIds.has(e.id);
                         return (
                           <tr
                             key={e.id}
                             className={`border-b border-slate-50 transition ${
-                              canPlay
+                              checked
+                                ? "bg-blue-50/70"
+                                : canPlay
                                 ? "hover:bg-blue-50/30"
                                 : "bg-amber-50/20 hover:bg-amber-50/50"
                             }`}
                           >
+                            <td className="px-3 py-3">
+                              <Checkbox
+                                checked={checked}
+                                onChange={() => toggleSelect(e.id)}
+                                ariaLabel={`选择第 ${e.no} 集 ${e.title}`}
+                              />
+                            </td>
                             <td className="px-4 py-3">
                               <div className="flex items-center gap-3">
                                 <button
@@ -813,15 +978,25 @@ function AdminConsole() {
               {/* 窄屏卡片列表：320px ~ 1023px 自适应，无需横向滚动 */}
               <div className="lg:hidden p-3 space-y-3">
                 {tab === "collections"
-                  ? visibleCollections.map((c) => {
+                  ? (pageItems as Collection[]).map((c) => {
                       const eps = episodesOf(c.id);
                       const n = boundCountOf(c.id);
+                      const checked = selectedIds.has(c.id);
                       return (
                         <div
                           key={c.id}
-                          className="rounded-xl border border-slate-200/80 bg-white p-3"
+                          className={`rounded-xl border p-3 ${
+                            checked
+                              ? "border-blue-300 bg-blue-50/60"
+                              : "border-slate-200/80 bg-white"
+                          }`}
                         >
-                          <div className="flex items-start gap-3">
+                          <div className="flex items-start gap-2.5">
+                            <Checkbox
+                              checked={checked}
+                              onChange={() => toggleSelect(c.id)}
+                              ariaLabel={`选择合集 ${c.title}`}
+                            />
                             <div
                               className={`${
                                 c.orientation === "portrait" ? "w-14" : "w-24"
@@ -923,20 +1098,28 @@ function AdminConsole() {
                         </div>
                       );
                     })
-                  : visibleEpisodes.map((e) => {
+                  : (pageItems as Episode[]).map((e) => {
                       const c = collections.find((x) => x.id === e.collectionId);
                       if (!c) return null;
                       const canPlay = Boolean(e.file && e.playable);
+                      const checked = selectedIds.has(e.id);
                       return (
                         <div
                           key={e.id}
                           className={`rounded-xl border p-3 ${
-                            canPlay
+                            checked
+                              ? "border-blue-300 bg-blue-50/60"
+                              : canPlay
                               ? "border-slate-200/80 bg-white"
                               : "border-amber-200 bg-amber-50/40"
                           }`}
                         >
-                          <div className="flex items-start gap-3">
+                          <div className="flex items-start gap-2.5">
+                            <Checkbox
+                              checked={checked}
+                              onChange={() => toggleSelect(e.id)}
+                              ariaLabel={`选择第 ${e.no} 集 ${e.title}`}
+                            />
                             <button
                               onClick={() => setPreviewEp(e)}
                               title="多尺寸预览"
@@ -1113,6 +1296,14 @@ function AdminConsole() {
                 </div>
               )}
               </div>
+
+              <Pagination
+                total={filtered.length}
+                page={safePage}
+                pageSize={pageSize}
+                onPage={setPage}
+                onPageSize={setPageSize}
+              />
             </div>
           </section>
       </div>
@@ -1192,59 +1383,29 @@ function ConfirmDialog({
   state: NonNullable<ConfirmState>;
   onClose: () => void;
 }) {
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
-
   const danger = state.danger !== false;
 
   return (
-    <div
-      className="fixed inset-0 z-[70] bg-slate-900/55 backdrop-blur-[2px] flex items-center justify-center p-4"
-      onClick={onClose}
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="confirm-title"
-    >
-      <div
-        className="bg-white rounded-2xl w-full max-w-sm animate-pop overflow-hidden"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="p-6 pb-4 text-center">
-          <div
-            className={`w-14 h-14 mx-auto mb-4 rounded-2xl flex items-center justify-center text-2xl ${
-              danger ? "bg-red-50 text-red-500" : "bg-orange-50 text-orange-500"
-            }`}
-          >
-            {danger ? "🗑️" : "📁"}
-          </div>
-          <h3
-            id="confirm-title"
-            className="text-lg font-extrabold text-slate-800"
-          >
-            {state.title}
-          </h3>
-          <p className="text-sm text-slate-600 mt-2 leading-relaxed">
-            {state.desc}
-          </p>
-          {state.detail && (
-            <p className="text-xs text-slate-400 mt-2 leading-relaxed">
-              {state.detail}
-            </p>
-          )}
-        </div>
+    <Modal
+      size="sm"
+      zIndex={70}
+      backdrop="bg-slate-900/55 backdrop-blur-[2px]"
+      panelClassName="rounded-2xl"
+      contentClassName="p-6 pb-4 text-center"
+      title={state.title}
+      ariaLabel={state.title}
+      onClose={onClose}
+      footer={
         <div className="px-6 py-4 bg-slate-50/70 border-t border-slate-100 flex items-center gap-2.5">
           <button
+            type="button"
             onClick={onClose}
             className="flex-1 h-10 rounded-xl border border-slate-200 bg-white text-slate-600 text-sm font-bold hover:bg-slate-50 transition"
           >
             取消
           </button>
           <button
+            type="button"
             onClick={() => {
               state.onConfirm();
               onClose();
@@ -1258,8 +1419,22 @@ function ConfirmDialog({
             {state.confirmLabel}
           </button>
         </div>
+      }
+    >
+      <div
+        className={`w-14 h-14 mx-auto mb-4 rounded-2xl flex items-center justify-center text-2xl ${
+          danger ? "bg-red-50 text-red-500" : "bg-orange-50 text-orange-500"
+        }`}
+      >
+        {danger ? "🗑️" : "📁"}
       </div>
-    </div>
+      <p className="text-sm text-slate-600 leading-relaxed">{state.desc}</p>
+      {state.detail && (
+        <p className="text-xs text-slate-400 mt-2 leading-relaxed">
+          {state.detail}
+        </p>
+      )}
+    </Modal>
   );
 }
 

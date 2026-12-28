@@ -305,3 +305,33 @@ export function inferCollectionTitle(items: ParsedImportItem[]): string {
   }
   return "";
 }
+
+/**
+ * 按列表顺序为缺少集数的条目分配自增序号。
+ * - 已有明确集数的条目保留原值，并让后续自增从其之后继续；
+ * - 导入已有合集时传入 existingMaxNo，避免与已有分集序号冲突；
+ * - 同一批次内不会分配重复序号。
+ */
+export function assignBulkImportNumbers<T extends { no: number | null }>(
+  items: T[],
+  existingMaxNo = 0
+): Array<T & { no: number }> {
+  let cursor = Number.isFinite(existingMaxNo) ? Math.max(0, Math.floor(existingMaxNo)) : 0;
+  const used = new Set<number>();
+  return items.map((item) => {
+    const explicit =
+      Number.isInteger(item.no) && (item.no as number) > 0
+        ? (item.no as number)
+        : null;
+    if (explicit !== null) {
+      cursor = Math.max(cursor, explicit);
+      used.add(explicit);
+      return { ...item, no: explicit };
+    }
+    let next = cursor + 1;
+    while (used.has(next)) next += 1;
+    cursor = next;
+    used.add(next);
+    return { ...item, no: next };
+  });
+}

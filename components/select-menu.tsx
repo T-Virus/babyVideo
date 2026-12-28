@@ -56,9 +56,9 @@ export function SelectMenu({
       )
     : options;
 
-  const openPanel = () => {
+  const computePos = (): MenuPos | null => {
     const el = triggerRef.current;
-    if (!el) return;
+    if (!el) return null;
     const r = el.getBoundingClientRect();
     const margin = 10;
     const gap = 6;
@@ -68,14 +68,20 @@ export function SelectMenu({
     const above = r.top - margin - gap;
     const up = below < 180 && above > below;
     const maxHeight = Math.min(272, Math.max(80, up ? above : below));
-    setPos({
+    return {
       top: up ? r.top - gap - maxHeight : r.bottom + gap,
       left,
       width,
       maxHeight,
       up,
       triggerTop: r.top,
-    });
+    };
+  };
+
+  const openPanel = () => {
+    const next = computePos();
+    if (!next) return;
+    setPos(next);
     setKw("");
     setOpen(true);
   };
@@ -93,33 +99,25 @@ export function SelectMenu({
   useEffect(() => {
     if (!open) return;
     const t = setTimeout(() => searchRef.current?.focus({ preventScroll: true }), 30);
-    const onDown = (e: MouseEvent) => {
-      const target = e.target as Node;
-      if (
-        !triggerRef.current?.contains(target) &&
-        !panelRef.current?.contains(target)
-      ) {
-        setOpen(false);
-      }
-    };
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setOpen(false);
-    };
-    const onScroll = (e: Event) => {
+    // 点击空白处 / Esc 均不关闭；滚动与缩放时跟随触发按钮重新定位
+    let raf = 0;
+    const onViewportChange = (e: Event) => {
       if (panelRef.current?.contains(e.target as Node)) return;
-      setOpen(false);
+      if (raf) return;
+      raf = requestAnimationFrame(() => {
+        raf = 0;
+        setPos(computePos());
+      });
     };
-    document.addEventListener("mousedown", onDown);
-    document.addEventListener("keydown", onKey);
-    window.addEventListener("scroll", onScroll, true);
-    window.addEventListener("resize", onScroll);
+    window.addEventListener("scroll", onViewportChange, true);
+    window.addEventListener("resize", onViewportChange);
     return () => {
       clearTimeout(t);
-      document.removeEventListener("mousedown", onDown);
-      document.removeEventListener("keydown", onKey);
-      window.removeEventListener("scroll", onScroll, true);
-      window.removeEventListener("resize", onScroll);
+      if (raf) cancelAnimationFrame(raf);
+      window.removeEventListener("scroll", onViewportChange, true);
+      window.removeEventListener("resize", onViewportChange);
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 
   return (
@@ -181,9 +179,9 @@ export function SelectMenu({
           }}
           className="z-[90] bg-white rounded-2xl border border-slate-200/90 shadow-[0_18px_44px_-12px_rgba(15,23,42,0.25)] overflow-hidden flex flex-col animate-fade"
         >
-          {showSearch && (
-            <div className="p-2 border-b border-slate-100 shrink-0">
-              <div className="relative">
+          <div className="p-2 border-b border-slate-100 shrink-0 flex items-center gap-1.5">
+            {showSearch ? (
+              <div className="relative flex-1 min-w-0">
                 <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 text-xs pointer-events-none">
                   🔍
                 </span>
@@ -195,8 +193,21 @@ export function SelectMenu({
                   className="w-full h-8 pl-7 pr-2 rounded-lg border border-slate-200 bg-slate-50 text-xs outline-none focus:bg-white focus:border-blue-400"
                 />
               </div>
-            </div>
-          )}
+            ) : (
+              <span className="flex-1 px-1 text-xs font-bold text-slate-400">
+                选择选项
+              </span>
+            )}
+            <button
+              type="button"
+              onClick={() => setOpen(false)}
+              className="w-8 h-8 shrink-0 rounded-lg bg-slate-100 text-slate-500 hover:bg-slate-200 font-bold text-xs"
+              aria-label="关闭选择列表"
+              title="关闭"
+            >
+              ✕
+            </button>
+          </div>
           <div className="overflow-y-auto p-1.5 flex-1 min-h-0">
             {filtered.length === 0 ? (
               <div className="px-3 py-6 text-center text-xs text-slate-400">

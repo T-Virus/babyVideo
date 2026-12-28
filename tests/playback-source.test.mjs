@@ -1,0 +1,100 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {
+  hasHlsHint,
+  isHttpUrl,
+  isStreamableFile,
+  playbackPlan,
+} from "../lib/playback-source.ts";
+
+test("统一播放源：本地上传文件走原生播放且无直连回退", () => {
+  const plan = playbackPlan({ file: "/api/media/videos/demo.mp4", videoKind: "local" });
+  assert.equal(plan.hasSource, true);
+  assert.equal(plan.initialEmbed, false);
+  assert.equal(plan.src, "/api/media/videos/demo.mp4");
+  assert.equal(plan.kind, "local");
+  assert.equal(plan.fallbackSrc, "");
+  assert.equal(plan.embedFallbackUrl, "");
+});
+
+test("统一播放源：page 类型解析出 HLS 时代理地址也识别为 hls 并保留直连回退", () => {
+  const plan = playbackPlan({
+    file: "/api/video/ep001",
+    videoKind: "page",
+    videoPlatform: "generic",
+    videoStream: "https://dhls.cntv.kcdnvip.com/asp/hls/main.m3u8?maxbr=2048",
+    videoEmbed: "https://player.example.com/embed?id=1",
+  });
+  assert.equal(plan.src, "/api/video/ep001");
+  assert.equal(plan.kind, "hls");
+  assert.equal(
+    plan.fallbackSrc,
+    "https://dhls.cntv.kcdnvip.com/asp/hls/main.m3u8?maxbr=2048"
+  );
+  assert.equal(plan.embedFallbackUrl, "https://player.example.com/embed?id=1");
+  assert.equal(plan.initialEmbed, false);
+});
+
+test("统一播放源：央视 HLS 分集在后台预览与儿童端得到相同决策", () => {
+  const plan = playbackPlan({
+    file: "/api/video/ep002",
+    videoKind: "hls",
+    videoPlatform: "cctv",
+    videoStream:
+      "https://hls.cntv.lxdns.com/asp/hls/main/0303000a/3/default/1A2E4700AC024da8B2D1EA19DF26330F/main.m3u8?maxbr=2048",
+  });
+  assert.equal(plan.src, "/api/video/ep002");
+  assert.equal(plan.kind, "hls");
+  assert.match(plan.fallbackSrc, /^https:\/\/hls\.cntv\.lxdns\.com\/.*main\.m3u8/);
+});
+
+test("统一播放源：embed 类型直接纯净内嵌，不再叠加原生回退", () => {
+  const plan = playbackPlan({
+    file: "/api/video/ep003",
+    videoKind: "embed",
+    videoPlatform: "bilibili",
+    videoEmbed: "https://player.bilibili.com/player.html?bvid=BV1xx&autoplay=0",
+    videoStream: "https://example.com/stream.mp4",
+  });
+  assert.equal(plan.initialEmbed, true);
+  assert.equal(plan.hasSource, true);
+  assert.equal(plan.src, "");
+  assert.equal(plan.fallbackSrc, "");
+  assert.equal(plan.embedFallbackUrl, "");
+  assert.equal(plan.embedPlatform, "bilibili");
+  assert.equal(plan.embedUrl, "https://player.bilibili.com/player.html?bvid=BV1xx&autoplay=0");
+});
+
+test("统一播放源：外部直链不启用代理回退，无内嵌地址时失败仅显示错误", () => {
+  const plan = playbackPlan({
+    file: "https://cdn.example.com/video.mp4",
+    videoKind: "direct",
+    videoStream: "https://cdn.example.com/other.mp4",
+  });
+  assert.equal(plan.src, "https://cdn.example.com/video.mp4");
+  assert.equal(plan.kind, "direct");
+  assert.equal(plan.fallbackSrc, "");
+  assert.equal(plan.embedFallbackUrl, "");
+});
+
+test("统一播放源：未绑定视频不产生任何播放地址", () => {
+  const plan = playbackPlan({ file: "", videoKind: "" });
+  assert.equal(plan.hasSource, false);
+  assert.equal(plan.initialEmbed, false);
+  assert.equal(plan.src, "");
+  assert.equal(plan.fallbackSrc, "");
+  assert.equal(plan.embedFallbackUrl, "");
+});
+
+test("统一播放源：流地址与 HLS 辅助判定", () => {
+  assert.equal(isStreamableFile("/api/media/a.mp4"), true);
+  assert.equal(isStreamableFile("/api/video/ep1"), true);
+  assert.equal(isStreamableFile("https://a.com/b.m3u8"), true);
+  assert.equal(isStreamableFile("//cdn.a.com/b.mp4"), true);
+  assert.equal(isStreamableFile("uploads/demo.mp4"), false);
+  assert.equal(isStreamableFile(""), false);
+  assert.equal(isHttpUrl("https://a.com/x"), true);
+  assert.equal(isHttpUrl("/api/video/ep1"), false);
+  assert.equal(hasHlsHint("/api/video/ep1?src=a.m3u8"), true);
+  assert.equal(hasHlsHint("https://a.com/video.mp4"), false);
+});

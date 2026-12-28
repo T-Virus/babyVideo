@@ -46,18 +46,21 @@ function clearUsage() {
 async function startCctvMock() {
   const EP_GUID = "a7fe00a8a54f492a8f0598c020fa7f7f";
   const PARENT_GUID = "230347ad35b04c02b671155c95e78da8";
+  // 老央视视频 GUID 混有大写字母，视频信息接口对 pid 大小写敏感
+  const MIXED_GUID = "1A2E4700AC024da8B2D1EA19DF26330F";
   const tsBytes = Buffer.from("CCTV-MOCK-TS-DATA");
   const srv = http.createServer((rq, rs) => {
     const u = new URL(rq.url, "http://127.0.0.1");
     const p = u.pathname;
     if (p.endsWith(".shtml")) {
+      const guid = p.includes("VIDE1366017331204457") ? MIXED_GUID : EP_GUID;
       rs.setHeader("Content-Type", "text/html; charset=utf-8");
       rs.end(`<!doctype html><html><head><title>《瑞奇宝宝5》 第1集 谦让</title>
         <meta property="og:title" content="《瑞奇宝宝5》 第1集 谦让">
         <meta property="og:image" content="//p4.img.cntv.cn/photoAlbum/mock.jpg">
       </head><body>
         <script>var parentGuid = "${PARENT_GUID}"; var videolength = "00:04:22";</script>
-        <script>var guid = "${EP_GUID}"; var guid_Ad_VideoCode = guid;</script>
+        <script>var guid = "${guid}"; var guid_Ad_VideoCode = guid;</script>
       </body></html>`);
       return;
     }
@@ -68,12 +71,17 @@ async function startCctvMock() {
     }
     if (p === "/api/getHttpVideoInfo.do") {
       const pid = u.searchParams.get("pid");
-      const isEp = pid === EP_GUID;
+      if (pid === MIXED_GUID.toLowerCase()) {
+        rs.setHeader("Content-Type", "application/json; charset=utf-8");
+        rs.end(JSON.stringify({ ack: "no", status: "004", tip_msg: "该视频不存在，请观看其他视频" }));
+        return;
+      }
+      const isEp = pid === EP_GUID || pid === MIXED_GUID;
       rs.setHeader("Content-Type", "application/json; charset=utf-8");
       rs.end(JSON.stringify({
         ack: "yes",
         status: "001",
-        title: isEp ? "《瑞奇宝宝5》 第1集 谦让" : "《动画大放映》 20260110 06:00",
+        title: pid === MIXED_GUID ? "少儿台视频资料 芝麻街 大鸟看世界 20110726" : (isEp ? "《瑞奇宝宝5》 第1集 谦让" : "《动画大放映》 20260110 06:00"),
         image: "https://p3.img.cntv.cn/fmspic/mock.jpg",
         video: { totalLength: isEp ? "261.72" : "5400" },
         hls_url: `${cctvMockBase}/hls/${isEp ? "ep" : "full"}/main.m3u8`,
@@ -809,6 +817,27 @@ test("央视网页面识别分集 GUID 并解析 HLS 源，播放代理改写分
   assert.equal(withGuid.json.data.platform, "cctv");
   assert.equal(withGuid.json.data.title, "《瑞奇宝宝5》 第1集 谦让");
 
+  // 老视频 GUID 含大写字母：接口区分大小写，必须原样透传
+  const legacy = await req("/api/video/resolve", {
+    method: "POST",
+    headers: adminHeaders(),
+    body: { url: "https://tv.cctv.cn/2011/07/27/VIDE1366017331204457.shtml" },
+  });
+  assert.equal(legacy.status, 200, legacy.json.error);
+  assert.equal(legacy.json.data.kind, "hls");
+  assert.equal(legacy.json.data.platform, "cctv");
+  assert.equal(legacy.json.data.title, "少儿台视频资料 芝麻街 大鸟看世界 20110726");
+  assert.equal(legacy.json.data.durationSec, 262);
+  const legacyGuid = await req("/api/video/resolve", {
+    method: "POST",
+    headers: adminHeaders(),
+    body: {
+      url: "https://tv.cctv.cn/2011/07/27/VIDE1366017331204457.shtml?guid=1A2E4700AC024da8B2D1EA19DF26330F",
+    },
+  });
+  assert.equal(legacyGuid.status, 200, legacyGuid.json.error);
+  assert.equal(legacyGuid.json.data.title, "少儿台视频资料 芝麻街 大鸟看世界 20110726");
+
   // 仿冒域名不得识别为央视网
   const spoof = await req("/api/video/resolve", {
     method: "POST",
@@ -1193,4 +1222,77 @@ test("后台批量导入：识别长文本包裹 HTML 中的链接并一键入�
   const img = await fetch(`${base}${created.cover}`);
   assert.equal(img.status, 200);
   assert.match(img.headers.get("content-type") || "", /image\//);
+
+  // 缺省集数按列表顺序自增，导入已有合集时接续已有最大集数（51）
+  const autoNo = await req("/api/import/bulk", {
+    method: "POST",
+    headers: adminHeaders(),
+    body: {
+      collectionId: r.json.data.collection.id,
+      resolveVideos: false,
+      items: [
+        { url: "https://tv.cctv.com/2026/04/01/VIDEauto0001.shtml", title: "自动一" },
+        { url: "https://tv.cctv.com/2026/04/01/VIDEauto0002.shtml", title: "自动二" },
+      ],
+    },
+  });
+  assert.equal(autoNo.status, 200);
+  assert.equal(autoNo.json.data.created, 2);
+  const autoList = await req(`/api/episodes?collectionId=${encodeURIComponent(r.json.data.collection.id)}`);
+  assert.deepEqual(autoList.json.data.map((e) => e.no), [41, 42, 43, 51, 52, 53]);
+});
+
+test("后台批量删除：分集与合集级联删除，未授权拒绝", async () => {
+  const unauth = await req("/api/admin/batch-delete", {
+    method: "POST",
+    body: { type: "episodes", ids: ["x"] },
+  });
+  assert.equal(unauth.status, 401);
+
+  const bad = await req("/api/admin/batch-delete", {
+    method: "POST",
+    headers: adminHeaders(),
+    body: { type: "unknown", ids: ["x"] },
+  });
+  assert.equal(bad.status, 400);
+
+  const mkCol = (title) =>
+    req("/api/collections", {
+      method: "POST",
+      headers: adminHeaders(),
+      body: { title, cat: ["emotion"], zones: ["启蒙"], minAge: 12, maxAge: 72 },
+    });
+  const c1 = (await mkCol("批量删A")).json.data;
+  const c2 = (await mkCol("批量删B")).json.data;
+  const mkEp = (title, collectionId) =>
+    req("/api/episodes", {
+      method: "POST",
+      headers: adminHeaders(),
+      body: { title, collectionId, no: 1, pace: "正常", orientation: "landscape", playable: true },
+    });
+  const e1 = (await mkEp("E1", c1.id)).json.data;
+  const e2 = (await mkEp("E2", c1.id)).json.data;
+  const e3 = (await mkEp("E3", c2.id)).json.data;
+
+  // 批量删除分集（重复 id 只计一次）
+  const delEps = await req("/api/admin/batch-delete", {
+    method: "POST",
+    headers: adminHeaders(),
+    body: { type: "episodes", ids: [e1.id, e2.id, e1.id] },
+  });
+  assert.equal(delEps.status, 200);
+  assert.equal(delEps.json.data.deleted, 2);
+  assert.equal((await req(`/api/episodes?id=${e1.id}`)).status, 404);
+  assert.equal((await req(`/api/episodes?id=${e3.id}`)).status, 200);
+
+  // 批量删除合集（级联清理其下分集）
+  const delCols = await req("/api/admin/batch-delete", {
+    method: "POST",
+    headers: adminHeaders(),
+    body: { type: "collections", ids: [c1.id, c2.id] },
+  });
+  assert.equal(delCols.status, 200);
+  assert.equal(delCols.json.data.deleted, 2);
+  assert.equal((await req(`/api/collections?id=${c1.id}`)).status, 404);
+  assert.equal((await req(`/api/episodes?id=${e3.id}`)).status, 404);
 });

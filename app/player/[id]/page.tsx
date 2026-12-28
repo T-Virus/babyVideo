@@ -11,15 +11,8 @@ import { evaluate, type GateContext, type GateResult } from "@/lib/core";
 import { Cover } from "@/components/Cover";
 import { CleanEmbed } from "@/components/clean-embed";
 import { SourceVideo } from "@/components/source-video";
-
-// 已上传至服务端 / 外链代理（/api/video/...）/ 外部可流式播放的地址走真实播放
-function isStreamableFile(file: string): boolean {
-  return (
-    file.startsWith("/api/media/") ||
-    file.startsWith("/api/video/") ||
-    /^(https?:)?\/\//i.test(file)
-  );
-}
+import { Modal } from "@/components/modal";
+import { playbackPlan } from "@/lib/playback-source";
 
 export default function PlayerPage() {
   const params = useParams<{ id: string }>();
@@ -67,13 +60,13 @@ export default function PlayerPage() {
   const usageAccRef = useRef(0);
 
   const isFullscreen = nativeFs || cssFs;
-  const realSource = Boolean(episode?.file && isStreamableFile(episode.file));
-  // 平台内嵌：只有 videoKind=embed 或原生代理播放失败且有内嵌回退地址时启用
+  // 与后台管理预览 / Android / HarmonyOS 共用同一套播放源与回退决策
+  const plan = playbackPlan(episode);
+  // 平台内嵌：只有 videoKind=embed 或原生代理与直连均失败且有内嵌回退地址时启用
   const externalEmbed = Boolean(
-    episode?.videoEmbed &&
-      (episode.videoKind === "embed" || embedFallback)
+    plan.embedUrl && (plan.initialEmbed || embedFallback)
   );
-  const nativeSource = Boolean(realSource && !externalEmbed);
+  const nativeSource = Boolean(plan.src && !externalEmbed);
   const duration =
     nativeSource && mediaDuration > 0
       ? Math.round(mediaDuration)
@@ -209,8 +202,8 @@ export default function PlayerPage() {
   }, [bumpControls]);
 
   const handleVideoError = useCallback(() => {
-    if (episode?.videoEmbed && episode.videoKind !== "embed") {
-      // 外链代理播放失败时回退到平台纯净内嵌，仍只展示视频画面
+    if (plan.embedFallbackUrl) {
+      // 服务端代理与客户端直连均失败时回退到平台纯净内嵌，仍只展示视频画面
       setEmbedFallback(true);
       setPlaying(false);
       setMediaReady(false);
@@ -221,7 +214,7 @@ export default function PlayerPage() {
       setPlaying(false);
       setBuffering(false);
     }
-  }, [episode?.videoEmbed, episode?.videoKind]);
+  }, [plan.embedFallbackUrl]);
 
   const togglePlay = useCallback(() => {
     if (nativeSource) {
@@ -406,16 +399,6 @@ export default function PlayerPage() {
     return () => window.removeEventListener("keydown", onKey);
   }, [togglePlay, toggleFullscreen, switchOrientation, bumpControls, showEpisodes]);
 
-  // 选集抽屉：Esc 关闭
-  useEffect(() => {
-    if (!showEpisodes) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setShowEpisodes(false);
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [showEpisodes]);
-
   useEffect(() => () => exitFullscreen(), [exitFullscreen]);
 
   if (serverGate === "checking") {
@@ -563,8 +546,8 @@ export default function PlayerPage() {
         >
           {externalEmbed ? (
             <CleanEmbed
-              url={episode.videoEmbed!}
-              platform={episode.videoPlatform}
+              url={plan.embedUrl}
+              platform={plan.embedPlatform}
               playing={playing}
               poster={spec.cover || undefined}
               title={`第 ${episode.no} 集 · ${episode.title}`}
@@ -572,21 +555,11 @@ export default function PlayerPage() {
           ) : nativeSource ? (
             <SourceVideo
               videoRef={videoRef}
-              src={episode.file}
+              src={plan.src}
               // 服务端代理失败时（公网主机出口 IP 被上游 CDN 拒绝），由客户端直连 CORS 允许的 HLS 源
-              fallbackSrc={
-                episode.file.startsWith("/api/video/") &&
-                /^https?:\/\//i.test(episode.videoStream || "")
-                  ? episode.videoStream
-                  : undefined
-              }
-              // page 类型外链若解析出 HLS 流，代理地址不带 .m3u8 后缀，需显式启用 hls.js
-              kind={
-                episode.videoKind === "page" &&
-                /\.m3u8(?:[?#]|$)/i.test(episode.videoStream || "")
-                  ? "hls"
-                  : episode.videoKind
-              }
+              fallbackSrc={plan.fallbackSrc || undefined}
+              // HLS 流（含 videoKind=page 但解析出 .m3u8 的代理地址）自动启用 hls.js
+              kind={plan.kind}
               autoPlay={playing}
               reloadKey={reloadNonce}
               controls={false}
@@ -755,19 +728,20 @@ export default function PlayerPage() {
         </div>
       </div>
 
-      {/* 选集弹出框：显式深色文字，避免继承播放器 text-white */}
+      {/* 选集弹出框：统一弹窗封装，仅按钮关闭 */}
       {showEpisodes && (
-        <div
-          className="fixed inset-0 z-[60] bg-black/65 backdrop-blur-[2px] flex items-end sm:items-center justify-center p-0 sm:p-4 text-[#263238]"
-          onClick={() => setShowEpisodes(false)}
-          role="dialog"
-          aria-modal="true"
-          aria-label="选集"
+        <Modal
+          size="lg"
+          align="bottom"
+          zIndex={60}
+          backdrop="bg-black/65 backdrop-blur-[2px]"
+          textClassName="text-[#263238]"
+          panelClassName="rounded-t-[28px] sm:rounded-[28px] max-h-[85vh] sm:max-h-[82vh] shadow-[0_16px_40px_rgba(38,50,56,0.16)]"
+          contentClassName="flex flex-col flex-1 min-h-0 overflow-hidden"
+          hideHeader
+          ariaLabel="选集"
+          onClose={() => setShowEpisodes(false)}
         >
-          <div
-            className="w-full sm:w-[88vw] sm:max-w-2xl bg-white rounded-t-[28px] sm:rounded-[28px] flex flex-col max-h-[85vh] sm:max-h-[82vh] animate-sheet overflow-hidden shadow-[0_16px_40px_rgba(38,50,56,0.16)]"
-            onClick={(e) => e.stopPropagation()}
-          >
             {/* 顶部拖动条（手机端） */}
             <div className="sm:hidden pt-2.5 pb-1 flex justify-center shrink-0">
               <span className="w-12 h-1.5 rounded-full bg-[#ECE7DD]" />
@@ -875,8 +849,7 @@ export default function PlayerPage() {
                 点击分集立即切换 · 不会自动连播
               </p>
             </div>
-          </div>
-        </div>
+        </Modal>
       )}
     </div>
   );

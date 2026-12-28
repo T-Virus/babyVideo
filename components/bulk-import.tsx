@@ -10,6 +10,7 @@ import {
   type Zone,
 } from "@/lib/data";
 import {
+  assignBulkImportNumbers,
   inferCollectionTitle,
   parseBulkImportText,
   type BulkImportResult,
@@ -17,7 +18,8 @@ import {
 } from "@/lib/bulk-import";
 import { useContent } from "@/lib/content-context";
 import { apiJson, apiRequest } from "@/lib/client-api";
-import { Modal, Section, fieldCls, labelCls } from "@/components/admin-forms";
+import { Section, fieldCls, labelCls } from "@/components/admin-forms";
+import { Modal } from "@/components/modal";
 import { SelectMenu } from "@/components/select-menu";
 
 const ZONES: Zone[] = ["启蒙", "探索", "进阶"];
@@ -75,6 +77,15 @@ export function BulkImportModal({
   const chosen = items.filter((i) => selected.has(i.url));
   const dupCount = chosen.filter((i) => existingUrls.has(i.url)).length;
   const readyCount = skipDuplicates ? chosen.length - dupCount : chosen.length;
+  // 目标合集已有最大集数：导入已有合集时自增序号从其之后接续
+  const targetMaxNo =
+    targetMode === "existing"
+      ? episodes
+          .filter((e) => e.collectionId === collectionId)
+          .reduce((max, e) => Math.max(max, e.no), 0)
+      : 0;
+  const numberedChosen = assignBulkImportNumbers(chosen, targetMaxNo);
+  const autoNoOf = new Map(numberedChosen.map((i) => [i.url, i.no]));
 
   const patchItem = (url: string, patch: Partial<ParsedImportItem>) => {
     setItems((prev) => prev.map((i) => (i.url === url ? { ...i, ...patch } : i)));
@@ -130,7 +141,7 @@ export function BulkImportModal({
                 orientation,
               },
             }),
-        items: chosen.map((i) => ({
+        items: numberedChosen.map((i) => ({
           url: i.url,
           title: i.title,
           fullTitle: i.fullTitle,
@@ -163,7 +174,7 @@ export function BulkImportModal({
           ? `已写入合集「${result.collection.title}」`
           : "粘贴 CCTV 等页面的列表 HTML，自动提取链接、标题、集数与封面，一键录入"
       }
-      wide
+      size="xl"
       onClose={onClose}
       footer={{
         label: result ? "完成" : importing ? "正在录入…" : `一键录入 ${readyCount} 集`,
@@ -270,7 +281,7 @@ export function BulkImportModal({
                   >
                     {selected.size === items.length ? "取消全选" : "全选"}
                   </button>
-                  <span>勾选需要导入的条目，集数与标题可直接修改</span>
+                  <span>勾选需要导入的条目，集数与标题可直接修改；集数留空则按列表顺序自动编号</span>
                 </div>
                 <div className="rounded-xl border border-slate-200 overflow-hidden max-h-72 overflow-y-auto">
                   <table className="w-full text-left text-xs min-w-[640px]">
@@ -315,13 +326,14 @@ export function BulkImportModal({
                               type="number"
                               min={1}
                               value={item.no ?? ""}
-                              placeholder={String(idx + 1)}
+                              placeholder={String(autoNoOf.get(item.url) ?? idx + 1 + targetMaxNo)}
+                              title="留空则按列表顺序自动编号"
                               onChange={(e) =>
                                 patchItem(item.url, {
                                   no: e.target.value ? Number(e.target.value) : null,
                                 })
                               }
-                              className="w-14 rounded-lg border border-slate-200 px-1.5 py-1 text-center outline-none focus:border-blue-400"
+                              className="w-14 rounded-lg border border-slate-200 px-1.5 py-1 text-center outline-none focus:border-blue-400 placeholder:text-blue-500 placeholder:font-bold"
                             />
                           </td>
                           <td className="px-2 py-2">

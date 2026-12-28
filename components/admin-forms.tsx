@@ -15,6 +15,7 @@ import {
 import { useContent } from "@/lib/content-context";
 import { Cover } from "@/components/Cover";
 import { SelectMenu } from "@/components/select-menu";
+import { Modal } from "@/components/modal";
 import { probeVideoMeta, ratioLabel } from "@/lib/media-aspect";
 
 const ZONES: Zone[] = ["启蒙", "探索", "进阶"];
@@ -72,71 +73,6 @@ async function readCoverWithHint(
   } finally {
     URL.revokeObjectURL(url);
   }
-}
-
-export function Modal({
-  title,
-  subtitle,
-  footer,
-  onClose,
-  children,
-  wide = false,
-}: {
-  title: string;
-  subtitle?: string;
-  footer: { label: string; err: string; onSubmit: () => void; busy?: boolean };
-  onClose: () => void;
-  children: React.ReactNode;
-  wide?: boolean;
-}) {
-  return (
-    <div
-      className="fixed inset-0 bg-slate-900/50 backdrop-blur-[2px] flex items-center justify-center p-4 z-30"
-      onClick={onClose}
-    >
-      <div
-        className={`bg-white rounded-2xl w-full ${
-          wide ? "max-w-4xl" : "max-w-2xl"
-        } max-h-[94dvh] flex flex-col animate-pop overflow-hidden`}
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="px-4 sm:px-6 py-4 border-b border-slate-100 flex items-center justify-between shrink-0">
-          <div>
-            <h3 className="text-lg font-extrabold text-slate-800">{title}</h3>
-            {subtitle && (
-              <p className="text-xs text-slate-400 mt-0.5">{subtitle}</p>
-            )}
-          </div>
-          <button
-            onClick={onClose}
-            className="w-8 h-8 rounded-lg bg-slate-100 text-slate-500 hover:bg-slate-200 font-bold text-sm"
-            aria-label="关闭"
-          >
-            ✕
-          </button>
-        </div>
-        <div className="px-4 sm:px-6 py-5 overflow-y-auto flex-1">{children}</div>
-        <div className="px-4 sm:px-6 py-4 border-t border-slate-100 bg-slate-50/70 flex flex-wrap items-center justify-between gap-2.5 shrink-0">
-          <div className="text-xs text-red-500 font-bold flex-1 min-w-[140px]">{footer.err}</div>
-          <div className="flex items-center gap-2.5 shrink-0">
-            <button
-              onClick={onClose}
-              className="h-10 px-5 rounded-xl border border-slate-200 bg-white text-slate-500 text-sm font-bold hover:bg-slate-50 transition"
-            >
-              取消
-            </button>
-            <button
-              onClick={footer.onSubmit}
-              disabled={footer.busy}
-              className="h-10 px-6 rounded-xl bg-orange-500 text-white text-sm font-bold hover:bg-orange-600 transition disabled:opacity-60 disabled:cursor-not-allowed"
-            >
-              {footer.busy ? "处理中…" : footer.label}
-            </button>
-          </div>
-        </div>
-      </div>
-    </div>
-  );
 }
 
 export function Section({

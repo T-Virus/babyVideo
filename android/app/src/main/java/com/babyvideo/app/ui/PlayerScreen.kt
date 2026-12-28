@@ -111,7 +111,11 @@ fun PlayerScreen(
     val lifecycleOwner = LocalLifecycleOwner.current
     // 平台内嵌（B站 / YouTube / 腾讯 / 优酷 / 土豆 / 抖音等）走纯净 WebView，与 Web 端一致
     val isEmbed = episode.videoKind == "embed" && episode.videoEmbed.isNotEmpty()
-    val real = Core.isStreamable(episode.file) && !isEmbed
+    // 服务端代理与客户端直连均失败时回退纯净内嵌（与 Web / Harmony 端一致）
+    var embedFallback by remember(episodeId) { mutableStateOf(false) }
+    val embedFallbackState = rememberUpdatedState(embedFallback)
+    val showEmbed = isEmbed || (embedFallback && episode.videoEmbed.isNotEmpty())
+    val real = Core.isStreamable(episode.file) && !showEmbed
     var orientation by remember(episodeId, episode.orientation, collection.orientation) {
         mutableStateOf(episode.orientation ?: collection.orientation)
     }
@@ -184,12 +188,20 @@ fun PlayerScreen(
 
                 override fun onPlayerError(error: PlaybackException) {
                     val fallback = episode.videoStream
-                    if (!directFallbackState.value &&
-                        episode.file.startsWith("/api/video/") &&
+                    val canDirect = episode.file.startsWith("/api/video/") &&
                         (fallback.startsWith("http://") || fallback.startsWith("https://"))
-                    ) {
+                    if (!directFallbackState.value && canDirect) {
                         // 代理彻底失败（如公网主机出口 IP 被 CDN 拒绝）时切换客户端直连
                         directFallback = true
+                        mediaError = null
+                        return
+                    }
+                    // 代理与直连均失败：有内嵌地址则回退纯净内嵌（与 Web / Harmony 端一致）
+                    if (!embedFallbackState.value &&
+                        episode.videoKind != "embed" && episode.videoEmbed.isNotEmpty()
+                    ) {
+                        embedFallback = true
+                        playing = false
                         mediaError = null
                         return
                     }
@@ -302,6 +314,7 @@ fun PlayerScreen(
             mediaError = null
             // 直连也失败时重试先回到服务端代理（服务端可能已恢复）
             directFallback = false
+            embedFallback = false
             retryTick += 1
         } else {
             playing = !playing
@@ -403,7 +416,7 @@ fun PlayerScreen(
                                 val fitW = minOf(maxWidth - 16.dp, (maxHeight - 8.dp) * ratio).coerceAtLeast(1.dp)
                                 val fitH = fitW / ratio
                                 val stageMod = Modifier.size(fitW, fitH)
-                                if (isEmbed) {
+                                if (showEmbed) {
                                     EmbedStage(
                                         url = episode.videoEmbed,
                                         playing = playing,
