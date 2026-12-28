@@ -14,6 +14,7 @@ import {
 } from "@/lib/data";
 import { useContent } from "@/lib/content-context";
 import { Cover } from "@/components/Cover";
+import { SelectMenu } from "@/components/select-menu";
 import { probeVideoMeta, ratioLabel } from "@/lib/media-aspect";
 
 const ZONES: Zone[] = ["启蒙", "探索", "进阶"];
@@ -399,43 +400,41 @@ export function CollectionForm({
               className={fieldCls}
             />
           </label>
-          <label>
+          <div>
             <span className={labelCls}>所属分类</span>
-            <select
+            <SelectMenu
               value={cat}
-              onChange={(e) => setCat(e.target.value)}
-              className={fieldCls}
-            >
-              {CATEGORIES.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.emoji} {c.name}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label>
+              onChange={setCat}
+              options={CATEGORIES.map((c) => ({
+                value: c.id,
+                label: c.name,
+                emoji: c.emoji,
+                dot: c.color,
+              }))}
+              className={`${fieldCls} flex items-center justify-between`}
+            />
+          </div>
+          <div>
             <span className={labelCls}>节奏</span>
-            <select
+            <SelectMenu
               value={pace}
-              onChange={(e) => setPace(e.target.value as Pace)}
-              className={fieldCls}
-            >
-              {PACES.map((p) => (
-                <option key={p}>{p}</option>
-              ))}
-            </select>
-          </label>
-          <label>
+              onChange={(v) => setPace(v as Pace)}
+              options={PACES.map((p) => ({ value: p, label: p }))}
+              className={`${fieldCls} flex items-center justify-between`}
+            />
+          </div>
+          <div>
             <span className={labelCls}>默认播放方向</span>
-            <select
+            <SelectMenu
               value={orientation}
-              onChange={(e) => setOrientation(e.target.value as Orientation)}
-              className={fieldCls}
-            >
-              <option value="landscape">横屏 16:9</option>
-              <option value="portrait">竖屏 9:16</option>
-            </select>
-          </label>
+              onChange={(v) => setOrientation(v as Orientation)}
+              options={[
+                { value: "landscape", label: "横屏 16:9" },
+                { value: "portrait", label: "竖屏 9:16" },
+              ]}
+              className={`${fieldCls} flex items-center justify-between`}
+            />
+          </div>
         </div>
       </Section>
 
@@ -551,7 +550,7 @@ export function EpisodeForm({
   const [uploadingVideo, setUploadingVideo] = useState(false);
   const [coverHint, setCoverHint] = useState("");
   const [videoHint, setVideoHint] = useState("");
-  const { uploadFile } = useContent();
+  const { uploadFile, episodes } = useContent();
   const videoBoxRef = useRef<HTMLDivElement>(null);
   const videoInputRef = useRef<HTMLInputElement>(null);
   const [videoHighlight, setVideoHighlight] = useState(false);
@@ -815,20 +814,25 @@ export function EpisodeForm({
     >
       <Section step="1" title="分集信息">
         <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-          <label className="col-span-2 sm:col-span-3">
+          <div className="col-span-2 sm:col-span-3">
             <span className={labelCls}>所属合集</span>
-            <select
+            <SelectMenu
               value={collectionId}
-              onChange={(e) => setCollectionId(e.target.value)}
-              className={fieldCls}
-            >
-              {collections.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.emoji} {c.title}
-                </option>
-              ))}
-            </select>
-          </label>
+              onChange={(v) => {
+                setCollectionId(v);
+                const c = collections.find((x) => x.id === v);
+                if (c) setOrientation(c.orientation || "landscape");
+              }}
+              options={collections.map((c) => ({
+                value: c.id,
+                label: c.title,
+                emoji: c.emoji,
+                hint: `${episodes.filter((e) => e.collectionId === c.id).length} 集`,
+              }))}
+              placeholder="选择所属合集"
+              className={`${fieldCls} flex items-center justify-between`}
+            />
+          </div>
           <label className="col-span-2">
             <span className={labelCls}>分集标题 *</span>
             <input
@@ -878,29 +882,27 @@ export function EpisodeForm({
               />
             </div>
           </label>
-          <label>
+          <div>
             <span className={labelCls}>节奏</span>
-            <select
+            <SelectMenu
               value={pace}
-              onChange={(e) => setPace(e.target.value as Pace)}
-              className={fieldCls}
-            >
-              {PACES.map((p) => (
-                <option key={p}>{p}</option>
-              ))}
-            </select>
-          </label>
-          <label>
+              onChange={(v) => setPace(v as Pace)}
+              options={PACES.map((p) => ({ value: p, label: p }))}
+              className={`${fieldCls} flex items-center justify-between`}
+            />
+          </div>
+          <div>
             <span className={labelCls}>播放方向</span>
-            <select
+            <SelectMenu
               value={orientation}
-              onChange={(e) => setOrientation(e.target.value as Orientation)}
-              className={fieldCls}
-            >
-              <option value="landscape">横屏 16:9</option>
-              <option value="portrait">竖屏 9:16</option>
-            </select>
-          </label>
+              onChange={(v) => setOrientation(v as Orientation)}
+              options={[
+                { value: "landscape", label: "横屏 16:9" },
+                { value: "portrait", label: "竖屏 9:16" },
+              ]}
+              className={`${fieldCls} flex items-center justify-between`}
+            />
+          </div>
           <div className="col-span-2 sm:col-span-3 text-[11px] text-slate-400 leading-relaxed">
             适配手机竖屏 9:16、平板 4:3、横屏大屏 16:9；保存后可在分集列表点击「▶ 预览」切换设备尺寸查看实际效果。
           </div>

@@ -16,6 +16,7 @@ import { useContent } from "@/lib/content-context";
 import { Cover } from "@/components/Cover";
 import { CollectionForm, EpisodeForm } from "@/components/admin-forms";
 import { BulkImportModal } from "@/components/bulk-import";
+import { SelectMenu } from "@/components/select-menu";
 import { AdminGate, ParentPinPanel } from "@/components/admin-gate";
 import { ParentPinGate } from "@/components/parent-pin-gate";
 import { VideoPreviewModal } from "@/components/video-preview";
@@ -60,6 +61,7 @@ function AdminConsole() {
   const [activeCat, setActiveCat] = useState<string>("all");
   const [tab, setTab] = useState<"collections" | "episodes">("collections");
   const [q, setQ] = useState("");
+  const [collectionFilter, setCollectionFilter] = useState<string>("all");
   const [bindFilter, setBindFilter] = useState<BindFilter>("all");
   const [colForm, setColForm] = useState<{
     open: boolean;
@@ -101,9 +103,24 @@ function AdminConsole() {
     [activeCat, collections]
   );
 
+  const collectionOptions = useMemo(
+    () => [
+      { value: "all", label: "全部合集", hint: `${collections.length} 个` },
+      ...collections.map((c) => ({
+        value: c.id,
+        label: c.title,
+        emoji: c.emoji,
+        hint: `${episodesOf(c.id).length} 集`,
+      })),
+    ],
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [collections, episodes]
+  );
+
   const visibleCollections = useMemo(
     () =>
       catCollections.filter((c) => {
+        if (collectionFilter !== "all" && c.id !== collectionFilter) return false;
         if (tokens.length === 0) return true;
         const catNames = c.cat
           .map((id) => getCategory(id))
@@ -131,7 +148,7 @@ function AdminConsole() {
         );
       }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [catCollections, episodes, q]
+    [catCollections, collectionFilter, episodes, q]
   );
 
   const visibleEpisodes = useMemo(
@@ -139,6 +156,8 @@ function AdminConsole() {
       episodes.filter((e) => {
         const c = collections.find((x) => x.id === e.collectionId);
         if (activeCat !== "all" && !c?.cat.includes(activeCat)) return false;
+        if (collectionFilter !== "all" && e.collectionId !== collectionFilter)
+          return false;
         const canPlay = Boolean(e.file && e.playable);
         if (bindFilter === "bound" && !canPlay) return false;
         if (bindFilter === "pending" && canPlay) return false;
@@ -159,16 +178,20 @@ function AdminConsole() {
         );
       }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [activeCat, bindFilter, collections, episodes, q]
+    [activeCat, bindFilter, collectionFilter, collections, episodes, q]
   );
 
   const filtered = tab === "collections" ? visibleCollections : visibleEpisodes;
   const hasFilter =
-    q.trim() !== "" || activeCat !== "all" || bindFilter !== "all";
+    q.trim() !== "" ||
+    activeCat !== "all" ||
+    collectionFilter !== "all" ||
+    bindFilter !== "all";
 
   const clearFilters = () => {
     setQ("");
     setActiveCat("all");
+    setCollectionFilter("all");
     setBindFilter("all");
   };
 
@@ -187,7 +210,11 @@ function AdminConsole() {
       });
       return;
     }
-    const cid = collectionId || visibleCollections[0]?.id || collections[0]?.id;
+    const cid =
+      collectionId ||
+      (collectionFilter !== "all" ? collectionFilter : "") ||
+      visibleCollections[0]?.id ||
+      collections[0]?.id;
     const nextNo = cid ? episodesOf(cid).length + 1 : 1;
     setEpForm({ open: true, defaultCollectionId: cid, defaultNo: nextNo });
   };
@@ -245,20 +272,6 @@ function AdminConsole() {
         </div>
 
         <div className="ml-auto flex items-center gap-1.5 sm:gap-2 shrink-0">
-          <button
-            onClick={() => setColForm({ open: true })}
-            className="h-9 px-2.5 sm:px-4 rounded-xl bg-orange-500 text-white text-[11px] sm:text-xs font-bold hover:bg-orange-600 transition whitespace-nowrap"
-            title="先创建合集"
-          >
-            ＋ 新建合集
-          </button>
-          <button
-            onClick={() => openAddEpisode()}
-            className="h-9 px-2.5 sm:px-3.5 rounded-xl bg-blue-500 text-white text-[11px] sm:text-xs font-bold hover:bg-blue-600 transition whitespace-nowrap"
-            title="为合集添加分集视频"
-          >
-            ＋ 添加分集
-          </button>
           <Link
             href="/"
             className="h-9 px-2.5 sm:px-3 rounded-xl border border-slate-200 text-[11px] sm:text-xs font-bold text-slate-500 hover:bg-slate-50 transition inline-flex items-center whitespace-nowrap"
@@ -270,13 +283,6 @@ function AdminConsole() {
           <span className="hidden xl:inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-emerald-50 text-emerald-600 text-[11px] font-bold whitespace-nowrap">
             🔑 后台已授权
           </span>
-          <button
-            onClick={() => setShowBulkImport(true)}
-            className="h-9 px-2.5 sm:px-3.5 rounded-xl bg-emerald-500 text-white text-[11px] sm:text-xs font-bold hover:bg-emerald-600 transition whitespace-nowrap"
-            title="粘贴页面 HTML 批量提取链接并录入"
-          >
-            📥 批量导入
-          </button>
           <button
             onClick={() => setShowParentPin(true)}
             className="h-9 px-2.5 rounded-xl text-[11px] sm:text-xs font-bold text-slate-500 hover:bg-slate-100 transition whitespace-nowrap"
@@ -338,91 +344,140 @@ function AdminConsole() {
         {/* 内容与列表：上方工具栏/结果条固定，仅列表行在内部滚动 */}
         <section className="flex-1 min-w-0 min-h-0 flex flex-col overflow-hidden">
             <div className="bg-white rounded-2xl border border-slate-200/70 flex-1 min-h-0 flex flex-col overflow-hidden">
-              {/* 工具栏（固定） */}
-              <div className="shrink-0 p-3 sm:p-4 border-b border-slate-100 flex flex-wrap items-center gap-2.5">
-                <div className="flex bg-slate-100 p-1 rounded-xl shrink-0">
-                  <button
-                    onClick={() => switchTab("collections")}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-bold transition ${
-                      tab === "collections"
-                        ? "bg-white text-orange-500"
-                        : "text-slate-500 hover:text-slate-700"
-                    }`}
-                  >
-                    合集管理
-                    <span className="ml-1 opacity-60">
-                      {visibleCollections.length}
-                    </span>
-                  </button>
-                  <button
-                    onClick={() => switchTab("episodes")}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-bold transition ${
-                      tab === "episodes"
-                        ? "bg-white text-blue-500"
-                        : "text-slate-500 hover:text-slate-700"
-                    }`}
-                  >
-                    分集列表
-                    <span className="ml-1 opacity-60">
-                      {visibleEpisodes.length}
-                    </span>
-                  </button>
+              {/* 工具栏（固定）：上排视图与添加入口，下排筛选条 */}
+              <div className="shrink-0 p-3 sm:p-4 border-b border-slate-100 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2.5">
+                  <div className="flex bg-slate-100 p-1 rounded-xl shrink-0">
+                    <button
+                      onClick={() => switchTab("collections")}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-bold transition ${
+                        tab === "collections"
+                          ? "bg-white text-orange-500 shadow-sm"
+                          : "text-slate-500 hover:text-slate-700"
+                      }`}
+                    >
+                      合集管理
+                      <span className="ml-1 opacity-60">
+                        {visibleCollections.length}
+                      </span>
+                    </button>
+                    <button
+                      onClick={() => switchTab("episodes")}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-bold transition ${
+                        tab === "episodes"
+                          ? "bg-white text-blue-500 shadow-sm"
+                          : "text-slate-500 hover:text-slate-700"
+                      }`}
+                    >
+                      分集列表
+                      <span className="ml-1 opacity-60">
+                        {visibleEpisodes.length}
+                      </span>
+                    </button>
+                  </div>
+
+                  {/* 添加与导入入口：贴近当前列表 */}
+                  <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+                    <button
+                      onClick={() => setColForm({ open: true })}
+                      className="h-9 px-3 rounded-xl bg-orange-500 text-white text-xs font-bold hover:bg-orange-600 shadow-sm transition whitespace-nowrap"
+                      title="先创建合集"
+                    >
+                      ＋ 新建合集
+                    </button>
+                    <button
+                      onClick={() => openAddEpisode()}
+                      className="h-9 px-3 rounded-xl bg-blue-500 text-white text-xs font-bold hover:bg-blue-600 shadow-sm transition whitespace-nowrap"
+                      title="为合集添加分集视频"
+                    >
+                      ＋ 添加分集
+                    </button>
+                    <button
+                      onClick={() => setShowBulkImport(true)}
+                      className="h-9 px-3 rounded-xl bg-emerald-500 text-white text-xs font-bold hover:bg-emerald-600 shadow-sm transition whitespace-nowrap"
+                      title="粘贴页面 HTML 批量提取链接并录入"
+                    >
+                      📥 批量导入
+                    </button>
+                  </div>
                 </div>
 
-                {/* 搜索框 */}
-                <div className="relative flex-1 min-w-[160px] sm:min-w-[200px]">
-                  <span className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-sm pointer-events-none">
-                    🔍
-                  </span>
-                  <input
-                    ref={searchRef}
-                    value={q}
-                    onChange={(e) => setQ(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === "Escape") setQ("");
-                    }}
-                    placeholder={
-                      tab === "collections"
-                        ? "搜索合集标题、简介、分类、分集…"
-                        : "搜索分集标题、所属合集、文件名…"
-                    }
-                    className="w-full pl-9 pr-8 py-2 rounded-xl border border-slate-200 bg-slate-50/60 text-xs outline-none focus:bg-white focus:border-blue-400 focus:ring-2 focus:ring-blue-100 transition"
-                  />
-                  {q && (
-                    <button
-                      onClick={() => {
-                        setQ("");
-                        searchRef.current?.focus();
+                {/* 筛选条 */}
+                <div className="flex flex-wrap items-center gap-2 rounded-xl bg-slate-50/80 border border-slate-100 p-2">
+                  <div className="relative flex-1 min-w-[180px] sm:min-w-[220px]">
+                    <span className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-sm pointer-events-none">
+                      🔍
+                    </span>
+                    <input
+                      ref={searchRef}
+                      value={q}
+                      onChange={(e) => setQ(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Escape") setQ("");
                       }}
-                      title="清空搜索"
-                      className="absolute right-2 top-1/2 -translate-y-1/2 w-5 h-5 rounded-full bg-slate-200 text-slate-500 text-[10px] hover:bg-slate-300"
+                      placeholder={
+                        tab === "collections"
+                          ? "搜索合集标题、简介、分类、分集…"
+                          : "搜索分集标题、所属合集、文件名…"
+                      }
+                      className="w-full h-9 pl-9 pr-8 rounded-xl border border-slate-200 bg-white text-xs outline-none focus:border-blue-400 focus:ring-2 focus:ring-blue-100 transition"
+                    />
+                    {q && (
+                      <button
+                        onClick={() => {
+                          setQ("");
+                          searchRef.current?.focus();
+                        }}
+                        title="清空搜索"
+                        className="absolute right-2 top-1/2 -translate-y-1/2 w-5 h-5 rounded-full bg-slate-200 text-slate-500 text-[10px] hover:bg-slate-300"
+                      >
+                        ✕
+                      </button>
+                    )}
+                  </div>
+
+                  {/* 合集下拉筛选 */}
+                  <SelectMenu
+                    value={collectionFilter}
+                    onChange={(v) => {
+                      setCollectionFilter(v);
+                      const target = collections.find((c) => c.id === v);
+                      if (target && activeCat !== "all" && !target.cat.includes(activeCat)) {
+                        setActiveCat("all");
+                      }
+                    }}
+                    options={collectionOptions}
+                    placeholder="全部合集"
+                    icon="📂"
+                    ariaLabel="按合集筛选"
+                    minWidth={190}
+                    className="h-9 px-3 rounded-xl border border-slate-200 bg-white text-xs font-bold text-slate-600 hover:border-blue-300 min-w-[140px] max-w-[220px]"
+                  />
+
+                  {/* 绑定状态筛选 */}
+                  {tab === "episodes" && (
+                    <SelectMenu
+                      value={bindFilter}
+                      onChange={(v) => setBindFilter(v as BindFilter)}
+                      ariaLabel="按绑定状态筛选"
+                      options={[
+                        { value: "all", label: "全部状态", dot: "#94a3b8" },
+                        { value: "bound", label: "已绑定", dot: "#10b981" },
+                        { value: "pending", label: "待绑定", dot: "#f59e0b" },
+                      ]}
+                      className="h-9 px-3 rounded-xl border border-slate-200 bg-white text-xs font-bold text-slate-600 hover:border-blue-300 min-w-[116px]"
+                    />
+                  )}
+
+                  {hasFilter && (
+                    <button
+                      onClick={clearFilters}
+                      className="h-9 px-2.5 rounded-xl text-xs font-bold text-orange-500 hover:bg-orange-50 whitespace-nowrap"
                     >
-                      ✕
+                      ✕ 清空筛选
                     </button>
                   )}
                 </div>
-
-                {/* 绑定状态筛选 */}
-                {tab === "episodes" && (
-                  <select
-                    value={bindFilter}
-                    onChange={(e) => setBindFilter(e.target.value as BindFilter)}
-                    className="px-2.5 py-2 rounded-xl border border-slate-200 bg-white text-xs font-bold text-slate-600 outline-none focus:border-blue-400"
-                  >
-                    <option value="all">全部状态</option>
-                    <option value="bound">● 已绑定</option>
-                    <option value="pending">○ 待绑定</option>
-                  </select>
-                )}
-
-                {hasFilter && (
-                  <button
-                    onClick={clearFilters}
-                    className="px-2.5 py-2 rounded-lg text-xs font-bold text-orange-500 hover:bg-orange-50"
-                  >
-                    清空筛选
-                  </button>
-                )}
               </div>
 
               {/* 结果提示条（固定） */}
@@ -431,6 +486,16 @@ function AdminConsole() {
                   共 <b className="text-slate-600">{filtered.length}</b> 条结果
                   {activeCat !== "all" && (
                     <> · 分类「{getCategory(activeCat)?.name}」</>
+                  )}
+                  {collectionFilter !== "all" && (
+                    <>
+                      {" · 合集「"}
+                      {collections.find((c) => c.id === collectionFilter)?.title}
+                      {"」"}
+                    </>
+                  )}
+                  {tab === "episodes" && bindFilter !== "all" && (
+                    <> · {bindFilter === "bound" ? "已绑定" : "待绑定"}</>
                   )}
                   {q.trim() && <> · 关键词「{q.trim()}」</>}
                 </span>

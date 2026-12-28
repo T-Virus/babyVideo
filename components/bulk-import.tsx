@@ -18,6 +18,7 @@ import {
 import { useContent } from "@/lib/content-context";
 import { apiJson, apiRequest } from "@/lib/client-api";
 import { Modal, Section, fieldCls, labelCls } from "@/components/admin-forms";
+import { SelectMenu } from "@/components/select-menu";
 
 const ZONES: Zone[] = ["启蒙", "探索", "进阶"];
 const PACES: Pace[] = ["极慢", "慢", "正常"];
@@ -388,20 +389,21 @@ export function BulkImportModal({
                 </div>
 
                 {targetMode === "existing" ? (
-                  <label className="block">
+                  <div>
                     <span className={labelCls}>目标合集</span>
-                    <select
+                    <SelectMenu
                       value={collectionId}
-                      onChange={(e) => setCollectionId(e.target.value)}
-                      className={fieldCls}
-                    >
-                      {collections.map((c) => (
-                        <option key={c.id} value={c.id}>
-                          {c.emoji} {c.title}（{episodes.filter((e) => e.collectionId === c.id).length} 集）
-                        </option>
-                      ))}
-                    </select>
-                  </label>
+                      onChange={setCollectionId}
+                      options={collections.map((c) => ({
+                        value: c.id,
+                        label: c.title,
+                        emoji: c.emoji,
+                        hint: `${episodes.filter((e) => e.collectionId === c.id).length} 集`,
+                      }))}
+                      placeholder="选择目标合集"
+                      className={`${fieldCls} flex items-center justify-between`}
+                    />
+                  </div>
                 ) : (
                   <div className="space-y-3">
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -414,31 +416,32 @@ export function BulkImportModal({
                           className={fieldCls}
                         />
                       </label>
-                      <label>
+                      <div>
                         <span className={labelCls}>分类</span>
-                        <select
+                        <SelectMenu
                           value={cat}
-                          onChange={(e) => setCat(e.target.value)}
-                          className={fieldCls}
-                        >
-                          {CATEGORIES.map((c) => (
-                            <option key={c.id} value={c.id}>
-                              {c.emoji} {c.name}
-                            </option>
-                          ))}
-                        </select>
-                      </label>
-                      <label>
+                          onChange={setCat}
+                          options={CATEGORIES.map((c) => ({
+                            value: c.id,
+                            label: c.name,
+                            emoji: c.emoji,
+                            dot: c.color,
+                          }))}
+                          className={`${fieldCls} flex items-center justify-between`}
+                        />
+                      </div>
+                      <div>
                         <span className={labelCls}>默认播放方向</span>
-                        <select
+                        <SelectMenu
                           value={orientation}
-                          onChange={(e) => setOrientation(e.target.value as Orientation)}
-                          className={fieldCls}
-                        >
-                          <option value="landscape">横屏 16:9</option>
-                          <option value="portrait">竖屏 9:16</option>
-                        </select>
-                      </label>
+                          onChange={(v) => setOrientation(v as Orientation)}
+                          options={[
+                            { value: "landscape", label: "横屏 16:9" },
+                            { value: "portrait", label: "竖屏 9:16" },
+                          ]}
+                          className={`${fieldCls} flex items-center justify-between`}
+                        />
+                      </div>
                       <label>
                         <span className={labelCls}>最小月龄</span>
                         <input
@@ -459,18 +462,15 @@ export function BulkImportModal({
                           className={fieldCls}
                         />
                       </label>
-                      <label>
+                      <div>
                         <span className={labelCls}>节奏</span>
-                        <select
+                        <SelectMenu
                           value={pace}
-                          onChange={(e) => setPace(e.target.value as Pace)}
-                          className={fieldCls}
-                        >
-                          {PACES.map((p) => (
-                            <option key={p}>{p}</option>
-                          ))}
-                        </select>
-                      </label>
+                          onChange={(v) => setPace(v as Pace)}
+                          options={PACES.map((p) => ({ value: p, label: p }))}
+                          className={`${fieldCls} flex items-center justify-between`}
+                        />
+                      </div>
                       <div>
                         <span className={labelCls}>适用分区</span>
                         <div className="mt-2 flex gap-2">
