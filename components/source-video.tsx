@@ -19,6 +19,16 @@ interface SourceVideoProps
   onFatalError?: () => void;
 }
 
+// 服务端代理地址默认没有扩展名：HLS 分集补上 /index.m3u8 别名，
+// 让依赖后缀识别 HLS 的浏览器原生播放器（Safari 等）也能正常装载
+function hlsProxyAlias(url: string): string {
+  if (!url.startsWith("/api/video/") || /\.m3u8(?:[?#]|$)/i.test(url)) return url;
+  const q = url.search(/[?#]/);
+  const path = q >= 0 ? url.slice(0, q) : url;
+  const suffix = q >= 0 ? url.slice(q) : "";
+  return `${path}/index.m3u8${suffix}`;
+}
+
 export function SourceVideo({
   src,
   kind,
@@ -49,7 +59,11 @@ export function SourceVideo({
     if (!v) return;
     let destroyed = false;
     let destroyHls = () => {};
-    let activeSrc = src;
+    const isHlsStream =
+      kind === "hls" ||
+      /\.m3u8(?:[?#]|$)/i.test(src) ||
+      /\.m3u8(?:[?#]|$)/i.test(fallbackSrc || "");
+    let activeSrc = isHlsStream ? hlsProxyAlias(src) : src;
     let fallbackUsed = false;
 
     // 服务端代理失败（如主机出口 IP 被上游 CDN 拒绝）时，改用客户端直连源
@@ -80,10 +94,7 @@ export function SourceVideo({
       }
     };
 
-    const isHls =
-      kind === "hls" ||
-      /\.m3u8(?:[?#]|$)/i.test(src) ||
-      /\.m3u8(?:[?#]|$)/i.test(fallbackSrc || "");
+    const isHls = isHlsStream;
     if (isHls && !v.canPlayType("application/vnd.apple.mpegurl")) {
       import("hls.js")
         .then(({ default: Hls }) => {

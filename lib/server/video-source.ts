@@ -936,38 +936,47 @@ function parsePage(html: string, baseUrl: string): ParsedPage {
 
 type CandidateCheck =
   | { ok: true; kind: "direct" | "hls" }
-  | { ok: false };
+  | { ok: false; dead?: boolean };
 
 async function inspectMediaCandidate(
   candidate: string,
   referer: string
 ): Promise<CandidateCheck> {
   if (!/^https?:\/\//i.test(candidate)) return { ok: false };
-  if (HLS_EXT.test(candidate)) return { ok: true, kind: "hls" };
-  try {
-    const res = await fetchWithTimeout(
-      candidate,
-      {
-        headers: baseHeaders({
-          Referer: referer,
-          Accept: "*/*",
-          Range: "bytes=0-4095",
-          "Accept-Encoding": "identity",
-        }),
-      },
-      7000
-    );
-    const ct = (res.headers.get("content-type") || "").toLowerCase();
-    const finalUrl = res.url || candidate;
-    if (ct.includes("mpegurl") || HLS_EXT.test(finalUrl)) {
-      await res.body?.cancel().catch(() => {});
-      return { ok: true, kind: "hls" };
-    }
-    if (ct.startsWith("video/") || MEDIA_EXT.test(finalUrl)) {
-      await res.body?.cancel().catch(() => {});
-      return { ok: true, kind: "direct" };
-    }
-    if (res.ok) {
+  // 不能只看扩展名：失效 / 被防盗链拒绝的 .m3u8 若直接当可用源保存，三端都会「视频加载失败」。
+  // 这里实际请求一次，并按「来源页 Referer → 空 Referer」重试。
+  const referers = referer ? [referer, ""] : [""];
+  let dead = false;
+  for (const ref of referers) {
+    try {
+      const res = await fetchWithTimeout(
+        candidate,
+        {
+          headers: baseHeaders({
+            ...(ref ? { Referer: ref } : {}),
+            Accept: "*/*",
+            Range: "bytes=0-4095",
+            "Accept-Encoding": "identity",
+          }),
+        },
+        7000
+      );
+      const ct = (res.headers.get("content-type") || "").toLowerCase();
+      const finalUrl = res.url || candidate;
+      if (!res.ok && res.status !== 206) {
+        // 明确不存在（404 / 410）视为死链；403 / 5xx 可能是防盗链或临时故障，保留为未校验候选
+        if (res.status === 404 || res.status === 410) dead = true;
+        await res.body?.cancel().catch(() => {});
+        continue;
+      }
+      if (ct.includes("mpegurl") || HLS_EXT.test(finalUrl)) {
+        await res.body?.cancel().catch(() => {});
+        return { ok: true, kind: "hls" };
+      }
+      if (ct.startsWith("video/") || MEDIA_EXT.test(finalUrl)) {
+        await res.body?.cancel().catch(() => {});
+        return { ok: true, kind: "direct" };
+      }
       const buf = await readLimited(res, 4096);
       const head = buf.subarray(0, 64).toString("latin1");
       if (head.includes("#EXTM3U")) return { ok: true, kind: "hls" };
@@ -977,13 +986,13 @@ async function inspectMediaCandidate(
       if (buf.length >= 4 && buf.readUInt32BE(0) === 0x1a45dfa3) {
         return { ok: true, kind: "direct" };
       }
-      return { ok: false };
+      // 200 但既不是播放列表也不是视频（常见于错误页 / 解析失败提示页），视为死链
+      dead = true;
+    } catch {
+      // 换下一种 Referer 策略再试
     }
-    await res.body?.cancel().catch(() => {});
-    return { ok: false };
-  } catch {
-    return { ok: false };
   }
+  return dead ? { ok: false, dead: true } : { ok: false };
 }
 
 // ---------- 解析主流程 ----------
@@ -1005,6 +1014,8 @@ async function followRedirects(url: string): Promise<string> {
 
 interface ResolveOptions {
   saveCover?: boolean;
+  /** 播放期补解析只需拿到视频源地址，跳过耗时的时长探测，避免拖慢起播甚至触发播放器超时 */
+  probeDuration?: boolean;
 }
 
 async function resolveCore(input: string, opts: ResolveOptions = {}): Promise<ResolvedExternalVideo> {
@@ -1096,7 +1107,10 @@ async function resolveCore(input: string, opts: ResolveOptions = {}): Promise<Re
       : "";
     if (extKind) {
       const referer = platformReferer(hint.platform, normalized);
-      const durationSec = await probeRemoteDuration(normalized, referer, extKind === "hls");
+      const durationSec =
+        opts.probeDuration === false
+          ? null
+          : await probeRemoteDuration(normalized, referer, extKind === "hls");
       raw = {
         kind: extKind,
         platform: hint.platform,
@@ -1138,7 +1152,10 @@ async function resolveCore(input: string, opts: ResolveOptions = {}): Promise<Re
         await res.body?.cancel().catch(() => {});
         const isHls = ct.includes("mpegurl") || HLS_EXT.test(finalUrl);
         const referer = `${u.origin}/`;
-        const durationSec = await probeRemoteDuration(finalUrl, referer, isHls);
+        const durationSec =
+          opts.probeDuration === false
+            ? null
+            : await probeRemoteDuration(finalUrl, referer, isHls);
         raw = {
           kind: isHls ? "hls" : "direct",
           platform: hint.platform,
@@ -1157,7 +1174,10 @@ async function resolveCore(input: string, opts: ResolveOptions = {}): Promise<Re
         const isWebm = buf.length >= 4 && buf.readUInt32BE(0) === 0x1a45dfa3;
         if (isHls || isMp4 || isWebm) {
           const referer = `${u.origin}/`;
-          const durationSec = await probeRemoteDuration(finalUrl, referer, isHls);
+          const durationSec =
+            opts.probeDuration === false
+              ? null
+              : await probeRemoteDuration(finalUrl, referer, isHls);
           raw = {
             kind: isHls ? "hls" : "direct",
             platform: hint.platform,
@@ -1175,47 +1195,62 @@ async function resolveCore(input: string, opts: ResolveOptions = {}): Promise<Re
       const html = (await readLimited(res, MAX_HTML_BYTES)).toString("utf8");
       const parsed = parsePage(html, finalUrl);
       const pageReferer = `${u.origin}/`;
-      for (const candidate of parsed.directCandidates.slice(0, 8)) {
-        const check = await inspectMediaCandidate(candidate, pageReferer);
-        if (!check.ok) continue;
-        const durationSec =
-          parsed.durationSec ??
-          (await probeRemoteDuration(candidate, pageReferer, check.kind === "hls"));
-        let embedUrl = "";
+      // 与来源页同域取不到的 m3u8 仍先记下来：客户端可直连回退，避免整条分集因服务端网络问题无法入库
+      let unverifiedHls = "";
+      const firstEmbed = (): string => {
         for (const em of parsed.embedCandidates) {
           const clean = cleanEmbedUrl(em);
-          if (clean) {
-            embedUrl = clean;
-            break;
-          }
+          if (clean) return clean;
         }
+        return "";
+      };
+      for (const candidate of parsed.directCandidates.slice(0, 8)) {
+        const check = await inspectMediaCandidate(candidate, pageReferer);
+        if (!check.ok) {
+          if (!unverifiedHls && !check.dead && HLS_EXT.test(candidate)) unverifiedHls = candidate;
+          continue;
+        }
+        const durationSec =
+          parsed.durationSec ??
+          (opts.probeDuration === false
+            ? null
+            : await probeRemoteDuration(candidate, pageReferer, check.kind === "hls"));
         raw = {
           kind: "page",
           platform: hint.platform || "generic",
           title: parsed.title,
           durationSec,
           coverUrl: parsed.coverUrl,
-          embedUrl,
+          embedUrl: firstEmbed(),
           streamUrl: candidate,
           note: "已从网页解析出视频源，播放时由服务端代理输出",
         };
         break;
       }
+      if (!raw && unverifiedHls) {
+        raw = {
+          kind: "page",
+          platform: hint.platform || "generic",
+          title: parsed.title,
+          durationSec: parsed.durationSec,
+          coverUrl: parsed.coverUrl,
+          embedUrl: firstEmbed(),
+          streamUrl: unverifiedHls,
+          note: "已从网页解析出视频源（暂未校验连通性），播放时尝试服务端代理或客户端直连",
+        };
+      }
       if (!raw) {
-        for (const em of parsed.embedCandidates) {
-          const clean = cleanEmbedUrl(em);
-          if (clean) {
-            raw = {
-              kind: "embed",
-              platform: hint.platform || "generic",
-              title: parsed.title,
-              durationSec: parsed.durationSec,
-              coverUrl: parsed.coverUrl,
-              embedUrl: clean,
-              note: "未解析出视频直链，使用纯净内嵌播放（仅显示视频画面）",
-            };
-            break;
-          }
+        const clean = firstEmbed();
+        if (clean) {
+          raw = {
+            kind: "embed",
+            platform: hint.platform || "generic",
+            title: parsed.title,
+            durationSec: parsed.durationSec,
+            coverUrl: parsed.coverUrl,
+            embedUrl: clean,
+            note: "未解析出视频直链，使用纯净内嵌播放（仅显示视频画面）",
+          };
         }
       }
       if (!raw) {
@@ -1268,13 +1303,13 @@ const playCache = new Map<string, { at: number; stream: string }>();
 const PLAY_CACHE_TTL_MS = 2 * 60 * 1000;
 const PLAY_CACHE_MAX = 120;
 
-export async function resolvePlaybackStream(url: string): Promise<string> {
+export async function resolvePlaybackStream(url: string, force = false): Promise<string> {
   const now = Date.now();
   const hit = playCache.get(url);
-  if (hit && now - hit.at < PLAY_CACHE_TTL_MS) return hit.stream;
+  if (!force && hit && now - hit.at < PLAY_CACHE_TTL_MS) return hit.stream;
   let stream = "";
   try {
-    const resolved = await resolveCore(url, { saveCover: false });
+    const resolved = await resolveCore(url, { saveCover: false, probeDuration: false });
     if (
       resolved.streamUrl &&
       (resolved.kind === "direct" || resolved.kind === "hls" || resolved.kind === "page")
@@ -1394,8 +1429,30 @@ export function cctvAlternateStreams(target: string): string[] {
 
 /**
  * 代理远端视频源：转发 Range、补齐 Referer/UA、HLS 播放列表改写为签名分片地址
- * 央视上游 403 / 网络失败时自动尝试备用 CDN 线路
+ * - 上游 403/401/400 多为防盗链校验：按「记录过的有效 Referer → 传入 Referer → 空 Referer → 上游自身 Origin」重试，
+ *   并记住每个 (主机, 传入 Referer) 组合实际可用的策略，后续分片请求直接命中，避免反复试错拖慢起播
+ * - 央视上游 403 / 网络失败时自动尝试备用 CDN 线路
  */
+const refererMemory = new Map<string, string>();
+
+function rememberReferer(host: string, primary: string, used: string): void {
+  if (refererMemory.size > 500 && !refererMemory.has(`${host}\n${primary}`)) refererMemory.clear();
+  refererMemory.set(`${host}\n${primary}`, used);
+}
+
+function upstreamReferers(host: string, primary: string, origin: string): string[] {
+  const list: string[] = [];
+  const add = (r: string) => {
+    if (!list.includes(r)) list.push(r);
+  };
+  const remembered = refererMemory.get(`${host}\n${primary}`);
+  if (remembered !== undefined) add(remembered);
+  add(primary);
+  add("");
+  add(`${origin}/`);
+  return list;
+}
+
 export async function proxyRemote(
   target: string,
   req: Request,
@@ -1421,31 +1478,50 @@ export async function proxyRemote(
     } catch {
       continue;
     }
-    const headers = baseHeaders({
-      Referer: referer || `${curl.origin}/`,
-      Accept: "*/*",
-      "Accept-Encoding": "identity",
-    });
-    const range = req.headers.get("range");
-    if (range) headers.Range = range;
-
-    let upstream: Response;
-    try {
-      upstream = await fetch(candidate, {
-        method: "GET",
-        redirect: "follow",
-        headers,
-        signal: req.signal,
+    const referers = upstreamReferers(curl.hostname, referer, curl.origin);
+    let upstream: Response | null = null;
+    let usedReferer = referer;
+    let lastStatus = 0;
+    let networkError = false;
+    for (const ref of referers) {
+      const headers = baseHeaders({
+        ...(ref ? { Referer: ref } : {}),
+        Accept: "*/*",
+        "Accept-Encoding": "identity",
       });
-    } catch {
-      lastError = "Upstream fetch failed";
-      continue;
-    }
-    if (!upstream.ok && upstream.status !== 206) {
+      const range = req.headers.get("range");
+      if (range) headers.Range = range;
+
+      try {
+        upstream = await fetch(candidate, {
+          method: "GET",
+          redirect: "follow",
+          headers,
+          signal: req.signal,
+        });
+      } catch {
+        upstream = null;
+        networkError = true;
+        lastError = "Upstream fetch failed";
+        break;
+      }
+      if (upstream.ok || upstream.status === 206) {
+        usedReferer = ref;
+        rememberReferer(curl.hostname, referer, ref);
+        break;
+      }
+      lastStatus = upstream.status;
       await upstream.body?.cancel().catch(() => {});
-      lastError = `Upstream error ${upstream.status}`;
-      // 仅对 403 / 5xx 切换备用线路，其余状态直接返回
-      if (i === candidates.length - 1 || (upstream.status !== 403 && upstream.status < 500)) {
+      upstream = null;
+      lastError = `Upstream error ${lastStatus}`;
+      // 仅防盗链相关状态码值得换 Referer 重试
+      if (lastStatus !== 403 && lastStatus !== 401 && lastStatus !== 400) break;
+    }
+
+    if (!upstream) {
+      // 仅对 403 / 5xx / 网络错误切换备用线路，其余状态直接返回
+      const retryable = networkError || lastStatus === 403 || lastStatus >= 500;
+      if (i === candidates.length - 1 || !retryable) {
         return new Response(lastError, { status: 502 });
       }
       continue;
@@ -1462,7 +1538,8 @@ export async function proxyRemote(
       const buf = await readLimited(upstream, MAX_PLAYLIST_BYTES);
       const text = buf.toString("utf8");
       if (text.trimStart().startsWith("#EXTM3U")) {
-        const rewritten = rewritePlaylist(text, finalUrl, referer);
+        // 分片地址沿用本次实际可用的 Referer，避免代理与直连 Referer 策略不一致
+        const rewritten = rewritePlaylist(text, finalUrl, usedReferer);
         return new Response(rewritten, {
           status: 200,
           headers: {

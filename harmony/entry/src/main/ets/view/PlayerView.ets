@@ -241,12 +241,28 @@ export struct PlayerView {
     return ra === rb;
   }
 
+  // 与 Web / Android 一致：分集为 HLS 时使用带 .m3u8 后缀的代理地址，
+  // 便于 ArkUI Video（AVPlayer）按后缀识别 HLS，而不是依赖直连回退
+  private isHlsSource(): boolean {
+    const kind: string | undefined = this.episode.videoKind;
+    const stream: string | undefined = this.episode.videoStream;
+    const file: string = this.episode.file;
+    return kind === 'hls' ||
+      (stream !== undefined && stream.toLowerCase().indexOf('.m3u8') >= 0) ||
+      file.toLowerCase().indexOf('.m3u8') >= 0;
+  }
+
   private realUrl(): string {
     const file: string = this.episode.file;
     if (file.startsWith('http://') || file.startsWith('https://')) {
       return file;
     }
-    return this.serverBase.replace(/\/+$/, '') + (file.startsWith('/') ? file : '/' + file);
+    const full: string = this.serverBase.replace(/\/+$/, '') + (file.startsWith('/') ? file : '/' + file);
+    if (file.startsWith('/api/video/') && this.isHlsSource() &&
+      full.toLowerCase().indexOf('.m3u8') < 0) {
+      return full + '/index.m3u8';
+    }
+    return full;
   }
 
   // 服务端代理彻底失败时的客户端直连源（如央视 CDN，公网主机出口 IP 可能被拒）

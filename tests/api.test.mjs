@@ -684,6 +684,187 @@ test("外链视频：解析直链 / HLS / 网页 / 内嵌并由服务端代理�
   assert.equal(afterClear.status, 404);
 });
 
+// ---------------- 外链播放稳健性：已存源优先、防盗链 Referer 回退、HLS 后缀别名 ----------------
+
+test("外链播放：优先复用已保存源并回写缓存，防盗链自动回退 Referer，HLS 支持 .m3u8 后缀别名", async (t) => {
+  const mp4 = buildTestMp4(12);
+  let pageHits = 0;
+  const upstream = http.createServer((rq, rs) => {
+    const u = new URL(rq.url, "http://local");
+    const p = u.pathname;
+    if (p === "/page/1.html") {
+      pageHits += 1;
+      rs.setHeader("Content-Type", "text/html; charset=utf-8");
+      rs.end(
+        `<!doctype html><html><head><title>已存源页面</title>` +
+          `<meta property="og:video" content="/files/clip.mp4" /></head></html>`
+      );
+      return;
+    }
+    if (p === "/page/hits") {
+      rs.end(String(pageHits));
+      return;
+    }
+    if (p === "/files/clip.mp4") {
+      rs.setHeader("Content-Type", "video/mp4");
+      rs.end(mp4);
+      return;
+    }
+    if (p === "/hot/page.html") {
+      rs.setHeader("Content-Type", "text/html; charset=utf-8");
+      rs.end(
+        `<!doctype html><html><head><title>防盗链页面</title>` +
+          `<meta property="og:video" content="/hot/index.m3u8" /></head></html>`
+      );
+      return;
+    }
+    if (p === "/hot/index.m3u8" || p === "/hot/seg.ts") {
+      // 仅放行空 Referer：带任何 Referer 都按盗链拒绝
+      if (rq.headers.referer) {
+        rs.statusCode = 403;
+        rs.end("hotlink forbidden");
+        return;
+      }
+      if (p.endsWith(".m3u8")) {
+        rs.setHeader("Content-Type", "application/vnd.apple.mpegurl");
+        rs.end("#EXTM3U\n#EXT-X-VERSION:3\n#EXTINF:4.000000,\nseg.ts\n#EXT-X-ENDLIST\n");
+      } else {
+        rs.setHeader("Content-Type", "video/mp2t");
+        rs.end("HOT-TS");
+      }
+      return;
+    }
+    if (p === "/dead/1.html") {
+      rs.setHeader("Content-Type", "text/html; charset=utf-8");
+      rs.end(
+        `<!doctype html><html><head><title>死链</title><script>var player_aaaa=` +
+          `${JSON.stringify({ encrypt: 0, url: "/dead/missing.m3u8" })};</script></head></html>`
+      );
+      return;
+    }
+    rs.statusCode = 404;
+    rs.end("not found");
+  });
+  await new Promise((resolve) => upstream.listen(0, "127.0.0.1", resolve));
+  const up = `http://127.0.0.1:${upstream.address().port}`;
+  t.after(() => new Promise((resolve) => upstream.close(resolve)));
+
+  const col = await req("/api/collections", {
+    method: "POST",
+    headers: adminHeaders(),
+    body: { title: "外链稳健性合集", minAge: 0, maxAge: 144, zones: ["启蒙", "探索", "进阶"] },
+  });
+  assert.equal(col.status, 201);
+  const colId = col.json.data.id;
+
+  // 1) 已保存 videoStream 的 page 分集直接播放，不再回源抓页面
+  const resolved = await req("/api/video/resolve", {
+    method: "POST",
+    headers: adminHeaders(),
+    body: { url: `${up}/page/1.html` },
+  });
+  assert.equal(resolved.status, 200, resolved.json.error);
+  assert.equal(resolved.json.data.kind, "page");
+  const hitsAfterResolve = Number(await (await fetch(`${up}/page/hits`)).text());
+  assert.equal(hitsAfterResolve, 1);
+
+  const savedEp = await req("/api/episodes", {
+    method: "POST",
+    headers: adminHeaders(),
+    body: {
+      collectionId: colId,
+      title: "已存源分集",
+      duration: 12,
+      playable: true,
+      videoUrl: resolved.json.data.url,
+      videoKind: "page",
+      videoPlatform: "generic",
+      videoStream: resolved.json.data.streamUrl,
+    },
+  });
+  assert.equal(savedEp.status, 201);
+  const savedPlay = await fetch(`${base}/api/video/${savedEp.json.data.id}`);
+  assert.equal(savedPlay.status, 200);
+  assert.ok(Buffer.from(await savedPlay.arrayBuffer()).equals(mp4));
+  assert.equal(
+    Number(await (await fetch(`${up}/page/hits`)).text()),
+    1,
+    "播放已存源不应回源抓页面"
+  );
+
+  // 2) 无缓存源的旧记录：播放时解析一次并回写 videoStream，第二次播放不再抓页面
+  const legacyEp = await req("/api/episodes", {
+    method: "POST",
+    headers: adminHeaders(),
+    body: {
+      collectionId: colId,
+      title: "旧记录分集",
+      duration: 12,
+      playable: true,
+      videoUrl: `${up}/page/1.html`,
+      videoKind: "page",
+      videoPlatform: "",
+      videoStream: "",
+    },
+  });
+  assert.equal(legacyEp.status, 201);
+  const legacyPlay = await fetch(`${base}/api/video/${legacyEp.json.data.id}`);
+  assert.equal(legacyPlay.status, 200);
+  assert.equal(Number(await (await fetch(`${up}/page/hits`)).text()), 2);
+  const legacyPlay2 = await fetch(`${base}/api/video/${legacyEp.json.data.id}`);
+  assert.equal(legacyPlay2.status, 200);
+  assert.equal(
+    Number(await (await fetch(`${up}/page/hits`)).text()),
+    2,
+    "解析结果应回写缓存"
+  );
+  const legacyList = await req(`/api/episodes?collectionId=${colId}`);
+  const legacySaved = legacyList.json.data.find((e) => e.id === legacyEp.json.data.id);
+  assert.equal(legacySaved.videoStream, `${up}/files/clip.mp4`);
+
+  // 3) 防盗链：带 Referer 被 403 时自动改用空 Referer 重试，播放列表与分片均可代理
+  const hotEp = await req("/api/episodes", {
+    method: "POST",
+    headers: adminHeaders(),
+    body: {
+      collectionId: colId,
+      title: "防盗链分集",
+      duration: 4,
+      playable: true,
+      videoUrl: `${up}/hot/page.html`,
+      videoKind: "page",
+      videoPlatform: "generic",
+      videoStream: `${up}/hot/index.m3u8`,
+    },
+  });
+  assert.equal(hotEp.status, 201);
+  const hotMain = await fetch(`${base}/api/video/${hotEp.json.data.id}`);
+  assert.equal(hotMain.status, 200, await hotMain.clone().text());
+  assert.match(hotMain.headers.get("content-type") || "", /mpegurl/i);
+  const hotText = await hotMain.text();
+  assert.ok(hotText.includes("#EXTM3U"));
+  const segLine = hotText.split(/\r?\n/).find((l) => l.includes("/api/video/stream?"));
+  assert.ok(segLine);
+  const hotSeg = await fetch(base + segLine);
+  assert.equal(hotSeg.status, 200, await hotSeg.clone().text());
+  assert.equal(await hotSeg.text(), "HOT-TS");
+
+  // 4) HLS .m3u8 后缀别名（HarmonyOS Video / Safari 依赖后缀识别 HLS）
+  const aliasMain = await fetch(`${base}/api/video/${hotEp.json.data.id}/index.m3u8`);
+  assert.equal(aliasMain.status, 200, await aliasMain.clone().text());
+  assert.match(aliasMain.headers.get("content-type") || "", /mpegurl/i);
+  assert.ok((await aliasMain.text()).includes("#EXTM3U"));
+
+  // 5) 解析出的 .m3u8 实际是死链（404）时不应保存为可用视频源
+  const dead = await req("/api/video/resolve", {
+    method: "POST",
+    headers: adminHeaders(),
+    body: { url: `${up}/dead/1.html` },
+  });
+  assert.equal(dead.status, 400);
+  assert.match(dead.json.error, /未能从该网页解析出视频源/);
+});
+
 // ---------------- 平台链接识别与纯净内嵌地址 ----------------
 
 test("平台链接识别：B站/YouTube/腾讯/优酷/土豆/抖音生成纯净内嵌地址", async () => {

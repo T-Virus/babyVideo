@@ -54,6 +54,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.media3.common.MediaItem
+import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
@@ -281,7 +282,14 @@ fun PlayerScreen(
             val useDirect = directFallback &&
                 (fallback.startsWith("http://") || fallback.startsWith("https://"))
             val src = if (useDirect) fallback else vm.absoluteUrl(episode.file)
-            exo.setMediaItem(MediaItem.fromUri(src))
+            // 代理地址 /api/video/<id> 没有 .m3u8 后缀，ExoPlayer 仅凭 URL 推断会把 HLS 当成普通进度流；
+            // 按分集类型/视频源显式指定 MIME，确保 HLS 走 HlsMediaSource，不再依赖直连回退
+            val isHls = useDirect || episode.videoKind == "hls" ||
+                episode.videoStream.contains(".m3u8", ignoreCase = true) ||
+                episode.file.contains(".m3u8", ignoreCase = true)
+            val itemBuilder = MediaItem.Builder().setUri(src)
+            if (isHls) itemBuilder.setMimeType(MimeTypes.APPLICATION_M3U8)
+            exo.setMediaItem(itemBuilder.build())
             exo.prepare()
             exo.playWhenReady = playing
         }
