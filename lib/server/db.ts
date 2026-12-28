@@ -92,6 +92,8 @@ function openDb(): DatabaseSync {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const db = new DatabaseSync(file);
   db.exec("PRAGMA journal_mode = WAL;");
+  // 启动时把 WAL 合并回主库，避免发布部署只复制 baby.sqlite 时丢失最新数据
+  db.exec("PRAGMA wal_checkpoint(TRUNCATE);");
   db.exec("PRAGMA foreign_keys = ON;");
   db.exec("PRAGMA busy_timeout = 3000;");
   db.exec(`

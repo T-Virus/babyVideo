@@ -573,6 +573,13 @@ export default function PlayerPage() {
             <SourceVideo
               videoRef={videoRef}
               src={episode.file}
+              // 服务端代理失败时（公网主机出口 IP 被上游 CDN 拒绝），由客户端直连 CORS 允许的 HLS 源
+              fallbackSrc={
+                episode.file.startsWith("/api/video/") &&
+                /^https?:\/\//i.test(episode.videoStream || "")
+                  ? episode.videoStream
+                  : undefined
+              }
               // page 类型外链若解析出 HLS 流，代理地址不带 .m3u8 后缀，需显式启用 hls.js
               kind={
                 episode.videoKind === "page" &&

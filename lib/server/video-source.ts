@@ -1242,8 +1242,46 @@ function rewritePlaylist(text: string, playlistUrl: string, referer: string): st
     .join("\n");
 }
 
+// 央视 CDN 备用线路：部分云主机出口 IP 会被主 CDN（腾讯云）拒绝 403，
+// 自动切换到网宿/其他 CDN 线路；路径尾部（含 GUID）与查询参数保持一致。
+const CCTV_CDN_HOSTS = new Set([
+  "newcntv.qcloudcdn.com",
+  "hls.cntv.lxdns.com",
+  "dhls.cntv.qcloudcdn.com",
+  "dh5ws01.v.cntv.cn",
+  "dhls2.cntv.cdn20.com",
+]);
+const CCTV_ALT_PREFIXES = [
+  "https://hls.cntv.lxdns.com/asp/hls/",
+  "https://dh5ws01.v.cntv.cn/asp/h5e/hls/",
+  "https://dhls2.cntv.cdn20.com/asp/enc2/hls/",
+  "https://dhls.cntv.qcloudcdn.com/asp/hlsaudio/hls/",
+];
+
+export function cctvAlternateStreams(target: string): string[] {
+  let u: URL;
+  try {
+    u = new URL(target);
+  } catch {
+    return [];
+  }
+  const custom = process.env.BABY_CCTV_ALTERNATE_BASES?.trim();
+  if (!custom && !CCTV_CDN_HOSTS.has(u.hostname.toLowerCase())) return [];
+  const m = u.pathname.match(/\/asp\/hls\/(.+)$/i);
+  if (!m || !/[0-9a-f]{32}/i.test(m[1])) return [];
+  const tail = m[1];
+  const prefixes = custom
+    ? custom
+        .split(",")
+        .map((s) => s.trim().replace(/\/+$/, "") + "/")
+        .filter((s) => s !== "/")
+    : CCTV_ALT_PREFIXES;
+  return prefixes.map((p) => `${p}${tail}${u.search}`).filter((v) => v !== target);
+}
+
 /**
  * 代理远端视频源：转发 Range、补齐 Referer/UA、HLS 播放列表改写为签名分片地址
+ * 央视上游 403 / 网络失败时自动尝试备用 CDN 线路
  */
 export async function proxyRemote(
   target: string,
@@ -1259,70 +1297,89 @@ export async function proxyRemote(
   if (targetUrl.protocol !== "http:" && targetUrl.protocol !== "https:") {
     return new Response("Bad target", { status: 400 });
   }
-  const headers = baseHeaders({
-    Referer: referer || `${targetUrl.origin}/`,
-    Accept: "*/*",
-    "Accept-Encoding": "identity",
-  });
-  const range = req.headers.get("range");
-  if (range) headers.Range = range;
 
-  let upstream: Response;
-  try {
-    upstream = await fetch(target, {
-      method: "GET",
-      redirect: "follow",
-      headers,
-      signal: req.signal,
+  const candidates = [target, ...cctvAlternateStreams(target)];
+  let lastError = "Upstream fetch failed";
+  for (let i = 0; i < candidates.length; i++) {
+    const candidate = candidates[i];
+    let curl: URL;
+    try {
+      curl = new URL(candidate);
+    } catch {
+      continue;
+    }
+    const headers = baseHeaders({
+      Referer: referer || `${curl.origin}/`,
+      Accept: "*/*",
+      "Accept-Encoding": "identity",
     });
-  } catch {
-    return new Response("Upstream fetch failed", { status: 502 });
-  }
-  if (!upstream.ok && upstream.status !== 206) {
-    await upstream.body?.cancel().catch(() => {});
-    return new Response(`Upstream error ${upstream.status}`, { status: 502 });
-  }
+    const range = req.headers.get("range");
+    if (range) headers.Range = range;
 
-  const ct = (upstream.headers.get("content-type") || "").toLowerCase();
-  const finalUrl = upstream.url || target;
-  const looksPlaylist =
-    ct.includes("mpegurl") ||
-    HLS_EXT.test(finalUrl) ||
-    (/octet-stream/.test(ct) && HLS_EXT.test(target));
+    let upstream: Response;
+    try {
+      upstream = await fetch(candidate, {
+        method: "GET",
+        redirect: "follow",
+        headers,
+        signal: req.signal,
+      });
+    } catch {
+      lastError = "Upstream fetch failed";
+      continue;
+    }
+    if (!upstream.ok && upstream.status !== 206) {
+      await upstream.body?.cancel().catch(() => {});
+      lastError = `Upstream error ${upstream.status}`;
+      // 仅对 403 / 5xx 切换备用线路，其余状态直接返回
+      if (i === candidates.length - 1 || (upstream.status !== 403 && upstream.status < 500)) {
+        return new Response(lastError, { status: 502 });
+      }
+      continue;
+    }
 
-  if (looksPlaylist) {
-    const buf = await readLimited(upstream, MAX_PLAYLIST_BYTES);
-    const text = buf.toString("utf8");
-    if (text.trimStart().startsWith("#EXTM3U")) {
-      const rewritten = rewritePlaylist(text, finalUrl, referer);
-      return new Response(rewritten, {
+    const ct = (upstream.headers.get("content-type") || "").toLowerCase();
+    const finalUrl = upstream.url || candidate;
+    const looksPlaylist =
+      ct.includes("mpegurl") ||
+      HLS_EXT.test(finalUrl) ||
+      (/octet-stream/.test(ct) && HLS_EXT.test(candidate));
+
+    if (looksPlaylist) {
+      const buf = await readLimited(upstream, MAX_PLAYLIST_BYTES);
+      const text = buf.toString("utf8");
+      if (text.trimStart().startsWith("#EXTM3U")) {
+        const rewritten = rewritePlaylist(text, finalUrl, referer);
+        return new Response(rewritten, {
+          status: 200,
+          headers: {
+            "Content-Type": "application/vnd.apple.mpegurl; charset=utf-8",
+            "Cache-Control": "no-store",
+            "Access-Control-Allow-Origin": "*",
+          },
+        });
+      }
+      return new Response(new Uint8Array(buf), {
         status: 200,
         headers: {
-          "Content-Type": "application/vnd.apple.mpegurl; charset=utf-8",
+          "Content-Type": guessContentType(finalUrl, ct),
           "Cache-Control": "no-store",
           "Access-Control-Allow-Origin": "*",
         },
       });
     }
-    return new Response(new Uint8Array(buf), {
-      status: 200,
-      headers: {
-        "Content-Type": guessContentType(finalUrl, ct),
-        "Cache-Control": "no-store",
-        "Access-Control-Allow-Origin": "*",
-      },
-    });
-  }
 
-  const outHeaders = new Headers();
-  outHeaders.set("Content-Type", guessContentType(finalUrl, ct));
-  const len = upstream.headers.get("content-length");
-  if (len) outHeaders.set("Content-Length", len);
-  const cr = upstream.headers.get("content-range");
-  if (cr) outHeaders.set("Content-Range", cr);
-  outHeaders.set("Accept-Ranges", upstream.headers.get("accept-ranges") || "bytes");
-  outHeaders.set("Cache-Control", "private, max-age=0, no-store");
-  outHeaders.set("Access-Control-Allow-Origin", "*");
-  outHeaders.set("X-Content-Type-Options", "nosniff");
-  return new Response(upstream.body, { status: upstream.status, headers: outHeaders });
+    const outHeaders = new Headers();
+    outHeaders.set("Content-Type", guessContentType(finalUrl, ct));
+    const len = upstream.headers.get("content-length");
+    if (len) outHeaders.set("Content-Length", len);
+    const cr = upstream.headers.get("content-range");
+    if (cr) outHeaders.set("Content-Range", cr);
+    outHeaders.set("Accept-Ranges", upstream.headers.get("accept-ranges") || "bytes");
+    outHeaders.set("Cache-Control", "private, max-age=0, no-store");
+    outHeaders.set("Access-Control-Allow-Origin", "*");
+    outHeaders.set("X-Content-Type-Options", "nosniff");
+    return new Response(upstream.body, { status: upstream.status, headers: outHeaders });
+  }
+  return new Response(lastError, { status: 502 });
 }

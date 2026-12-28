@@ -10,6 +10,8 @@ interface SourceVideoProps
   extends Omit<React.VideoHTMLAttributes<HTMLVideoElement>, "src"> {
   src: string;
   kind?: string;
+  /** 代理失败时的直连源（如允许 CORS 的 HLS CDN），由客户端网络直接拉取 */
+  fallbackSrc?: string;
   videoRef?: RefObject<HTMLVideoElement | null>;
   autoPlay?: boolean;
   reloadKey?: number;
@@ -20,6 +22,7 @@ interface SourceVideoProps
 export function SourceVideo({
   src,
   kind,
+  fallbackSrc,
   videoRef,
   autoPlay = false,
   reloadKey = 0,
@@ -46,6 +49,26 @@ export function SourceVideo({
     if (!v) return;
     let destroyed = false;
     let destroyHls = () => {};
+    let activeSrc = src;
+    let fallbackUsed = false;
+
+    // 服务端代理失败（如主机出口 IP 被上游 CDN 拒绝）时，改用客户端直连源
+    const useFallback = (): boolean => {
+      if (fallbackUsed || !fallbackSrc || activeSrc === fallbackSrc) return false;
+      fallbackUsed = true;
+      activeSrc = fallbackSrc;
+      return true;
+    };
+
+    const onNativeError = (ev: Event) => {
+      if (useFallback()) {
+        ev.stopPropagation();
+        v.src = activeSrc;
+        v.load();
+        tryPlay();
+      }
+    };
+    v.addEventListener("error", onNativeError, true);
 
     const tryPlay = () => {
       if (!autoPlayRef.current) return;
@@ -57,13 +80,16 @@ export function SourceVideo({
       }
     };
 
-    const isHls = kind === "hls" || /\.m3u8(?:[?#]|$)/i.test(src);
+    const isHls =
+      kind === "hls" ||
+      /\.m3u8(?:[?#]|$)/i.test(src) ||
+      /\.m3u8(?:[?#]|$)/i.test(fallbackSrc || "");
     if (isHls && !v.canPlayType("application/vnd.apple.mpegurl")) {
       import("hls.js")
         .then(({ default: Hls }) => {
           if (destroyed) return;
           if (!Hls.isSupported()) {
-            v.src = src;
+            v.src = activeSrc;
             v.load();
             tryPlay();
             return;
@@ -71,29 +97,36 @@ export function SourceVideo({
           const h = new Hls({ enableWorker: true });
           h.on(Hls.Events.MANIFEST_PARSED, () => tryPlay());
           h.on(Hls.Events.ERROR, (_evt: unknown, data: { fatal?: boolean }) => {
-            if (data && data.fatal) cbRef.current.onFatalError?.();
+            if (data && data.fatal) {
+              if (useFallback()) {
+                h.loadSource(activeSrc);
+                return;
+              }
+              cbRef.current.onFatalError?.();
+            }
           });
-          h.loadSource(src);
+          h.loadSource(activeSrc);
           h.attachMedia(v);
           destroyHls = () => h.destroy();
         })
         .catch(() => {
           if (destroyed) return;
-          v.src = src;
+          v.src = activeSrc;
           v.load();
           tryPlay();
         });
     } else {
-      v.src = src;
+      v.src = activeSrc;
       v.load();
       tryPlay();
     }
 
     return () => {
       destroyed = true;
+      v.removeEventListener("error", onNativeError, true);
       destroyHls();
     };
-  }, [src, kind, reloadKey]);
+  }, [src, kind, fallbackSrc, reloadKey]);
 
   return <video ref={setRef} playsInline preload="metadata" {...rest} />;
 }

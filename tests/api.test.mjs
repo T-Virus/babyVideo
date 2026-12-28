@@ -90,6 +90,28 @@ async function startCctvMock() {
       rs.end(tsBytes);
       return;
     }
+    // 模拟公网服务器出口 IP 被央视主 CDN 拒绝 403，备用线路正常
+    if (p === `/asp/hls/main/0303000a/3/default/${EP_GUID}/main.m3u8`) {
+      rs.statusCode = 403;
+      rs.end("Forbidden");
+      return;
+    }
+    if (p === `/alt/main/0303000a/3/default/${EP_GUID}/main.m3u8`) {
+      rs.setHeader("Access-Control-Allow-Origin", "*");
+      rs.setHeader("Content-Type", "application/x-mpegURL");
+      rs.end("#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=460800,RESOLUTION=480x270\n/alt/450/0303000a/3/default/" + EP_GUID + "/450.m3u8\n");
+      return;
+    }
+    if (p === `/alt/450/0303000a/3/default/${EP_GUID}/450.m3u8`) {
+      rs.setHeader("Content-Type", "application/x-mpegURL");
+      rs.end("#EXTM3U\n#EXT-X-VERSION:3\n#EXTINF:10.000000,\n0.ts\n");
+      return;
+    }
+    if (p === `/alt/450/0303000a/3/default/${EP_GUID}/0.ts`) {
+      rs.setHeader("Content-Type", "video/mp2t");
+      rs.end(tsBytes);
+      return;
+    }
     rs.statusCode = 404;
     rs.end("not found");
   });
@@ -112,6 +134,7 @@ before(async () => {
         BABY_ADMIN_KEY: ADMIN_KEY,
         BABY_ADMIN_SECRET: "integration-test-secret",
         BABY_CCTV_API_BASE: cctvMockBase,
+        BABY_CCTV_ALTERNATE_BASES: `${cctvMockBase}/alt`,
       },
       stdio: "ignore",
     }
@@ -776,6 +799,44 @@ test("央视网页面识别分集 GUID 并解析 HLS 源，播放代理改写分
     body: { url: "https://evilecctv.cn/2026/01/10/VIDExWQrtbh20lidtjtB5y2p260110.shtml" },
   });
   assert.notEqual(spoof.json.data?.platform, "cctv");
+});
+
+test("央视主 CDN 返回 403 时自动切换备用线路，三端代理链路仍可播放", async () => {
+  const GUID = "a7fe00a8a54f492a8f0598c020fa7f7f";
+  const col = await req("/api/collections", {
+    method: "POST",
+    headers: adminHeaders(),
+    body: { title: "央视备用线路合集", minAge: 0, maxAge: 144, zones: ["启蒙", "探索", "进阶"] },
+  });
+  assert.equal(col.status, 201);
+  const ep = await req("/api/episodes", {
+    method: "POST",
+    headers: adminHeaders(),
+    body: {
+      collectionId: col.json.data.id,
+      title: "备用线路测试",
+      duration: 262,
+      playable: true,
+      videoUrl: "https://tv.cctv.cn/2026/01/10/VIDExWQrtbh20lidtjtB5y2p260110.shtml",
+      videoKind: "hls",
+      videoPlatform: "cctv",
+      videoStream: `${cctvMockBase}/asp/hls/main/0303000a/3/default/${GUID}/main.m3u8?maxbr=2048`,
+    },
+  });
+  assert.equal(ep.status, 201);
+
+  const main = await fetch(`${base}/api/video/${ep.json.data.id}`);
+  assert.equal(main.status, 200, await main.clone().text());
+  assert.match(main.headers.get("content-type") || "", /mpegurl/i);
+  const variantLine = (await main.text()).split(/\r?\n/).find((l) => l.includes("/api/video/stream?"));
+  assert.ok(variantLine, "主播放列表须改写为签名地址");
+  const variant = await fetch(base + variantLine);
+  assert.equal(variant.status, 200, await variant.clone().text());
+  const segLine = (await variant.text()).split(/\r?\n/).find((l) => l.includes("/api/video/stream?"));
+  assert.ok(segLine, "子播放列表须改写为签名分片");
+  const seg = await fetch(base + segLine, { headers: { Range: "bytes=0-1023" } });
+  assert.equal(seg.status, 200);
+  assert.equal(await seg.text(), "CCTV-MOCK-TS-DATA");
 });
 
 // ---------------- 删除合集级联清理分集 ----------------
