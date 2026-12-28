@@ -11,7 +11,7 @@ class ApiException(message: String) : Exception(message)
 /**
  * 双端共用的 REST 客户端：
  * 统一响应 { ok, data, error }；设备身份以 X-Device-Token 为准，
- * 家长写操作需 X-Admin-Token，X-Device-Id 仅作兼容保留。
+ * 后台写操作需 X-Admin-Token（由超长授权密钥换取），X-Device-Id 仅作兼容保留。
  */
 class BabyApi(
     private val baseProvider: () -> String,
@@ -65,8 +65,8 @@ class BabyApi(
 
     fun bootstrap(): BootstrapData = parseBootstrap(request("/api/bootstrap", "GET"))
 
-    fun login(pin: String): String =
-        request("/api/auth/login", "POST", JSONObject().put("pin", pin)).getString("token")
+    fun login(key: String): String =
+        request("/api/auth/login", "POST", JSONObject().put("key", key)).getString("token")
 
     fun evaluateGate(episodeId: String, sessionUsedSec: Int, dayKey: String): GateResponse {
         val body = JSONObject()

@@ -488,7 +488,7 @@ export function resetDemoData(): void {
   }
 }
 
-// ---------- 设备凭证（由家长 PIN 签发，客户端不可自报 deviceId） ----------
+// ---------- 设备凭证（由后台授权密钥签发，客户端不可自报 deviceId） ----------
 
 export interface DeviceRow {
   deviceId: string;

@@ -52,7 +52,7 @@ export default function BirthdayView({ from }: { from: string }) {
     const saved = await setBirthday(`${year}-${mm}-${dd}`);
     setBusy(false);
     if (!saved) {
-      setErr("未通过家长验证或保存失败，生日未修改");
+      setErr("未通过后台授权或保存失败，生日未修改");
       return;
     }
     router.push(back);

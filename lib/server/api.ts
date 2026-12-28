@@ -16,7 +16,7 @@ export function fail(error: string, status = 400): NextResponse {
   return NextResponse.json({ ok: false, error }, { status });
 }
 
-// 设备身份只认家长签发并绑定过的 X-Device-Token；自报的 X-Device-Id / deviceId 一律忽略
+// 设备身份只认后台签发并绑定过的 X-Device-Token；自报的 X-Device-Id / deviceId 一律忽略
 // 未配对客户端统一落到 default（同一家庭共享额度，无法靠换 ID 或清缓存重置限额）
 export function deviceIdOf(req: Request): string {
   const token = req.headers.get("x-device-token")?.trim();

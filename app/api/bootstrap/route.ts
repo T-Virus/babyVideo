@@ -5,7 +5,7 @@ import { getDailyUsage, getSettings, listCollections, listEpisodes } from "@/lib
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-// 双端统一启动接口：一次拉取内容、家长设置与今日用量
+// 双端统一启动接口：一次拉取内容、观看设置与今日用量
 export async function GET(req: Request) {
   const deviceId = deviceIdOf(req);
   const dayKey = dayKeyOf(req);

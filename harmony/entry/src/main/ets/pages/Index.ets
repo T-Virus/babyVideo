@@ -116,7 +116,7 @@ struct Index {
 
   // ---------- 首次设置：保存服务端地址与生日 ----------
 
-  private async completeSetup(base: string, birthday: string, pin: string): Promise<string> {
+  private async completeSetup(base: string, birthday: string, key: string): Promise<string> {
     const prev: string = this.serverBase;
     setServerBase(base);
     this.serverBase = getServerBase();
@@ -126,7 +126,7 @@ struct Index {
     setAdminToken('');
     setDeviceToken('');
     try {
-      const token: string = await BabyApi.login(this.serverBase, pin);
+      const token: string = await BabyApi.login(this.serverBase, key);
       this.adminToken = token;
       setAdminToken(token);
       const patch: SettingsPatch = { birthday: birthday };
@@ -137,18 +137,18 @@ struct Index {
       this.bootError = '';
       return '';
     } catch (e) {
-      // 地址或 PIN 失败时回滚，避免卡在不可达的新地址上
+      // 地址或授权密钥失败时回滚，避免卡在不可达的新地址上
       setServerBase(prev);
       this.serverBase = getServerBase();
       return (e as Error).message;
     }
   }
 
-  // ---------- 家长设置 ----------
+  // ---------- 后台设置 ----------
 
-  private async login(pin: string): Promise<string> {
+  private async login(key: string): Promise<string> {
     try {
-      const token: string = await BabyApi.login(this.serverBase, pin.trim());
+      const token: string = await BabyApi.login(this.serverBase, key.trim());
       this.adminToken = token;
       setAdminToken(token);
       return '';
@@ -170,7 +170,7 @@ struct Index {
 
   private async patchSettings(patch: SettingsPatch): Promise<string> {
     if (this.adminToken.length === 0) {
-      return '请先输入家长 PIN';
+      return '请先输入后台授权密钥';
     }
     try {
       const s: SettingsProfile = await BabyApi.patchSettings(
@@ -322,8 +322,8 @@ struct Index {
         SetupView({
           initialBase: this.serverBase,
           offline: this.bootError,
-          onSubmit: (base: string, birthday: string, pin: string): Promise<string> => {
-            return this.completeSetup(base, birthday, pin);
+          onSubmit: (base: string, birthday: string, key: string): Promise<string> => {
+            return this.completeSetup(base, birthday, key);
           }
         })
       } else if (this.page === 'settings') {
@@ -334,8 +334,8 @@ struct Index {
           dailyUsedSec: this.dailyUsedSec,
           hasAdminToken: this.adminToken.length > 0,
           hasDeviceToken: this.deviceToken.length > 0,
-          onUnlock: (pin: string): Promise<string> => {
-            return this.login(pin);
+          onUnlock: (key: string): Promise<string> => {
+            return this.login(key);
           },
           onSaveDeviceToken: (token: string): string => {
             return this.saveDeviceToken(token);

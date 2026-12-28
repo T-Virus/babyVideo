@@ -187,20 +187,20 @@ class BabyViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    // ---------- 家长设置 ----------
+    // ---------- 后台设置 ----------
 
-    /** 用家长 PIN 换取签名令牌；返回 null 表示成功 */
-    suspend fun login(pin: String): String? {
+    /** 用后台授权密钥换取签名令牌；返回 null 表示成功 */
+    suspend fun login(key: String): String? {
         return try {
-            val token = withContext(Dispatchers.IO) { api.login(pin.trim()) }
+            val token = withContext(Dispatchers.IO) { api.login(key.trim()) }
             prefs.adminToken = token
             null
         } catch (e: Exception) {
-            e.message ?: "家长 PIN 验证失败"
+            e.message ?: "后台授权密钥验证失败"
         }
     }
 
-    /** 填入家长在后台签发的专属设备凭证，随后重新 bootstrap 同步独立限额 */
+    /** 填入后台签发的专属设备凭证，随后重新 bootstrap 同步独立限额 */
     fun saveDeviceToken(token: String): String? {
         val v = token.trim()
         if (v.isEmpty()) return "设备凭证不能为空"
@@ -211,7 +211,7 @@ class BabyViewModel(app: Application) : AndroidViewModel(app) {
 
     /**
      * 保存设置到服务端；返回 null 表示成功，否则返回错误文案。
-     * pin 首次设置或令牌失效时必填；newBase 不为空时先切换服务端地址。
+     * key 首次设置或令牌失效时必填；newBase 不为空时先切换服务端地址。
      */
     suspend fun saveSettings(
         birthday: String? = null,
@@ -219,7 +219,7 @@ class BabyViewModel(app: Application) : AndroidViewModel(app) {
         onceLimitMin: Int? = null,
         paceOnly: Boolean? = null,
         newBase: String? = null,
-        pin: String? = null,
+        key: String? = null,
     ): String? {
         if (birthday != null && !isValidBirthday(birthday)) {
             return "生日格式必须为 YYYY-MM-DD 且为有效日期"
@@ -232,8 +232,8 @@ class BabyViewModel(app: Application) : AndroidViewModel(app) {
             prefs.adminToken = ""
             prefs.deviceToken = ""
         }
-        if (!pin.isNullOrBlank()) {
-            val err = login(pin)
+        if (!key.isNullOrBlank()) {
+            val err = login(key)
             if (err != null) {
                 if (newBase != null) {
                     prefs.serverBase = previousBase
@@ -247,7 +247,7 @@ class BabyViewModel(app: Application) : AndroidViewModel(app) {
                 prefs.serverBase = previousBase
                 serverBase = prefs.serverBase
             }
-            return "请先输入家长 PIN"
+            return "请先输入后台授权密钥"
         }
         return try {
             val s = withContext(Dispatchers.IO) {

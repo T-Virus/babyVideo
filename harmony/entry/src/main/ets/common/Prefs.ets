@@ -1,7 +1,7 @@
 import { preferences } from '@kit.ArkData';
 import { common } from '@kit.AbilityKit';
 
-// 本地轻量配置：服务端地址与设备号（用量与家长设置按设备隔离）
+// 本地轻量配置：服务端地址与设备号（用量与观看设置按设备隔离）
 
 const STORE_NAME: string = 'baby_prefs';
 const KEY_BASE: string = 'baby.server.base';

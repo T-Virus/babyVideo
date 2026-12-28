@@ -11,8 +11,8 @@ interface DeviceInfo {
 }
 
 export function AdminGate({ children }: { children: ReactNode }) {
-  const { authenticated, loading, login, logout, requireAuth } = useParentAuth();
-  const [pin, setPin] = useState("");
+  const { authenticated, loading, login, logout } = useParentAuth();
+  const [key, setKey] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [showDevices, setShowDevices] = useState(false);
@@ -22,15 +22,15 @@ export function AdminGate({ children }: { children: ReactNode }) {
     if (busy) return;
     setBusy(true);
     setError("");
-    const err = await login(pin);
-    if (err) setPin("");
+    const err = await login(key);
+    if (err) setKey("");
     setBusy(false);
   };
 
   if (loading) {
     return (
       <div className="min-h-screen flex items-center justify-center text-slate-400">
-        正在检查家长身份…
+        正在检查后台授权…
       </div>
     );
   }
@@ -38,36 +38,38 @@ export function AdminGate({ children }: { children: ReactNode }) {
   if (!authenticated) {
     return (
       <main className="min-h-screen bg-[#fdf7ef] flex items-center justify-center p-4">
-        <div className="w-full max-w-sm rounded-3xl bg-white p-7 shadow-sm">
-          <div className="text-4xl text-center">🔒</div>
+        <div className="w-full max-w-md rounded-3xl bg-white p-7 shadow-sm">
+          <div className="text-4xl text-center">🔑</div>
           <h1 className="mt-3 text-2xl font-extrabold text-center text-slate-800">
-            家长管理后台
+            管理后台
           </h1>
           <p className="mt-2 text-sm text-center text-slate-500">
-            请输入家长 PIN 以管理内容与设备
+            粘贴后台授权密钥以管理内容与设备
           </p>
           <form onSubmit={submit} className="mt-6">
-            <input
-              type="password"
-              inputMode="numeric"
+            <textarea
+              rows={3}
               autoFocus
-              value={pin}
-              onChange={(e) => setPin(e.target.value)}
-              placeholder="家长 PIN"
-              className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-center text-lg tracking-widest font-bold outline-none focus:border-orange-400"
+              value={key}
+              onChange={(e) => setKey(e.target.value)}
+              placeholder="粘贴超长授权密钥"
+              spellCheck={false}
+              autoComplete="off"
+              className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm font-mono break-all outline-none focus:border-orange-400"
             />
             {error && <p className="mt-2 text-sm font-bold text-rose-500">{error}</p>}
             <button
               type="submit"
-              disabled={busy || !pin.trim()}
+              disabled={busy || !key.trim()}
               className="mt-4 w-full rounded-xl bg-orange-400 py-3 font-bold text-white disabled:opacity-50"
             >
               {busy ? "验证中…" : "进入后台"}
             </button>
           </form>
           <p className="mt-5 text-[11px] leading-relaxed text-slate-400">
-            首次启动的 PIN 自动生成于服务端 data/admin-pin.txt；也可通过环境变量
-            BABY_ADMIN_PIN 设置固定 PIN。
+            首次启动已自动生成 512-bit 随机授权密钥，位于服务端{" "}
+            <code className="font-mono">data/admin-key.txt</code>（权限 0600）；也可通过环境变量{" "}
+            <code className="font-mono">BABY_ADMIN_KEY</code> 指定。验证通过后浏览器保存 7 天会话，无需重复输入。
           </p>
         </div>
       </main>
@@ -77,7 +79,7 @@ export function AdminGate({ children }: { children: ReactNode }) {
   return (
     <>
       <div className="bg-slate-900 text-white px-4 py-2 flex items-center justify-between text-xs">
-        <span className="font-bold">🔒 家长模式已解锁</span>
+        <span className="font-bold">🔑 后台已授权</span>
         <div className="flex gap-2">
           <button
             onClick={() => setShowDevices(true)}
@@ -94,23 +96,12 @@ export function AdminGate({ children }: { children: ReactNode }) {
         </div>
       </div>
       {children}
-      {showDevices && (
-        <DevicePanel
-          onClose={() => setShowDevices(false)}
-          requireAuth={requireAuth}
-        />
-      )}
+      {showDevices && <DevicePanel onClose={() => setShowDevices(false)} />}
     </>
   );
 }
 
-function DevicePanel({
-  onClose,
-  requireAuth,
-}: {
-  onClose: () => void;
-  requireAuth: () => Promise<boolean>;
-}) {
+function DevicePanel({ onClose }: { onClose: () => void }) {
   const [devices, setDevices] = useState<DeviceInfo[]>([]);
   const [label, setLabel] = useState("");
   const [created, setCreated] = useState<{ deviceId: string; token: string } | null>(null);
@@ -132,7 +123,6 @@ function DevicePanel({
   }, [load]);
 
   const pair = async () => {
-    if (!(await requireAuth())) return;
     setError("");
     try {
       const res = await fetch("/api/devices/pair", {

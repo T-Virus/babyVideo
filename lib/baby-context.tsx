@@ -21,7 +21,6 @@ import {
   type Zone,
 } from "@/lib/core";
 import { apiJson, apiRequest, clientDeviceId } from "@/lib/client-api";
-import { useParentAuth } from "@/lib/parent-auth";
 
 const DEFAULT_BIRTHDAY = "2023-06-01";
 
@@ -71,7 +70,6 @@ interface ServerSettings {
 const BabyContext = createContext<BabyProfile | null>(null);
 
 export function BabyProvider({ children }: { children: ReactNode }) {
-  const { requireAuth } = useParentAuth();
   const [birthday, setBirthdayState] = useState<string>(DEFAULT_BIRTHDAY);
   const [customDailySec, setCustomDailySec] = useState<number | null>(null);
   const [customOnceSec, setCustomOnceSec] = useState<number | null>(null);
@@ -137,14 +135,10 @@ export function BabyProvider({ children }: { children: ReactNode }) {
   const dailyLimitSec = clampDailyLimit(customDailySec ?? ruleOf(zone).dailySec);
   const onceLimitSec = clampOnceLimit(customOnceSec ?? ruleOf(zone).onceSec, zone);
 
-  // 写家长设置前先解锁；失败时回滚到服务端真实值，避免界面与服务端不一致
+  // 写设置；失败时回滚到服务端真实值，避免界面与服务端不一致
   const patchServer = useCallback(
     async (patch: Record<string, unknown>): Promise<boolean> => {
       setSettingsError("");
-      if (!(await requireAuth())) {
-        await loadServer();
-        return false;
-      }
       try {
         const s = await apiRequest<ServerSettings>("/api/settings", apiJson("PATCH", patch));
         setBirthdayState(s.birthday);
@@ -154,12 +148,17 @@ export function BabyProvider({ children }: { children: ReactNode }) {
         setDailyUsedSec(s.dailyUsedSec);
         return true;
       } catch (e) {
-        setSettingsError(e instanceof Error ? e.message : "保存失败，已恢复服务端设置");
+        const msg = e instanceof Error ? e.message : "保存失败";
+        setSettingsError(
+          msg.includes("授权密钥")
+            ? `${msg}：请先在 /admin 输入后台授权密钥`
+            : `${msg}，已恢复服务端设置`
+        );
         await loadServer();
         return false;
       }
     },
-    [requireAuth, loadServer]
+    [loadServer]
   );
 
   const setBirthday = useCallback(

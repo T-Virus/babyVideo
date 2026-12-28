@@ -84,7 +84,7 @@ fun SetupScreen(
 ) {
     var base by remember { mutableStateOf(vm.serverBase) }
     var birthday by remember { mutableStateOf(vm.settings?.birthday ?: "") }
-    var parentPin by remember { mutableStateOf("") }
+    var adminKeyInput by remember { mutableStateOf("") }
     var err by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
@@ -138,11 +138,11 @@ fun SetupScreen(
         Text("格式 YYYY-MM-DD，用于计算年龄与分区（启蒙/探索/进阶）", fontSize = 12.sp, color = SubColor)
 
         Spacer(Modifier.height(20.dp))
-        Text("家长 PIN", fontSize = 14.sp, fontWeight = FontWeight.ExtraBold, color = InkColor)
+        Text("后台授权密钥", fontSize = 14.sp, fontWeight = FontWeight.ExtraBold, color = InkColor)
         Spacer(Modifier.height(8.dp))
-        KidField(parentPin, { parentPin = it }, "首次启动见服务端 data/admin-pin.txt", keyboardType = KeyboardType.Password)
+        KidField(adminKeyInput, { adminKeyInput = it }, "首次启动见服务端 data/admin-key.txt", keyboardType = KeyboardType.Password)
         Spacer(Modifier.height(6.dp))
-        Text("修改家长设置需要验证 PIN，孩子无法自行调高时长", fontSize = 12.sp, color = SubColor)
+        Text("粘贴 512-bit 随机授权密钥；验证一次后本机保存令牌", fontSize = 12.sp, color = SubColor)
 
         if (err != null) {
             Spacer(Modifier.height(14.dp))
@@ -152,7 +152,7 @@ fun SetupScreen(
         Spacer(Modifier.height(28.dp))
         PillButton(
             text = if (busy) "连接中…" else "保存并进入",
-            enabled = !busy && base.isNotBlank() && birthday.isNotBlank() && parentPin.isNotBlank(),
+            enabled = !busy && base.isNotBlank() && birthday.isNotBlank() && adminKeyInput.isNotBlank(),
             modifier = Modifier.fillMaxWidth(),
         ) {
             busy = true
@@ -161,7 +161,7 @@ fun SetupScreen(
                 val error = vm.saveSettings(
                     birthday = birthday.trim(),
                     newBase = base,
-                    pin = parentPin.trim(),
+                    key = adminKeyInput.trim(),
                 )
                 busy = false
                 if (error == null) onDone() else err = error
@@ -628,7 +628,7 @@ private fun EpisodeRow(ep: EpisodeItem, playable: Boolean, onClick: () -> Unit) 
     }
 }
 
-// ---------- 家长设置 ----------
+// ---------- 后台设置 ----------
 
 private val DAILY_OPTIONS = listOf(5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55, 60)
 private val ONCE_OPTIONS = listOf(1, 2, 3, 5, 10, 15, 20)
@@ -644,7 +644,7 @@ fun SettingsScreen(vm: BabyViewModel, onBack: () -> Unit) {
     var birthdayInput by remember { mutableStateOf(s?.birthday ?: "") }
     var editingBase by remember { mutableStateOf(false) }
     var baseInput by remember { mutableStateOf(vm.serverBase) }
-    var pinInput by remember { mutableStateOf("") }
+    var keyInput by remember { mutableStateOf("") }
     var deviceTokenInput by remember { mutableStateOf("") }
 
     fun save(action: suspend () -> String?, successText: String, onSuccess: () -> Unit = {}) {
@@ -702,19 +702,19 @@ fun SettingsScreen(vm: BabyViewModel, onBack: () -> Unit) {
                 Spacer(Modifier.height(8.dp))
             }
 
-            // 家长验证
+            // 后台授权
             SectionCard {
-                Text("🔒 家长验证", fontSize = 16.sp, fontWeight = FontWeight.ExtraBold, color = InkColor)
+                Text("🔑 后台授权", fontSize = 16.sp, fontWeight = FontWeight.ExtraBold, color = InkColor)
                 Spacer(Modifier.height(4.dp))
                 if (vm.hasAdminToken) {
-                    Text("已解锁，可修改生日与观看时长", fontSize = 12.sp, color = Color(0xFF0E9F7E))
+                    Text("已授权，可修改生日与观看时长", fontSize = 12.sp, color = Color(0xFF0E9F7E))
                 } else {
-                    Text("修改设置前请输入家长 PIN", fontSize = 12.sp, color = SubColor)
+                    Text("修改设置前请粘贴后台授权密钥（见服务端 data/admin-key.txt）", fontSize = 12.sp, color = SubColor)
                     Spacer(Modifier.height(10.dp))
-                    KidField(pinInput, { pinInput = it }, "家长 PIN", keyboardType = KeyboardType.Password)
+                    KidField(keyInput, { keyInput = it }, "粘贴后台授权密钥", keyboardType = KeyboardType.Password)
                     Spacer(Modifier.height(10.dp))
-                    PillButton("解锁家长设置", modifier = Modifier.fillMaxWidth(), enabled = !busy && pinInput.isNotBlank()) {
-                        save({ vm.login(pinInput) }, "家长验证通过") { pinInput = "" }
+                    PillButton("验证授权密钥", modifier = Modifier.fillMaxWidth(), enabled = !busy && keyInput.isNotBlank()) {
+                        save({ vm.login(keyInput) }, "后台授权成功") { keyInput = "" }
                     }
                 }
             }
@@ -849,11 +849,11 @@ fun SettingsScreen(vm: BabyViewModel, onBack: () -> Unit) {
                     Spacer(Modifier.height(10.dp))
                     PillButton("保存并重新连接", modifier = Modifier.fillMaxWidth(), enabled = !busy) {
                         save(
-                            { vm.saveSettings(newBase = baseInput, pin = pinInput.trim().takeIf { it.isNotBlank() }) },
+                            { vm.saveSettings(newBase = baseInput, key = keyInput.trim().takeIf { it.isNotBlank() }) },
                             "服务端已更新"
                         ) {
                             editingBase = false
-                            pinInput = ""
+                            keyInput = ""
                             vm.refresh()
                         }
                     }

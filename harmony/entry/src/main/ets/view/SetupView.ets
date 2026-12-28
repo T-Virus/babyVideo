@@ -6,11 +6,11 @@ import { DEFAULT_BASE } from '../common/Prefs';
 export struct SetupView {
   @Prop initialBase: string = DEFAULT_BASE;
   @Prop offline: string = '';
-  onSubmit: (base: string, birthday: string, pin: string) => Promise<string> =
+  onSubmit: (base: string, birthday: string, key: string) => Promise<string> =
     (): Promise<string> => Promise.resolve('');
   @State base: string = '';
   @State birthday: string = '';
-  @State pin: string = '';
+  @State key: string = '';
   @State busy: boolean = false;
   @State err: string = '';
 
@@ -24,14 +24,14 @@ export struct SetupView {
     }
     const b: string = this.base.trim();
     const d: string = this.birthday.trim();
-    const p: string = this.pin.trim();
-    if (b.length === 0 || d.length === 0 || p.length === 0) {
-      this.err = '请填写服务端地址、宝宝生日和家长 PIN';
+    const k: string = this.key.trim();
+    if (b.length === 0 || d.length === 0 || k.length === 0) {
+      this.err = '请填写服务端地址、宝宝生日和后台授权密钥';
       return;
     }
     this.busy = true;
     this.err = '';
-    const msg: string = await this.onSubmit(b, d, p);
+    const msg: string = await this.onSubmit(b, d, k);
     this.busy = false;
     if (msg.length > 0) {
       this.err = msg;
@@ -74,16 +74,16 @@ export struct SetupView {
         Text('格式 YYYY-MM-DD，用于计算年龄与分区（启蒙/探索/进阶）')
           .fontSize(12).fontColor('#9A9388').width('100%').margin({ top: 6 })
 
-        Text('家长 PIN')
+        Text('后台授权密钥')
           .fontSize(14).fontWeight(800).fontColor('#2D2A26')
           .width('100%').margin({ top: 20, bottom: 8 })
-        TextInput({ placeholder: '首次启动见服务端 data/admin-pin.txt', text: this.pin })
+        TextInput({ placeholder: '首次启动见服务端 data/admin-key.txt', text: this.key })
           .type(InputType.Password)
           .height(52).fontSize(15).backgroundColor('#F7F5F2').borderRadius(16)
           .onChange((v: string) => {
-            this.pin = v;
+            this.key = v;
           })
-        Text('修改家长设置需要验证 PIN，孩子无法自行调高时长')
+        Text('粘贴 512-bit 随机授权密钥；验证一次后本机保存令牌')
           .fontSize(12).fontColor('#9A9388').width('100%').margin({ top: 6 })
 
         if (this.err.length > 0) {
@@ -96,7 +96,7 @@ export struct SetupView {
           .width('100%').height(52).borderRadius(18)
           .backgroundColor('#FF9F43').fontColor(Color.White).fontSize(16).fontWeight(FontWeight.Bold)
           .enabled(!this.busy && this.base.trim().length > 0 && this.birthday.trim().length > 0 &&
-            this.pin.trim().length > 0)
+            this.key.trim().length > 0)
           .margin({ top: 28 })
           .onClick(() => {
             this.submit();

@@ -1,7 +1,8 @@
 // ============================================================
-// 家长鉴权：PIN 登录、签名会话、写接口门禁与登录限流
-// - Web 后台用 HttpOnly Cookie；Android / 鸿蒙用 X-Admin-Token
-// - 未设置 BABY_ADMIN_PIN 时自动生成随机 PIN 并写入 data/admin-pin.txt
+// 后台鉴权：超长随机授权密钥（512-bit）、签名会话、写接口门禁与登录限流
+// - Web 后台粘贴一次授权密钥换取 HttpOnly Cookie；原生端保存签名令牌
+// - 无 PIN、无 6 位短码；密钥来自 BABY_ADMIN_KEY 或 data/admin-key.txt（0600）
+// - 写接口同时接受 X-Admin-Key 直传授权密钥，便于个人脚本/终端调用
 // ============================================================
 
 import crypto from "node:crypto";
@@ -15,7 +16,7 @@ const TOKEN_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 const MAX_FAILURES = 8;
 const FAILURE_WINDOW_MS = 60 * 1000;
 
-let cachedPin: string | null = null;
+let cachedKey: string | null = null;
 let cachedSecret: string | null = null;
 
 function readOrCreateSecretFile(filename: string, generate: () => string): string {
@@ -33,16 +34,19 @@ function readOrCreateSecretFile(filename: string, generate: () => string): strin
   return value;
 }
 
-export function adminPin(): string {
-  const env = process.env.BABY_ADMIN_PIN?.trim();
+/** 512-bit 复杂随机授权密钥：64 字节 → 86 字符 base64url */
+export function adminKey(): string {
+  const env = process.env.BABY_ADMIN_KEY?.trim();
   if (env) return env;
-  if (cachedPin) return cachedPin;
-  cachedPin = readOrCreateSecretFile(
-    "admin-pin.txt",
-    () => String(crypto.randomInt(100000, 1000000))
+  if (cachedKey) return cachedKey;
+  cachedKey = readOrCreateSecretFile(
+    "admin-key.txt",
+    () => crypto.randomBytes(64).toString("base64url")
   );
-  console.info(`[babyVideo] 首次启动已生成家长 PIN：${cachedPin}（也可设置 BABY_ADMIN_PIN 覆盖，位于 data/admin-pin.txt）`);
-  return cachedPin;
+  console.info(
+    `[babyVideo] 首次启动已生成后台授权密钥（512-bit）：${path.join(dataDir(), "admin-key.txt")}（权限 0600；也可设置 BABY_ADMIN_KEY 覆盖）`
+  );
+  return cachedKey;
 }
 
 function adminSecret(): string {
@@ -63,6 +67,10 @@ function safeEqual(a: string, b: string): boolean {
   return crypto.timingSafeEqual(ba, bb);
 }
 
+export function verifyKey(key: unknown): boolean {
+  return typeof key === "string" && safeEqual(key.trim(), adminKey());
+}
+
 function sign(payload: string): string {
   return crypto.createHmac("sha256", adminSecret()).update(payload).digest("base64url");
 }
@@ -77,6 +85,8 @@ export function issueToken(): string {
 
 export function verifyToken(token: string | null | undefined): boolean {
   if (!token) return false;
+  // 允许直接把超长授权密钥作为 X-Admin-Token / X-Admin-Key 传入
+  if (verifyKey(token)) return true;
   const parts = token.split(".");
   if (parts.length !== 2 || !parts[0] || !parts[1]) return false;
   if (!safeEqual(parts[1], sign(parts[0]))) return false;
@@ -91,11 +101,9 @@ export function verifyToken(token: string | null | undefined): boolean {
   }
 }
 
-export function verifyPin(pin: unknown): boolean {
-  return typeof pin === "string" && safeEqual(pin.trim(), adminPin());
-}
-
 export function tokenOf(req: Request): string | null {
+  const direct = req.headers.get("x-admin-key")?.trim();
+  if (direct) return direct;
   const header = req.headers.get("x-admin-token")?.trim();
   if (header) return header;
   const cookie = req.headers.get("cookie") || "";
@@ -111,7 +119,7 @@ export function isAdmin(req: Request): boolean {
 }
 
 export function requireAdmin(req: Request): ReturnType<typeof fail> | null {
-  return isAdmin(req) ? null : fail("需要家长验证，请输入家长 PIN", 401);
+  return isAdmin(req) ? null : fail("需要后台授权密钥", 401);
 }
 
 export function cookieHeader(token: string): string {
@@ -122,7 +130,7 @@ export function clearCookieHeader(): string {
   return `${ADMIN_COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0`;
 }
 
-// ---------- 登录失败限流（进程内） ----------
+// ---------- 登录失败限流（进程内，阻止自动化脚本暴力试探） ----------
 
 const attempts = new Map<string, { count: number; resetAt: number }>();
 

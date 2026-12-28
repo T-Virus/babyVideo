@@ -15,7 +15,7 @@ import {
 } from './Models';
 
 // 双端共用的 REST 客户端：统一响应 { ok, data, error }；
-// 设备身份以 X-Device-Token 为准，家长写操作需 X-Admin-Token，X-Device-Id 仅作兼容保留
+// 设备身份以 X-Device-Token 为准，后台写操作需 X-Admin-Token（由授权密钥换取），X-Device-Id 仅作兼容保留
 
 interface LoginData {
   token: string;
@@ -90,16 +90,16 @@ async function send(
 }
 
 export class BabyApi {
-  static async login(base: string, pin: string): Promise<string> {
+  static async login(base: string, key: string): Promise<string> {
     const text: string = await send(
       base + '/api/auth/login',
       http.RequestMethod.POST,
       '',
-      JSON.stringify({ pin: pin })
+      JSON.stringify({ key: key })
     );
     const env: LoginEnvelope = JSON.parse(text) as LoginEnvelope;
     if (!env.ok || env.data === undefined) {
-      throw new ApiError(env.error ?? '家长 PIN 验证失败');
+      throw new ApiError(env.error ?? '后台授权密钥验证失败');
     }
     return env.data.token;
   }
