@@ -778,6 +778,53 @@ function parseIsoDuration(raw: string): number | null {
   return sec > 0 ? Math.max(1, Math.round(sec)) : null;
 }
 
+/**
+ * 从 macCMS（苹果 CMS）播放页的 `player_aaaa = {...}` 变量中提取未加密的视频地址。
+ * 这类站点（大量影视采集站）把 m3u8/mp4 藏在脚本变量里，页面没有 og:video 或 <video>。
+ */
+function extractMacPlayerUrls(html: string): string[] {
+  const m = html.match(/player_aaaa\s*=\s*\{/i);
+  if (!m || m.index === undefined) return [];
+  const start = html.indexOf("{", m.index);
+  if (start < 0) return [];
+  let depth = 0;
+  let inString = false;
+  let escaped = false;
+  let end = -1;
+  for (let i = start; i < html.length; i += 1) {
+    const ch = html[i];
+    if (inString) {
+      if (escaped) escaped = false;
+      else if (ch === "\\") escaped = true;
+      else if (ch === '"') inString = false;
+      continue;
+    }
+    if (ch === '"') {
+      inString = true;
+    } else if (ch === "{") {
+      depth += 1;
+    } else if (ch === "}") {
+      depth -= 1;
+      if (depth === 0) {
+        end = i;
+        break;
+      }
+    }
+  }
+  if (end < 0) return [];
+  try {
+    const data = JSON.parse(html.slice(start, end + 1)) as {
+      encrypt?: unknown;
+      url?: unknown;
+    };
+    // encrypt 非 0 时 url 经过站点私有加密，无法直接使用
+    if (Number(data.encrypt ?? 0) !== 0) return [];
+    return typeof data.url === "string" && data.url.trim() ? [data.url.trim()] : [];
+  } catch {
+    return [];
+  }
+}
+
 function parsePage(html: string, baseUrl: string): ParsedPage {
   const metas = new Map<string, string>();
   for (const m of html.matchAll(/<meta\b[^>]*>/gi)) {
@@ -862,6 +909,8 @@ function parsePage(html: string, baseUrl: string): ParsedPage {
   for (const re of keyPatterns) {
     for (const m of html.matchAll(re)) addDirect(decodeEscaped(m[1]));
   }
+  // macCMS 播放页：player_aaaa.url 直接给出 m3u8 / mp4 地址
+  for (const u of extractMacPlayerUrls(html)) addDirect(u);
 
   const embeds: string[] = [];
   const embedSeen = new Set<string>();

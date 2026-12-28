@@ -4,6 +4,8 @@
 // 站点列表 HTML 中批量提取视频链接、标题、集数、剧名与封面图。
 // ============================================================
 
+import type { Collection } from "./data";
+
 export interface ParsedImportItem {
   url: string; // 规范化后的 http(s) 链接
   title: string; // 分集标题（去掉《剧名》与「第 N 集」后的短标题）
@@ -296,6 +298,22 @@ export interface BulkImportResult {
   skipped: number;
   failed: number;
   details: BulkImportDetail[];
+}
+
+export type BulkImportJobStatus = "queued" | "running" | "done" | "error";
+
+/** 后台批量导入任务快照（POST 返回 jobId 后由前端轮询查询） */
+export interface BulkImportJobSnapshot {
+  id: string;
+  status: BulkImportJobStatus;
+  total: number;
+  processed: number;
+  created: number;
+  skipped: number;
+  failed: number;
+  details: BulkImportDetail[];
+  collection: Collection | null;
+  error?: string;
 }
 
 /** 从条目中推断合集名称（《剧名》优先） */

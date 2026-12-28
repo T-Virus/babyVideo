@@ -36,7 +36,7 @@ npm run start        # http://localhost:3000
 | `/api/auth/logout` | POST | — | 清除 Cookie |
 | `/api/parent-auth` | GET / POST | GET 查门禁状态；POST `{ action: setup\|verify\|change\|disable\|logout, pin?, newPin?, adminKey? }` | `{ configured, authenticated, lockedSec, token? }` |
 | `/api/collections`、`/api/episodes` | GET / POST / PATCH / DELETE | 管理端使用 | 合集 / 分集 CRUD |
-| `/api/import/bulk` | POST（需后台令牌） | `{ raw? }` 或 `{ items?, collectionId?, newCollection?, resolveVideos?, skipDuplicates? }` | 解析页面 HTML 长文本 / 条目并一键写入合集与分集，返回 `{ collection, created, skipped, failed, details }`；缺省集数按列表顺序自增，导入已有合集时接续已有最大集数 |
+| `/api/import/bulk` | GET / POST（需后台令牌） | GET `?jobId=` 查询后台导入任务；POST `{ raw? }` 或 `{ items?, collectionId?, newCollection?, resolveVideos?, skipDuplicates?, async? }` | 解析页面 HTML 长文本 / 条目并一键写入合集与分集：小批量同步返回 `{ collection, created, skipped, failed, details }`；`async: true` 或在线解析且待导入超过 8 条时转后台任务，立即返回 `{ jobId, status, total, skipped, collection }`，轮询 GET 至 `status` 为 `done` / `error`，可取 `{ processed, total, created, skipped, failed, details, collection }`（单进程内存保存 30 分钟，避免百条解析触发反向代理 504）；在线解析额外识别 macCMS 播放页 `player_aaaa.url` 中的 m3u8 / mp4；缺省集数按列表顺序自增，导入已有合集时接续已有最大集数 |
 | `/api/admin/batch-delete` | POST（需后台令牌） | `{ type: "collections" \| "episodes", ids: string[] }` | 单事务批量删除（单次最多 500 个去重 ID，合集级联清理分集），返回 `{ deleted, requested }` |
 | `/api/upload` | POST | multipart：`kind=cover\|video`、`file` | `{ url, name, size, kind, durationSec? }` |
 | `/api/video/resolve` | POST（需后台令牌） | `{ url }`（直链 / HLS / 平台分享链接或文案） | 解析结果 `{ url, kind, platform, sourceLabel, title, durationSec, coverUrl, cover, embedUrl, streamUrl, note }` |

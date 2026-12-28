@@ -125,6 +125,20 @@ async function startCctvMock() {
       rs.end(tsBytes);
       return;
     }
+    if (p === "/macplay/1.html") {
+      rs.setHeader("Content-Type", "text/html; charset=utf-8");
+      const player = {
+        flag: "play",
+        encrypt: 0,
+        url: `${cctvMockBase}/hls/ep/main.m3u8`,
+        from: "lzm3u8",
+      };
+      rs.end(
+        `<!doctype html><html><head><title>macCMS播放页</title></head><body>` +
+          `<script type="text/javascript">var player_aaaa=${JSON.stringify(player)};</script></body></html>`
+      );
+      return;
+    }
     rs.statusCode = 404;
     rs.end("not found");
   });
@@ -1240,6 +1254,69 @@ test("后台批量导入：识别长文本包裹 HTML 中的链接并一键入�
   assert.equal(autoNo.json.data.created, 2);
   const autoList = await req(`/api/episodes?collectionId=${encodeURIComponent(r.json.data.collection.id)}`);
   assert.deepEqual(autoList.json.data.map((e) => e.no), [41, 42, 43, 51, 52, 53]);
+});
+
+test("批量导入后台任务：立即返回 jobId，轮询完成并支持 macCMS player_aaaa 解析", async () => {
+  const unauth = await req("/api/import/bulk?jobId=job-x");
+  assert.equal(unauth.status, 401);
+
+  const missing = await req("/api/import/bulk?jobId=not-found", { headers: adminHeaders() });
+  assert.equal(missing.status, 404);
+
+  const start = await req("/api/import/bulk", {
+    method: "POST",
+    headers: adminHeaders(),
+    body: {
+      newCollection: {
+        title: "后台任务合集",
+        cat: ["emotion"],
+        zones: ["启蒙"],
+        minAge: 12,
+        maxAge: 72,
+      },
+      items: [
+        { url: `${cctvMockBase}/macplay/1.html`, title: "第1集", no: 1 },
+        { url: `${cctvMockBase}/macplay/1.html?ep=2`, title: "第2集", no: 2 },
+      ],
+      resolveVideos: true,
+      async: true,
+    },
+  });
+  assert.equal(start.status, 200);
+  assert.ok(start.json.data.jobId);
+  assert.equal(start.json.data.status, "queued");
+  assert.equal(start.json.data.total, 2);
+  assert.equal(start.json.data.skipped, 0);
+  const collectionId = start.json.data.collection.id;
+
+  let snap = null;
+  for (let i = 0; i < 100; i++) {
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    const poll = await req(
+      `/api/import/bulk?jobId=${encodeURIComponent(start.json.data.jobId)}`,
+      { headers: adminHeaders() }
+    );
+    assert.equal(poll.status, 200);
+    snap = poll.json.data;
+    if (snap.status === "done" || snap.status === "error") break;
+  }
+  assert.equal(snap?.status, "done");
+  assert.equal(snap.id, start.json.data.jobId);
+  assert.equal(snap.total, 2);
+  assert.equal(snap.processed, 2);
+  assert.equal(snap.created, 2);
+  assert.equal(snap.skipped, 0);
+  assert.equal(snap.failed, 0);
+  assert.equal(snap.details.length, 2);
+  assert.equal(snap.collection.id, collectionId);
+
+  const eps = await req(`/api/episodes?collectionId=${encodeURIComponent(collectionId)}`);
+  assert.equal(eps.status, 200);
+  assert.equal(eps.json.data.length, 2);
+  const first = eps.json.data.find((e) => e.no === 1);
+  assert.equal(first.videoKind, "page");
+  assert.match(first.videoStream, /\/hls\/ep\/main\.m3u8$/);
+  assert.equal(first.duration, 20);
 });
 
 test("后台批量删除：分集与合集级联删除，未授权拒绝", async () => {

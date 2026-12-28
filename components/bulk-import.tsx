@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   CATEGORIES,
   platformLabel,
@@ -13,6 +13,7 @@ import {
   assignBulkImportNumbers,
   inferCollectionTitle,
   parseBulkImportText,
+  type BulkImportJobSnapshot,
   type BulkImportResult,
   type ParsedImportItem,
 } from "@/lib/bulk-import";
@@ -24,6 +25,26 @@ import { SelectMenu } from "@/components/select-menu";
 
 const ZONES: Zone[] = ["启蒙", "探索", "进阶"];
 const PACES: Pace[] = ["极慢", "慢", "正常"];
+
+type BulkImportStart = {
+  jobId: string;
+  status: "queued";
+  total: number;
+  skipped: number;
+  collection: Collection;
+};
+type BulkImportPayload = (BulkImportResult & { collection: Collection }) | BulkImportStart;
+
+function resultOfJob(snap: BulkImportJobSnapshot): (BulkImportResult & { collection: Collection }) | null {
+  if (!snap.collection) return null;
+  return {
+    collection: snap.collection,
+    created: snap.created,
+    skipped: snap.skipped,
+    failed: snap.failed,
+    details: snap.details,
+  };
+}
 
 export function BulkImportModal({
   collections,
@@ -56,8 +77,17 @@ export function BulkImportModal({
   const [resolveVideos, setResolveVideos] = useState(true);
   const [skipDuplicates, setSkipDuplicates] = useState(true);
   const [importing, setImporting] = useState(false);
+  const [job, setJob] = useState<BulkImportJobSnapshot | null>(null);
   const [err, setErr] = useState("");
   const [result, setResult] = useState<(BulkImportResult & { collection: Collection }) | null>(null);
+  const aliveRef = useRef(true);
+
+  useEffect(() => {
+    aliveRef.current = true;
+    return () => {
+      aliveRef.current = false;
+    };
+  }, []);
 
   const doParse = (text = raw) => {
     const parsed = parseBulkImportText(text);
@@ -106,6 +136,48 @@ export function BulkImportModal({
     );
   };
 
+  // 后台任务轮询：百条外链解析耗时较长，任务在服务端继续推进，前端按进度刷新
+  const pollJob = async (jobId: string) => {
+    let failures = 0;
+    for (;;) {
+      await new Promise((r) => setTimeout(r, 600));
+      if (!aliveRef.current) return;
+      try {
+        const snap = await apiRequest<BulkImportJobSnapshot>(
+          `/api/import/bulk?jobId=${encodeURIComponent(jobId)}`
+        );
+        failures = 0;
+        if (!aliveRef.current) return;
+        setJob(snap);
+        if (snap.status === "done") {
+          const done = resultOfJob(snap);
+          if (!done) {
+            setErr("导入完成但读取合集信息失败，请刷新后台列表确认");
+            return;
+          }
+          setResult(done);
+          onImported();
+          return;
+        }
+        if (snap.status === "error") {
+          setErr(snap.error || "导入失败，请重试");
+          return;
+        }
+      } catch (e) {
+        failures += 1;
+        if (!aliveRef.current) return;
+        if (failures >= 5) {
+          setErr(
+            e instanceof Error
+              ? `查询导入进度失败：${e.message}`
+              : "查询导入进度失败，请刷新后台列表确认导入结果"
+          );
+          return;
+        }
+      }
+    }
+  };
+
   const submit = async () => {
     if (importing) return;
     if (chosen.length === 0) {
@@ -125,8 +197,11 @@ export function BulkImportModal({
       return;
     }
     setErr("");
+    setJob(null);
     setImporting(true);
     try {
+      // 需要在线解析或条目较多时走后台任务 + 轮询，避免单次请求超时（504）
+      const useJob = resolveVideos || chosen.length > 8;
       const body = {
         ...(targetMode === "existing"
           ? { collectionId }
@@ -152,19 +227,44 @@ export function BulkImportModal({
         })),
         resolveVideos,
         skipDuplicates,
+        async: useJob,
       };
-      const data = await apiRequest<BulkImportResult & { collection: Collection }>(
+      const data = await apiRequest<BulkImportPayload>(
         "/api/import/bulk",
         apiJson("POST", body)
       );
-      setResult(data);
-      onImported();
+      if ("jobId" in data) {
+        setJob({
+          id: data.jobId,
+          status: data.status,
+          total: data.total,
+          processed: 0,
+          created: 0,
+          skipped: data.skipped,
+          failed: 0,
+          details: [],
+          collection: data.collection,
+        });
+        await pollJob(data.jobId);
+      } else {
+        setResult(data);
+        onImported();
+      }
     } catch (e) {
       setErr(e instanceof Error ? e.message : "导入失败，请重试");
     } finally {
       setImporting(false);
     }
   };
+
+  const jobPct =
+    job === null
+      ? 0
+      : job.total > 0
+      ? Math.min(100, Math.round((job.processed / job.total) * 100))
+      : job.status === "done"
+      ? 100
+      : 0;
 
   return (
     <Modal
@@ -229,6 +329,34 @@ export function BulkImportModal({
         </div>
       ) : (
         <>
+          {importing && job && (
+            <div className="mb-4 rounded-2xl border border-blue-100 bg-blue-50/80 p-3.5">
+              <div className="flex items-center justify-between gap-3 text-xs font-extrabold text-blue-700">
+                <span>
+                  {job.status === "queued"
+                    ? "排队等待处理，请稍候…"
+                    : "正在后台解析视频源并录入分集…"}
+                </span>
+                <span className="tabular-nums">
+                  {job.processed} / {job.total}
+                </span>
+              </div>
+              <div className="mt-2 h-2.5 rounded-full bg-blue-100 overflow-hidden">
+                <div
+                  className="h-full rounded-full bg-blue-500 transition-all"
+                  style={{ width: `${jobPct}%` }}
+                />
+              </div>
+              <div className="mt-1.5 flex flex-wrap gap-x-4 gap-y-1 text-[11px] font-bold text-blue-600/90">
+                <span>已录入 {job.created} 集</span>
+                <span>跳过重复 {job.skipped} 条</span>
+                <span>失败 {job.failed} 条</span>
+              </div>
+              <div className="mt-1.5 text-[11px] text-blue-600/70">
+                每条外链需要逐个解析视频源，数量越多耗时越长；可关闭窗口让任务在后台继续执行，稍后刷新后台列表即可看到已录入的分集。
+              </div>
+            </div>
+          )}
           <Section step="1" title="粘贴原始内容" hint="支持长文本包裹与 HTML 列表">
             <textarea
               value={raw}

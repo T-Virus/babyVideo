@@ -3,15 +3,12 @@ import {
   fail,
   ok,
   parseCollectionInput,
-  parseEpisodeInput,
   readJson,
 } from "@/lib/server/api";
 import {
   createCollection,
-  createEpisode,
   getCollection,
   listEpisodes,
-  updateCollection,
 } from "@/lib/server/db";
 import {
   assignBulkImportNumbers,
@@ -21,46 +18,32 @@ import {
   normalizeBulkItems,
   parseBulkImportText,
   type BulkImportDetail,
-  type ParsedImportItem,
 } from "@/lib/bulk-import";
 import {
-  detectPlatformFromUrl,
-  downloadCover,
-  platformReferer,
-  resolveExternalVideo,
-  type ResolvedExternalVideo,
-} from "@/lib/server/video-source";
-import { videoKindLabel, type Collection } from "@/lib/data";
+  createBulkImportJob,
+  getBulkImportJob,
+  runBulkImport,
+} from "@/lib/server/bulk-import-jobs";
+import type { Collection } from "@/lib/data";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-const CONCURRENCY = 4;
-const DEFAULT_DURATION_SEC = 180;
+// 在线解析需要逐页访问外站，单次同步请求条目过多时会被反向代理判超时（504）；
+// 超过该数量自动转后台任务，由前端轮询进度。
+const AUTO_ASYNC_RESOLVE_LIMIT = 8;
 
-interface PreparedItem {
-  item: ParsedImportItem;
-  resolved: ResolvedExternalVideo | null;
-  kind: "direct" | "hls" | "page" | "embed";
-  platform: string;
-  cover: string;
-}
-
-async function mapLimit<T, R>(
-  items: T[],
-  limit: number,
-  fn: (item: T, index: number) => Promise<R>
-): Promise<R[]> {
-  const out = new Array<R>(items.length);
-  let cursor = 0;
-  const workers = Array.from({ length: Math.min(limit, items.length) }, async () => {
-    while (cursor < items.length) {
-      const i = cursor++;
-      out[i] = await fn(items[i], i);
-    }
-  });
-  await Promise.all(workers);
-  return out;
+/** 查询后台批量导入任务进度（需后台令牌） */
+export async function GET(req: Request) {
+  const denied = requireAdmin(req);
+  if (denied) return denied;
+  const jobId = new URL(req.url).searchParams.get("jobId")?.trim() || "";
+  if (!jobId) return fail("缺少任务 ID");
+  const job = getBulkImportJob(jobId);
+  if (!job) {
+    return fail("导入任务不存在或已过期，请刷新后台列表查看已录入的分集", 404);
+  }
+  return ok(job);
 }
 
 /** 批量导入：解析粘贴的 HTML 长文本 / 条目列表，一键写入合集与分集 */
@@ -83,8 +66,9 @@ export async function POST(req: Request) {
   }
 
   let collection: Collection | null = null;
-  if (typeof body.collectionId === "string" && body.collectionId.trim()) {
-    collection = getCollection(body.collectionId.trim());
+  const isNewCollection = !(typeof body.collectionId === "string" && body.collectionId.trim());
+  if (!isNewCollection) {
+    collection = getCollection((body.collectionId as string).trim());
     if (!collection) return fail("目标合集不存在", 404);
   } else {
     const extra =
@@ -114,11 +98,9 @@ export async function POST(req: Request) {
       .filter((u): u is string => Boolean(u))
   );
   // 缺少集数的条目按列表顺序自增；导入已有合集时接续该合集已有最大集数
-  const targetMaxNo = collection
-    ? allEpisodes
-        .filter((e) => e.collectionId === collection!.id)
-        .reduce((max, e) => Math.max(max, e.no), 0)
-    : 0;
+  const targetMaxNo = allEpisodes
+    .filter((e) => e.collectionId === collection!.id)
+    .reduce((max, e) => Math.max(max, e.no), 0);
   const numberedItems = assignBulkImportNumbers(items, targetMaxNo);
 
   const toImport = numberedItems.filter((item) => {
@@ -128,79 +110,35 @@ export async function POST(req: Request) {
     return true;
   });
 
-  const prepared = await mapLimit(toImport, CONCURRENCY, async (item): Promise<PreparedItem> => {
-    let resolved: ResolvedExternalVideo | null = null;
-    if (resolveVideos) {
-      try {
-        resolved = await resolveExternalVideo(item.url, { saveCover: true });
-      } catch {
-        resolved = null;
+  const skippedDetails: BulkImportDetail[] = [];
+  if (skipDuplicates) {
+    const importUrls = new Set(toImport.map((item) => item.url));
+    for (const item of numberedItems) {
+      if (!importUrls.has(item.url)) {
+        skippedDetails.push({
+          url: item.url,
+          title: item.title,
+          status: "skipped",
+          reason: "已存在相同视频链接",
+        });
       }
     }
-    const kind = resolved?.kind ?? "page";
-    const platform =
-      resolved?.platform || item.platform || detectPlatformFromUrl(item.url);
-    let cover = resolved?.cover || "";
-    if (!cover && item.coverUrl) {
-      cover = await downloadCover(item.coverUrl, platformReferer(platform, item.url));
-    }
-    return { item, resolved, kind, platform, cover };
-  });
-
-  const importUrls = new Set(toImport.map((item) => item.url));
-  const details: BulkImportDetail[] = [];
-  for (const item of numberedItems) {
-    if (skipDuplicates && !importUrls.has(item.url)) {
-      details.push({ url: item.url, title: item.title, status: "skipped", reason: "已存在相同视频链接" });
-    }
   }
 
-  let created = 0;
-  let firstCover = "";
-  for (let i = 0; i < prepared.length; i++) {
-    const p = prepared[i];
-    const { item, resolved, kind, platform, cover } = p;
-    try {
-      const input = parseEpisodeInput({
-        collectionId: collection.id,
-        no: item.no,
-        title: item.title || item.fullTitle || `第 ${item.no} 集`,
-        duration:
-          resolved?.durationSec && resolved.durationSec > 0
-            ? resolved.durationSec
-            : DEFAULT_DURATION_SEC,
-        pace: collection.pace,
-        orientation: collection.orientation ?? "landscape",
-        playable: true,
-        source: `外链 · ${videoKindLabel(kind, platform)}`,
-        videoUrl: item.url,
-        videoKind: kind,
-        videoPlatform: platform,
-        videoEmbed: resolved?.embedUrl || "",
-        videoStream: resolved?.streamUrl || "",
-        cover,
-      });
-      if (!input) throw new Error("字段校验失败");
-      const ep = createEpisode(input);
-      created += 1;
-      if (!firstCover && ep.cover) firstCover = ep.cover;
-      details.push({ url: item.url, title: item.title, status: "created", episodeId: ep.id });
-    } catch (e) {
-      details.push({
-        url: item.url,
-        title: item.title,
-        status: "failed",
-        reason: e instanceof Error ? e.message : "写入失败",
-      });
-    }
+  const runOpts = {
+    collection,
+    isNewCollection,
+    resolveVideos,
+    items: toImport,
+    skippedDetails,
+  };
+  const wantAsync =
+    body.async === true ||
+    (resolveVideos && toImport.length > AUTO_ASYNC_RESOLVE_LIMIT);
+  if (wantAsync) {
+    const job = createBulkImportJob(runOpts);
+    return ok({ ...job, collection });
   }
-
-  // 新建合集时，若解析出封面则顺手用作合集封面
-  if (!body.collectionId && firstCover) {
-    collection = updateCollection(collection.id, { cover: firstCover }) || collection;
-  }
-
-  const failed = details.filter((d) => d.status === "failed").length;
-  const skipped = details.filter((d) => d.status === "skipped").length;
-  return ok({ collection, created, skipped, failed, details });
+  const result = await runBulkImport(runOpts);
+  return ok(result);
 }
