@@ -17,6 +17,8 @@ const ADMIN_KEY = crypto.randomBytes(64).toString("base64url");
 const WRONG_KEY = crypto.randomBytes(64).toString("base64url");
 
 let server = null;
+let cctvMock = null;
+let cctvMockBase = "";
 let adminToken = "";
 
 async function req(urlPath, { method = "GET", body, headers = {} } = {}) {
@@ -40,7 +42,64 @@ function clearUsage() {
   db.close();
 }
 
+// 央视网离线模拟上游：页面披露 var guid（同时放置 parentGuid 干扰项），接口返回 HLS 播放列表
+async function startCctvMock() {
+  const EP_GUID = "a7fe00a8a54f492a8f0598c020fa7f7f";
+  const PARENT_GUID = "230347ad35b04c02b671155c95e78da8";
+  const tsBytes = Buffer.from("CCTV-MOCK-TS-DATA");
+  const srv = http.createServer((rq, rs) => {
+    const u = new URL(rq.url, "http://127.0.0.1");
+    const p = u.pathname;
+    if (p.endsWith(".shtml")) {
+      rs.setHeader("Content-Type", "text/html; charset=utf-8");
+      rs.end(`<!doctype html><html><head><title>《瑞奇宝宝5》 第1集 谦让</title>
+        <meta property="og:title" content="《瑞奇宝宝5》 第1集 谦让">
+        <meta property="og:image" content="//p4.img.cntv.cn/photoAlbum/mock.jpg">
+      </head><body>
+        <script>var parentGuid = "${PARENT_GUID}"; var videolength = "00:04:22";</script>
+        <script>var guid = "${EP_GUID}"; var guid_Ad_VideoCode = guid;</script>
+      </body></html>`);
+      return;
+    }
+    if (p === "/api/getHttpVideoInfo.do") {
+      const pid = u.searchParams.get("pid");
+      const isEp = pid === EP_GUID;
+      rs.setHeader("Content-Type", "application/json; charset=utf-8");
+      rs.end(JSON.stringify({
+        ack: "yes",
+        status: "001",
+        title: isEp ? "《瑞奇宝宝5》 第1集 谦让" : "《动画大放映》 20260110 06:00",
+        image: "https://p3.img.cntv.cn/fmspic/mock.jpg",
+        video: { totalLength: isEp ? "261.72" : "5400" },
+        hls_url: `${cctvMockBase}/hls/${isEp ? "ep" : "full"}/main.m3u8`,
+      }));
+      return;
+    }
+    if (p === "/hls/ep/main.m3u8") {
+      rs.setHeader("Content-Type", "application/x-mpegURL");
+      rs.end("#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=460800,RESOLUTION=480x270\n/450/450.m3u8\n");
+      return;
+    }
+    if (p === "/450/450.m3u8") {
+      rs.setHeader("Content-Type", "application/x-mpegURL");
+      rs.end("#EXTM3U\n#EXT-X-VERSION:3\n#EXTINF:10.000000,\n0.ts\n#EXTINF:10.000000,\n1.ts\n");
+      return;
+    }
+    if (p === "/450/0.ts" || p === "/hls/ep/0.ts") {
+      rs.setHeader("Content-Type", "video/mp2t");
+      rs.end(tsBytes);
+      return;
+    }
+    rs.statusCode = 404;
+    rs.end("not found");
+  });
+  await new Promise((resolve) => srv.listen(0, "127.0.0.1", resolve));
+  cctvMockBase = `http://127.0.0.1:${srv.address().port}`;
+  return srv;
+}
+
 before(async () => {
+  cctvMock = await startCctvMock();
   server = spawn(
     process.execPath,
     [path.join(root, "node_modules", "next", "dist", "bin", "next"), "start", "-p", String(port)],
@@ -52,6 +111,7 @@ before(async () => {
         BABY_UPLOAD_DIR: path.join(tmp, "uploads"),
         BABY_ADMIN_KEY: ADMIN_KEY,
         BABY_ADMIN_SECRET: "integration-test-secret",
+        BABY_CCTV_API_BASE: cctvMockBase,
       },
       stdio: "ignore",
     }
@@ -69,6 +129,9 @@ before(async () => {
 });
 
 after(async () => {
+  if (cctvMock) {
+    await new Promise((resolve) => cctvMock.close(resolve));
+  }
   if (server && !server.killed) {
     server.kill("SIGTERM");
     await new Promise((resolve) => {
@@ -633,6 +696,85 @@ test("平台链接识别：B站/YouTube/腾讯/优酷/抖音生成纯净内嵌�
     body: { url: "https://evilbilibili.com/video/BV1GJ411x7h7" },
   });
   assert.notEqual(spoof.json.data?.platform, "bilibili");
+});
+
+test("央视网页面识别分集 GUID 并解析 HLS 源，播放代理改写分片", async () => {
+  const rawUrl =
+    "https://tv.cctv.cn/2026/01/10/VIDExWQrtbh20lidtjtB5y2p260110.shtml?spm=C55899450127.PGm7WxgwlTKs.0.0";
+  const resolved = await req("/api/video/resolve", {
+    method: "POST",
+    headers: adminHeaders(),
+    body: { url: rawUrl },
+  });
+  assert.equal(resolved.status, 200, resolved.json.error);
+  assert.equal(resolved.json.data.platform, "cctv");
+  assert.equal(resolved.json.data.kind, "page");
+  // 必须取 var guid（分集），而不是 parentGuid（整期节目）
+  assert.equal(resolved.json.data.title, "《瑞奇宝宝5》 第1集 谦让");
+  assert.equal(resolved.json.data.durationSec, 262);
+  assert.equal(resolved.json.data.streamUrl, `${cctvMockBase}/hls/ep/main.m3u8`);
+  assert.equal(resolved.json.data.coverUrl, "https://p3.img.cntv.cn/fmspic/mock.jpg");
+
+  const col = await req("/api/collections", {
+    method: "POST",
+    headers: adminHeaders(),
+    body: { title: "央视网合集", minAge: 0, maxAge: 144, zones: ["启蒙", "探索", "进阶"] },
+  });
+  assert.equal(col.status, 201);
+  const ep = await req("/api/episodes", {
+    method: "POST",
+    headers: adminHeaders(),
+    body: {
+      collectionId: col.json.data.id,
+      title: "《瑞奇宝宝5》 第1集 谦让",
+      duration: 262,
+      playable: true,
+      source: "外链 · 央视网",
+      videoUrl: resolved.json.data.url,
+      videoKind: resolved.json.data.kind,
+      videoPlatform: resolved.json.data.platform,
+      videoStream: resolved.json.data.streamUrl,
+    },
+  });
+  assert.equal(ep.status, 201);
+  assert.equal(ep.json.data.file, `/api/video/${ep.json.data.id}`);
+
+  // 播放代理：master -> variant -> 分片全链路签名改写
+  const mainPlay = await fetch(`${base}/api/video/${ep.json.data.id}`);
+  assert.equal(mainPlay.status, 200);
+  assert.match(mainPlay.headers.get("content-type") || "", /mpegurl/i);
+  const mainText = await mainPlay.text();
+  assert.ok(mainText.includes("#EXTM3U"));
+  const variantLine = mainText.split(/\r?\n/).find((l) => l.includes("/api/video/stream?"));
+  assert.ok(variantLine);
+  const variantRes = await fetch(base + variantLine);
+  assert.equal(variantRes.status, 200);
+  const variantText = await variantRes.text();
+  const segLine = variantText.split(/\r?\n/).find((l) => l.includes("/api/video/stream?"));
+  assert.ok(segLine);
+  const segRes = await fetch(base + segLine);
+  assert.equal(segRes.status, 200);
+  assert.equal(await segRes.text(), "CCTV-MOCK-TS-DATA");
+
+  // 链接直接带 guid 时无需抓页面
+  const withGuid = await req("/api/video/resolve", {
+    method: "POST",
+    headers: adminHeaders(),
+    body: {
+      url: "https://tv.cctv.cn/2026/01/10/VIDExWQrtbh20lidtjtB5y2p260110.shtml?guid=a7fe00a8a54f492a8f0598c020fa7f7f",
+    },
+  });
+  assert.equal(withGuid.status, 200, withGuid.json.error);
+  assert.equal(withGuid.json.data.platform, "cctv");
+  assert.equal(withGuid.json.data.title, "《瑞奇宝宝5》 第1集 谦让");
+
+  // 仿冒域名不得识别为央视网
+  const spoof = await req("/api/video/resolve", {
+    method: "POST",
+    headers: adminHeaders(),
+    body: { url: "https://evilecctv.cn/2026/01/10/VIDExWQrtbh20lidtjtB5y2p260110.shtml" },
+  });
+  assert.notEqual(spoof.json.data?.platform, "cctv");
 });
 
 // ---------------- 删除合集级联清理分集 ----------------

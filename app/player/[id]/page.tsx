@@ -573,7 +573,13 @@ export default function PlayerPage() {
             <SourceVideo
               videoRef={videoRef}
               src={episode.file}
-              kind={episode.videoKind}
+              // page 类型外链若解析出 HLS 流，代理地址不带 .m3u8 后缀，需显式启用 hls.js
+              kind={
+                episode.videoKind === "page" &&
+                /\.m3u8(?:[?#]|$)/i.test(episode.videoStream || "")
+                  ? "hls"
+                  : episode.videoKind
+              }
               autoPlay={playing}
               reloadKey={reloadNonce}
               controls={false}

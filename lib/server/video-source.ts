@@ -36,6 +36,9 @@ const DESKTOP_UA =
 
 const MEDIA_EXT = /\.(mp4|m4v|webm|mov|ogv|ogg|mkv|flv|ts)(?:[?#]|$)/i;
 const HLS_EXT = /\.m3u8(?:[?#]|$)/i;
+const DEFAULT_CCTV_API_BASE = "https://vdn.apps.cntv.cn";
+// 仅用于离线自动化测试改写央视上游；生产环境固定为官方接口
+const CCTV_API_BASE = process.env.BABY_CCTV_API_BASE || DEFAULT_CCTV_API_BASE;
 const MAX_HTML_BYTES = 2 * 1024 * 1024;
 const MAX_PLAYLIST_BYTES = 2 * 1024 * 1024;
 const MAX_COVER_BYTES = 5 * 1024 * 1024;
@@ -143,6 +146,8 @@ interface PlatformHint {
   tencentId?: string;
   youkuId?: string;
   douyinId?: string;
+  cctvGuid?: string;
+  cctvVid?: string;
   page: number;
 }
 
@@ -194,6 +199,24 @@ function detectPlatform(u: URL): PlatformHint {
     const id = pathname.match(/\/(?:video|note)\/(\d+)/)?.[1];
     return { platform: "douyin", douyinId: id, page };
   }
+  // 央视网 / 央广网系：tv.cctv.cn、www.cctv.cn、m.cctv.cn、news.cctv.cn、cntv.cn 等
+  if (
+    hostIs(host, "cctv.cn") ||
+    hostIs(host, "cntv.cn") ||
+    hostIs(host, "cctv.com") ||
+    hostIs(host, "cntv.com")
+  ) {
+    const queryGuid = u.searchParams.get("guid") || u.searchParams.get("pid") || "";
+    if (/^[0-9a-f]{32}$/i.test(queryGuid)) {
+      return { platform: "cctv", cctvGuid: queryGuid.toLowerCase(), page };
+    }
+    const vid =
+      pathname.match(/VID[A-Za-z0-9]{10,}/i)?.[0] ||
+      u.searchParams.get("contentid") ||
+      "";
+    if (vid) return { platform: "cctv", cctvVid: vid, page };
+    return { platform: "cctv", page };
+  }
   return { platform: "", page };
 }
 
@@ -204,6 +227,7 @@ function platformReferer(platform: string, fallbackUrl: string): string {
     tencent: "https://v.qq.com/",
     youku: "https://www.youku.com/",
     douyin: "https://www.douyin.com/",
+    cctv: "https://tv.cctv.cn/",
   };
   if (platform && map[platform]) return map[platform];
   try {
@@ -224,6 +248,7 @@ function labelOfPlatform(platform: string): string {
     tencent: "腾讯视频",
     youku: "优酷",
     douyin: "抖音",
+    cctv: "央视网",
     generic: "网页视频",
   };
   return map[platform] || "外链";
@@ -256,6 +281,8 @@ const EMBED_HOST_HINTS = [
   /(^|\.)dailymotion\.com$/i,
   /(^|\.)ixigua\.com$/i,
   /(^|\.)kuaishou\.com$/i,
+  /(^|\.)cctv\.cn$/i,
+  /(^|\.)cntv\.cn$/i,
 ];
 
 function isEmbeddableUrl(u: URL): boolean {
@@ -574,6 +601,102 @@ async function youtubeInfo(id: string): Promise<{ title: string; coverUrl: strin
   return { title: "", coverUrl: fallbackCover };
 }
 
+// ---------- 央视网（tv.cctv.cn / cntv.cn）解析 ----------
+
+async function cctvApiJson(url: string): Promise<Record<string, unknown> | null> {
+  try {
+    const res = await fetchWithTimeout(
+      url,
+      {
+        headers: baseHeaders({
+          Referer: "https://tv.cctv.cn/",
+          Accept: "application/json, text/plain, */*",
+        }),
+      },
+      8000
+    );
+    if (!res.ok) {
+      await res.body?.cancel().catch(() => {});
+      return null;
+    }
+    const text = (await readLimited(res, MAX_HTML_BYTES)).toString("utf8").trim();
+    // 兼容 JSONP 包裹：cb({...}) / callback({...})
+    const jsonp = text.match(/^[^(]+\(([\s\S]*)\)\s*;?$/);
+    const json = JSON.parse(jsonp ? jsonp[1] : text) as Record<string, unknown>;
+    return json && typeof json === "object" ? json : null;
+  } catch {
+    return null;
+  }
+}
+
+async function resolveCctv(
+  hint: PlatformHint,
+  pageUrl: string
+): Promise<RawResolution | null> {
+  let guid = hint.cctvGuid || "";
+  if (!guid) {
+    try {
+      const u = new URL(pageUrl);
+      const pageFetchUrl =
+        CCTV_API_BASE === DEFAULT_CCTV_API_BASE
+          ? pageUrl
+          : `${CCTV_API_BASE}${u.pathname}${u.search}`;
+      const res = await fetchWithTimeout(
+        pageFetchUrl,
+        { headers: baseHeaders({ Referer: `${u.origin}/` }) },
+        9000
+      );
+      if (!res.ok) {
+        await res.body?.cancel().catch(() => {});
+        return null;
+      }
+      const html = (await readLimited(res, MAX_HTML_BYTES)).toString("utf8");
+      // 只认 var guid = "<32位hex>"：parentGuid 是整期节目，guid_Ad_VideoCode 是广告位变量
+      guid =
+        html
+          .match(/\bvar\s+guid\s*=\s*["']([0-9a-f]{32})["']/i)?.[1]
+          ?.toLowerCase() || "";
+    } catch {
+      return null;
+    }
+  }
+  if (!guid) return null;
+
+  const info = await cctvApiJson(
+    `${CCTV_API_BASE}/api/getHttpVideoInfo.do?pid=${encodeURIComponent(guid)}`
+  );
+  if (!info || info.ack === "no" || info.status === "004") return null;
+  const video =
+    info.video && typeof info.video === "object"
+      ? (info.video as Record<string, unknown>)
+      : {};
+  const manifest =
+    info.manifest && typeof info.manifest === "object"
+      ? (info.manifest as Record<string, unknown>)
+      : {};
+  const absolute = (v: unknown) =>
+    typeof v === "string" ? absUrl(v, "https://tv.cctv.cn/") : "";
+  const stream =
+    absolute(info.hls_url) ||
+    absolute(manifest.hls_h5e_url) ||
+    absolute(manifest.hls_enc_url) ||
+    absolute(manifest.hls_audio_url) ||
+    absolute(video.url);
+  if (!stream) return null;
+  const totalRaw = Number(video.totalLength || 0);
+  const durationSec =
+    Number.isFinite(totalRaw) && totalRaw > 0 ? Math.round(totalRaw) : null;
+  return {
+    kind: "page",
+    platform: "cctv",
+    title: String(info.title || hint.cctvVid || "").slice(0, 120),
+    durationSec,
+    coverUrl: absolute(info.image),
+    streamUrl: stream,
+    note: "已从央视网视频信息接口解析出 HLS 源，播放时由服务端代理输出",
+  };
+}
+
 // ---------- 通用网页抽取 ----------
 
 interface ParsedPage {
@@ -842,6 +965,13 @@ async function resolveCore(input: string, opts: ResolveOptions = {}): Promise<Re
       )}&autoplay=0`,
       note: "抖音通过纯净内嵌播放，仅显示视频画面",
     };
+  } else if (
+    hint.platform === "cctv" &&
+    (hint.cctvGuid || hint.cctvVid) &&
+    !HLS_EXT.test(u.pathname) &&
+    !MEDIA_EXT.test(u.pathname)
+  ) {
+    raw = await resolveCctv(hint, normalized);
   }
 
   // 2) 直链 / HLS 扩展名

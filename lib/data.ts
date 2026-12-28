@@ -62,6 +62,7 @@ export const PLATFORM_LABEL: Record<string, string> = {
   tencent: "腾讯视频",
   youku: "优酷",
   douyin: "抖音",
+  cctv: "央视网",
   xigua: "西瓜视频",
   iqiyi: "爱奇艺",
   generic: "网页视频",
