@@ -24,6 +24,10 @@ export struct SettingsView {
   @Prop serverBase: string = '';
   @Prop deviceId: string = '';
   @Prop dailyUsedSec: number = 0;
+  @Prop hasAdminToken: boolean = false;
+  @Prop hasDeviceToken: boolean = false;
+  onUnlock: (pin: string) => Promise<string> = (): Promise<string> => Promise.resolve('');
+  onSaveDeviceToken: (token: string) => string = (): string => '';
   onPatch: (patch: SettingsPatch) => Promise<string> = () => Promise.resolve('');
   onChangeBase: (base: string) => Promise<string> = () => Promise.resolve('');
   onBack: () => void = () => {};
@@ -35,6 +39,8 @@ export struct SettingsView {
   @State birthdayInput: string = '';
   @State editingBase: boolean = false;
   @State baseInput: string = '';
+  @State pinInput: string = '';
+  @State deviceTokenInput: string = '';
 
   private onceOptions(): number[] {
     const limit: number = Math.floor(ruleOf(this.settings.zone).onceSec / 60);
@@ -78,6 +84,33 @@ export struct SettingsView {
     } else {
       this.okMsg = '生日已更新';
       this.editingBirthday = false;
+    }
+  }
+
+  private async unlock(): Promise<void> {
+    if (this.busy || this.pinInput.trim().length === 0) {
+      return;
+    }
+    this.busy = true;
+    this.errMsg = '';
+    this.okMsg = '';
+    const msg: string = await this.onUnlock(this.pinInput);
+    this.busy = false;
+    if (msg.length > 0) {
+      this.errMsg = msg;
+    } else {
+      this.okMsg = '家长验证通过';
+      this.pinInput = '';
+    }
+  }
+
+  private saveDeviceToken(): void {
+    const msg: string = this.onSaveDeviceToken(this.deviceTokenInput);
+    if (msg.length > 0) {
+      this.errMsg = msg;
+    } else {
+      this.okMsg = '设备凭证已保存';
+      this.deviceTokenInput = '';
     }
   }
 
@@ -140,6 +173,32 @@ export struct SettingsView {
               .fontSize(13).fontWeight(FontWeight.Bold).fontColor('#0E9F7E')
               .width('100%').padding(12).backgroundColor('#EAF9F4').borderRadius(16)
           }
+
+          // 家长验证
+          Column() {
+            Text('🔒 家长验证').fontSize(16).fontWeight(800).fontColor('#2D2A26')
+            if (this.hasAdminToken) {
+              Text('已解锁，可修改生日与观看时长')
+                .fontSize(12).fontColor('#0E9F7E').margin({ top: 4 })
+            } else {
+              Text('修改设置前请输入家长 PIN')
+                .fontSize(12).fontColor('#9A9388').margin({ top: 4 })
+              TextInput({ placeholder: '家长 PIN', text: this.pinInput })
+                .type(InputType.Password)
+                .height(52).fontSize(15).backgroundColor('#F7F5F2').borderRadius(16).margin({ top: 12 })
+                .onChange((v: string) => {
+                  this.pinInput = v;
+                })
+              Button('解锁家长设置')
+                .width('100%').height(52).borderRadius(18).margin({ top: 10 })
+                .backgroundColor('#FF9F43').fontColor(Color.White).fontSize(16).fontWeight(FontWeight.Bold)
+                .enabled(!this.busy && this.pinInput.trim().length > 0)
+                .onClick(() => {
+                  this.unlock();
+                })
+            }
+          }
+          .width('100%').padding(16).backgroundColor(Color.White).borderRadius(24).alignItems(HorizontalAlign.Start)
 
           // 宝宝生日
           Column() {
@@ -293,9 +352,29 @@ export struct SettingsView {
           }
           .width('100%').padding(16).backgroundColor(Color.White).borderRadius(24).alignItems(HorizontalAlign.Start)
 
+          // 专属设备凭证
+          Column() {
+            Text('📱 专属设备凭证').fontSize(16).fontWeight(800).fontColor('#2D2A26')
+            Text(this.hasDeviceToken ? '已绑定独立每日额度（无法自行重置）' : '未绑定，使用家庭默认额度')
+              .fontSize(12).fontColor('#9A9388').margin({ top: 4 })
+            TextInput({ placeholder: '在管理后台「设备管理」签发的 deviceToken', text: this.deviceTokenInput })
+              .height(52).fontSize(15).backgroundColor('#F7F5F2').borderRadius(16).margin({ top: 12 })
+              .onChange((v: string) => {
+                this.deviceTokenInput = v;
+              })
+            Button('绑定凭证')
+              .width('100%').height(52).borderRadius(18).margin({ top: 10 })
+              .backgroundColor('#FF9F43').fontColor(Color.White).fontSize(16).fontWeight(FontWeight.Bold)
+              .enabled(this.deviceTokenInput.trim().length > 0)
+              .onClick(() => {
+                this.saveDeviceToken();
+              })
+          }
+          .width('100%').padding(16).backgroundColor(Color.White).borderRadius(24).alignItems(HorizontalAlign.Start)
+
           Text('时长调小后不会补回，也不会退回已看时长；每天 0 点自动重新开始。')
             .fontSize(12).fontColor('#9A9388').width('100%').textAlign(TextAlign.Center)
-          Text('设备号：' + this.deviceId)
+          Text(this.hasDeviceToken ? '设备凭证：已绑定独立额度' : '设备凭证：未绑定（使用家庭默认额度）')
             .fontSize(11).fontColor('#9A9388').width('100%').textAlign(TextAlign.Center)
         }
         .width('100%').padding({ left: 16, right: 16, bottom: 24 })

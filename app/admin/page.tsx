@@ -14,6 +14,7 @@ import {
 import { useContent } from "@/lib/content-context";
 import { Cover } from "@/components/Cover";
 import { CollectionForm, EpisodeForm } from "@/components/admin-forms";
+import { AdminGate } from "@/components/admin-gate";
 
 const ZONE_COLOR: Record<Zone, string> = {
   启蒙: "#1dd1a1",
@@ -32,7 +33,7 @@ type ConfirmState = {
   onConfirm: () => void;
 } | null;
 
-export default function AdminPage() {
+function AdminConsole() {
   const {
     collections,
     episodes,
@@ -1179,6 +1180,14 @@ function CatButton({
         {count}
       </span>
     </button>
+  );
+}
+
+export default function AdminPage() {
+  return (
+    <AdminGate>
+      <AdminConsole />
+    </AdminGate>
   );
 }
 

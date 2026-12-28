@@ -1,0 +1,41 @@
+# 跨端规则测试向量：Web(lib/core.ts) / Android(data/Core.kt) / Harmony(common/Core.ets) 共用
+# 字段以制表符分隔；# 开头为注释
+# AGE	birth	today	years	months
+AGE	2024-02-29	2025-02-28	1	0
+AGE	2024-02-29	2025-02-27	0	11
+AGE	2023-06-15	2026-06-14	2	11
+AGE	2023-06-15	2026-06-15	3	0
+AGE	2023-06-01	2025-05-31	1	11
+# ZONE	years	months	expected
+ZONE	0	6	启蒙
+ZONE	2	11	启蒙
+ZONE	3	0	探索
+ZONE	3	11	探索
+ZONE	4	0	进阶
+ZONE	9	0	进阶
+# DAILY	inputSec	expectedSec
+DAILY	0	300
+DAILY	300	300
+DAILY	1800	1800
+DAILY	3600	3600
+DAILY	7200	3600
+# ONCE	inputSec	zone	expectedSec
+ONCE	30	启蒙	60
+ONCE	600	启蒙	600
+ONCE	900	启蒙	600
+ONCE	1200	探索	900
+ONCE	1500	进阶	1200
+ONCE	900	进阶	900
+# GATE	zone	minAge	maxAge	colPace	colPlayable	epPace	epPlayable	epFile	paceOnly	dailyUsed	dailyLimit	sessionUsed	onceLimit	dailyLocked	expected
+GATE	启蒙	12	48	慢	1	慢	1	/data/baby/a.mp4	0	0	1200	0	600	0	Allow
+GATE	启蒙	12	48	慢	1	慢	1	/data/baby/a.mp4	0	1199	1200	599	600	0	Allow
+GATE	启蒙	12	48	慢	1	慢	1	/data/baby/a.mp4	0	1200	1200	0	600	0	DailyLock
+GATE	启蒙	12	48	慢	1	慢	1	/data/baby/a.mp4	0	100	1200	600	600	0	OnceLimit
+GATE	启蒙	12	48	慢	1	慢	1	/data/baby/a.mp4	0	100	1200	0	600	1	DailyLock
+GATE	启蒙	12	48	慢	1	慢	1	/data/baby/a.mp4	1	100	1200	0	600	0	Allow
+GATE	启蒙	12	48	正常	1	慢	1	/data/baby/a.mp4	1	100	1200	0	600	0	NotVisible
+GATE	启蒙	12	48	慢	1	正常	1	/data/baby/a.mp4	1	100	1200	0	600	0	NotVisible
+GATE	启蒙	12	48	慢	1	慢	1		0	100	1200	0	600	0	NotVisible
+GATE	启蒙	60	48	慢	1	慢	1	/data/baby/a.mp4	0	100	1200	0	600	0	NotVisible
+GATE	启蒙	12	48	慢	0	慢	1	/data/baby/a.mp4	0	100	1200	0	600	0	NotVisible
+GATE	启蒙	12	48	慢	1	慢	0	/data/baby/a.mp4	0	100	1200	0	600	0	NotVisible

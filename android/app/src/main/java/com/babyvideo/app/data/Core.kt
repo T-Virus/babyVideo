@@ -85,6 +85,25 @@ object Core {
         return true
     }
 
+    /** 闸门规则镜像：与服务端 lib/core.ts evaluate 一一对应（仅用于展示过滤，起播仍以服务端为准） */
+    fun evaluate(
+        e: EpisodeItem,
+        c: CollectionItem,
+        age: Age,
+        zone: String,
+        paceOnly: Boolean,
+        dailyUsedSec: Int,
+        dailyLimitSec: Int,
+        sessionUsedSec: Int,
+        onceLimitSec: Int,
+        dailyLocked: Boolean,
+    ): String {
+        if (!visibleEpisode(e, c, age, zone, paceOnly)) return "NotVisible"
+        if (dailyLocked || dailyUsedSec >= dailyLimitSec) return "DailyLock"
+        if (sessionUsedSec >= onceLimitSec) return "OnceLimit"
+        return "Allow"
+    }
+
     /** 分集是否走原生播放器（其余为封面动效模拟播放，与 Web 端一致） */
     fun isStreamable(file: String): Boolean =
         file.startsWith("/api/media/") || Regex("^(https?:)?//", RegexOption.IGNORE_CASE).containsMatchIn(file)

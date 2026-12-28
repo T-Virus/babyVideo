@@ -6,6 +6,7 @@ import {
   ruleOf,
   zoneOf,
 } from "@/lib/core";
+import { requireAdmin } from "@/lib/server/auth";
 import { dayKeyOf, deviceIdOf, fail, ok, readJson } from "@/lib/server/api";
 import { getDailyUsage, getSettings, patchSettings } from "@/lib/server/db";
 
@@ -42,6 +43,8 @@ export async function GET(req: Request) {
 }
 
 export async function PATCH(req: Request) {
+  const denied = requireAdmin(req);
+  if (denied) return denied;
   const body = await readJson(req);
   if (!body) return fail("请求体必须为合法 JSON 对象");
   const deviceId = deviceIdOf(req);

@@ -10,9 +10,15 @@ class ApiException(message: String) : Exception(message)
 
 /**
  * 双端共用的 REST 客户端：
- * 统一响应 { ok, data, error }，通过 X-Device-Id 标识设备。
+ * 统一响应 { ok, data, error }；设备身份以 X-Device-Token 为准，
+ * 家长写操作需 X-Admin-Token，X-Device-Id 仅作兼容保留。
  */
-class BabyApi(private val baseProvider: () -> String, private val deviceProvider: () -> String) {
+class BabyApi(
+    private val baseProvider: () -> String,
+    private val deviceProvider: () -> String,
+    private val adminTokenProvider: () -> String = { "" },
+    private val deviceTokenProvider: () -> String = { "" },
+) {
 
     private fun request(path: String, method: String, body: JSONObject? = null): JSONObject {
         val base = baseProvider().trimEnd('/')
@@ -24,6 +30,10 @@ class BabyApi(private val baseProvider: () -> String, private val deviceProvider
                 readTimeout = 15000
                 setRequestProperty("Accept", "application/json")
                 setRequestProperty("X-Device-Id", deviceProvider())
+                val adminToken = adminTokenProvider()
+                if (adminToken.isNotEmpty()) setRequestProperty("X-Admin-Token", adminToken)
+                val deviceToken = deviceTokenProvider()
+                if (deviceToken.isNotEmpty()) setRequestProperty("X-Device-Token", deviceToken)
             }
             if (body != null) {
                 conn.doOutput = true
@@ -54,6 +64,9 @@ class BabyApi(private val baseProvider: () -> String, private val deviceProvider
     }
 
     fun bootstrap(): BootstrapData = parseBootstrap(request("/api/bootstrap", "GET"))
+
+    fun login(pin: String): String =
+        request("/api/auth/login", "POST", JSONObject().put("pin", pin)).getString("token")
 
     fun evaluateGate(episodeId: String, sessionUsedSec: Int, dayKey: String): GateResponse {
         val body = JSONObject()

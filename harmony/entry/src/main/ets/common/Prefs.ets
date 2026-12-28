@@ -6,6 +6,8 @@ import { common } from '@kit.AbilityKit';
 const STORE_NAME: string = 'baby_prefs';
 const KEY_BASE: string = 'baby.server.base';
 const KEY_DEVICE: string = 'baby.device.id';
+const KEY_ADMIN_TOKEN: string = 'baby.admin.token';
+const KEY_DEVICE_TOKEN: string = 'baby.device.token';
 
 export const DEFAULT_BASE: string = 'http://10.0.2.2:3000';
 
@@ -62,4 +64,38 @@ export function getDeviceId(): string {
     });
   }
   return id;
+}
+
+export function getAdminToken(): string {
+  if (store === null) {
+    return '';
+  }
+  return store.getSync(KEY_ADMIN_TOKEN, '') as string;
+}
+
+export function setAdminToken(token: string): void {
+  if (store === null) {
+    return;
+  }
+  store.putSync(KEY_ADMIN_TOKEN, token);
+  store.flush().then(() => {
+  }).catch(() => {
+  });
+}
+
+export function getDeviceToken(): string {
+  if (store === null) {
+    return '';
+  }
+  return store.getSync(KEY_DEVICE_TOKEN, '') as string;
+}
+
+export function setDeviceToken(token: string): void {
+  if (store === null) {
+    return;
+  }
+  store.putSync(KEY_DEVICE_TOKEN, token);
+  store.flush().then(() => {
+  }).catch(() => {
+  });
 }

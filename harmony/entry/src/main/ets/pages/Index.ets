@@ -11,7 +11,16 @@ import {
   emptySettings
 } from '../common/Models';
 import { BabyApi } from '../common/Api';
-import { getDeviceId, getServerBase, initPrefs, setServerBase } from '../common/Prefs';
+import {
+  getAdminToken,
+  getDeviceId,
+  getDeviceToken,
+  getServerBase,
+  initPrefs,
+  setAdminToken,
+  setDeviceToken,
+  setServerBase
+} from '../common/Prefs';
 import { SetupView } from '../view/SetupView';
 import { HomeView } from '../view/HomeView';
 import { CollectionView } from '../view/CollectionView';
@@ -29,6 +38,8 @@ struct Index {
   @State bootError: string = '';
   @State serverBase: string = '';
   @State deviceId: string = '';
+  @State adminToken: string = '';
+  @State deviceToken: string = '';
   @State collections: CollectionItem[] = [];
   @State episodes: EpisodeItem[] = [];
   @State settings: SettingsProfile = emptySettings();
@@ -68,12 +79,14 @@ struct Index {
     await initPrefs(ctx);
     this.serverBase = getServerBase();
     this.deviceId = getDeviceId();
+    this.adminToken = getAdminToken();
+    this.deviceToken = getDeviceToken();
     await this.refresh();
   }
 
   private async refresh(): Promise<void> {
     try {
-      const data: BootstrapData = await BabyApi.bootstrap(this.serverBase, this.deviceId);
+      const data: BootstrapData = await BabyApi.bootstrap(this.serverBase, this.deviceId, this.deviceToken);
       this.applyBootstrap(data);
       this.ready = true;
       this.bootError = '';
@@ -103,20 +116,28 @@ struct Index {
 
   // ---------- 首次设置：保存服务端地址与生日 ----------
 
-  private async completeSetup(base: string, birthday: string): Promise<string> {
+  private async completeSetup(base: string, birthday: string, pin: string): Promise<string> {
     const prev: string = this.serverBase;
     setServerBase(base);
     this.serverBase = getServerBase();
+    // 切换服务端地址后旧令牌失效
+    this.adminToken = '';
+    this.deviceToken = '';
+    setAdminToken('');
+    setDeviceToken('');
     try {
+      const token: string = await BabyApi.login(this.serverBase, pin);
+      this.adminToken = token;
+      setAdminToken(token);
       const patch: SettingsPatch = { birthday: birthday };
-      await BabyApi.patchSettings(this.serverBase, this.deviceId, patch);
-      const data: BootstrapData = await BabyApi.bootstrap(this.serverBase, this.deviceId);
+      await BabyApi.patchSettings(this.serverBase, this.deviceId, patch, this.adminToken, this.deviceToken);
+      const data: BootstrapData = await BabyApi.bootstrap(this.serverBase, this.deviceId, this.deviceToken);
       this.applyBootstrap(data);
       this.ready = true;
       this.bootError = '';
       return '';
     } catch (e) {
-      // 地址切换失败时回滚，避免卡在不可达的新地址上
+      // 地址或 PIN 失败时回滚，避免卡在不可达的新地址上
       setServerBase(prev);
       this.serverBase = getServerBase();
       return (e as Error).message;
@@ -125,9 +146,36 @@ struct Index {
 
   // ---------- 家长设置 ----------
 
-  private async patchSettings(patch: SettingsPatch): Promise<string> {
+  private async login(pin: string): Promise<string> {
     try {
-      const s: SettingsProfile = await BabyApi.patchSettings(this.serverBase, this.deviceId, patch);
+      const token: string = await BabyApi.login(this.serverBase, pin.trim());
+      this.adminToken = token;
+      setAdminToken(token);
+      return '';
+    } catch (e) {
+      return (e as Error).message;
+    }
+  }
+
+  private saveDeviceToken(token: string): string {
+    const v: string = token.trim();
+    if (v.length === 0) {
+      return '设备凭证不能为空';
+    }
+    this.deviceToken = v;
+    setDeviceToken(v);
+    this.refresh();
+    return '';
+  }
+
+  private async patchSettings(patch: SettingsPatch): Promise<string> {
+    if (this.adminToken.length === 0) {
+      return '请先输入家长 PIN';
+    }
+    try {
+      const s: SettingsProfile = await BabyApi.patchSettings(
+        this.serverBase, this.deviceId, patch, this.adminToken, this.deviceToken
+      );
       this.settings = s;
       this.dailyUsedSec = s.dailyUsedSec;
       this.dailyLocked = s.dailyLocked;
@@ -142,8 +190,12 @@ struct Index {
     const prev: string = this.serverBase;
     setServerBase(base);
     this.serverBase = getServerBase();
+    this.adminToken = '';
+    this.deviceToken = '';
+    setAdminToken('');
+    setDeviceToken('');
     try {
-      const data: BootstrapData = await BabyApi.bootstrap(this.serverBase, this.deviceId);
+      const data: BootstrapData = await BabyApi.bootstrap(this.serverBase, this.deviceId, this.deviceToken);
       this.applyBootstrap(data);
       this.bootError = '';
       return '';
@@ -176,7 +228,7 @@ struct Index {
     // 串行上报，避免并发响应乱序
     this.usageQueue = this.usageQueue.then(async () => {
       try {
-        const res: UsageResult = await BabyApi.reportUsage(base, dev, sec, dayKey);
+        const res: UsageResult = await BabyApi.reportUsage(base, dev, sec, dayKey, this.deviceToken);
         if (res.dailyLocked) {
           this.dailyLocked = true;
         }
@@ -270,8 +322,8 @@ struct Index {
         SetupView({
           initialBase: this.serverBase,
           offline: this.bootError,
-          onSubmit: (base: string, birthday: string): Promise<string> => {
-            return this.completeSetup(base, birthday);
+          onSubmit: (base: string, birthday: string, pin: string): Promise<string> => {
+            return this.completeSetup(base, birthday, pin);
           }
         })
       } else if (this.page === 'settings') {
@@ -280,6 +332,14 @@ struct Index {
           serverBase: this.serverBase,
           deviceId: this.deviceId,
           dailyUsedSec: this.dailyUsedSec,
+          hasAdminToken: this.adminToken.length > 0,
+          hasDeviceToken: this.deviceToken.length > 0,
+          onUnlock: (pin: string): Promise<string> => {
+            return this.login(pin);
+          },
+          onSaveDeviceToken: (token: string): string => {
+            return this.saveDeviceToken(token);
+          },
           onPatch: (patch: SettingsPatch): Promise<string> => {
             return this.patchSettings(patch);
           },
@@ -316,6 +376,7 @@ struct Index {
           settings: this.settings,
           serverBase: this.serverBase,
           deviceId: this.deviceId,
+          deviceToken: this.deviceToken,
           onUsage: (sec: number): void => {
             this.onUsage(sec);
           },

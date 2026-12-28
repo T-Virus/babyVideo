@@ -26,6 +26,7 @@ export struct PlayerView {
   @Prop settings: SettingsProfile = emptySettings();
   @Prop serverBase: string = '';
   @Prop deviceId: string = '';
+  @Prop deviceToken: string = '';
   onUsage: (sec: number) => void = () => {};
   onGateSync: (usedSec: number, dailyLimitSec: number, onceLimitSec: number, dailyLocked: boolean) => void = () => {};
   onBack: () => void = () => {};
@@ -145,7 +146,8 @@ export struct PlayerView {
         this.deviceId,
         this.episode.id,
         0,
-        this.settings.dayKey
+        this.settings.dayKey,
+        this.deviceToken
       );
       const ctx: GateContext = res.context;
       this.localDailyUsed = ctx.dailyUsedSec;

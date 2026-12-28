@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import "./globals.css";
 import { BabyProvider } from "@/lib/baby-context";
 import { ContentProvider } from "@/lib/content-context";
+import { ParentAuthProvider } from "@/lib/parent-auth";
 
 export const metadata: Metadata = {
   title: "宝宝动画",
@@ -25,9 +26,11 @@ export default function RootLayout({
   return (
     <html lang="zh-CN">
       <body className="antialiased">
-        <ContentProvider>
-          <BabyProvider>{children}</BabyProvider>
-        </ContentProvider>
+        <ParentAuthProvider>
+          <ContentProvider>
+            <BabyProvider>{children}</BabyProvider>
+          </ContentProvider>
+        </ParentAuthProvider>
       </body>
     </html>
   );

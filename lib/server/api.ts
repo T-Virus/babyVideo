@@ -1,12 +1,12 @@
 // ============================================================
 // API 公共层：统一响应、参数校验、设备与日期上下文
-// 双端（Android / 鸿蒙）通过 X-Device-Id 隔离各自的设置与用量
+// 设备身份由 X-Device-Token 决定；日期仅取服务端当天
 // ============================================================
 
 import { NextResponse } from "next/server";
 import { CATEGORIES, type Collection, type Episode, type Orientation, type Pace } from "@/lib/data";
 import type { Zone } from "@/lib/core";
-import { DEFAULT_DEVICE_ID } from "@/lib/server/db";
+import { DEFAULT_DEVICE_ID, deviceIdByToken } from "@/lib/server/db";
 
 export function ok<T>(data: T, status = 200): NextResponse {
   return NextResponse.json({ ok: true, data }, { status });
@@ -16,11 +16,15 @@ export function fail(error: string, status = 400): NextResponse {
   return NextResponse.json({ ok: false, error }, { status });
 }
 
+// 设备身份只认家长签发并绑定过的 X-Device-Token；自报的 X-Device-Id / deviceId 一律忽略
+// 未配对客户端统一落到 default（同一家庭共享额度，无法靠换 ID 或清缓存重置限额）
 export function deviceIdOf(req: Request): string {
-  const h = req.headers.get("x-device-id")?.trim();
-  const q = new URL(req.url).searchParams.get("deviceId")?.trim();
-  const id = h || q || DEFAULT_DEVICE_ID;
-  return /^[a-zA-Z0-9_-]{1,64}$/.test(id) ? id : DEFAULT_DEVICE_ID;
+  const token = req.headers.get("x-device-token")?.trim();
+  if (token) {
+    const bound = deviceIdByToken(token);
+    if (bound) return bound;
+  }
+  return DEFAULT_DEVICE_ID;
 }
 
 export function todayKey(): string {
@@ -30,11 +34,9 @@ export function todayKey(): string {
   ).padStart(2, "0")}`;
 }
 
-export function dayKeyOf(req: Request, body?: Record<string, unknown>): string {
-  const fromBody = typeof body?.dayKey === "string" ? body.dayKey.trim() : "";
-  const fromQuery = new URL(req.url).searchParams.get("dayKey")?.trim() || "";
-  const key = fromBody || fromQuery || todayKey();
-  return /^\d{4}-\d{2}-\d{2}$/.test(key) ? key : todayKey();
+// 日期以服务端为准：请求里的 dayKey 一律忽略，防止伪造日期重置每日用量
+export function dayKeyOf(_req?: Request, _body?: Record<string, unknown>): string {
+  return todayKey();
 }
 
 export async function readJson(req: Request): Promise<Record<string, unknown> | null> {

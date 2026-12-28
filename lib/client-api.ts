@@ -1,4 +1,4 @@
-// 浏览器端统一 API 客户端：双端共用同一契约，Web 端通过 X-Device-Id 标识设备
+// 浏览器端统一 API 客户端；设备身份以服务端签发的 X-Device-Token 为准，X-Device-Id 仅作兼容保留
 
 const KEY_DEVICE = "baby.device.id";
 

@@ -26,7 +26,12 @@ import java.util.Calendar
 class BabyViewModel(app: Application) : AndroidViewModel(app) {
 
     private val prefs = Prefs(app)
-    private val api = BabyApi({ prefs.serverBase }, { prefs.deviceId })
+    private val api = BabyApi(
+        { prefs.serverBase },
+        { prefs.deviceId },
+        { prefs.adminToken },
+        { prefs.deviceToken },
+    )
     private val usageMutex = Mutex()
 
     /** 已上报给服务端、尚未收到响应的本地增量（用于与服务端返回值对齐） */
@@ -57,6 +62,8 @@ class BabyViewModel(app: Application) : AndroidViewModel(app) {
     val remainOnceSec: Int get() = (onceLimitSec - sessionUsedSec).coerceAtLeast(0)
     val configured: Boolean get() = !data?.settings?.birthday.isNullOrBlank()
     val deviceId: String get() = prefs.deviceId
+    val hasAdminToken: Boolean get() = prefs.adminToken.isNotEmpty()
+    val hasDeviceToken: Boolean get() = prefs.deviceToken.isNotEmpty()
 
     val settings: SettingsProfile? get() = data?.settings
     val age: Age get() = data?.settings?.age ?: Age(0, 0)
@@ -182,9 +189,29 @@ class BabyViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---------- 家长设置 ----------
 
+    /** 用家长 PIN 换取签名令牌；返回 null 表示成功 */
+    suspend fun login(pin: String): String? {
+        return try {
+            val token = withContext(Dispatchers.IO) { api.login(pin.trim()) }
+            prefs.adminToken = token
+            null
+        } catch (e: Exception) {
+            e.message ?: "家长 PIN 验证失败"
+        }
+    }
+
+    /** 填入家长在后台签发的专属设备凭证，随后重新 bootstrap 同步独立限额 */
+    fun saveDeviceToken(token: String): String? {
+        val v = token.trim()
+        if (v.isEmpty()) return "设备凭证不能为空"
+        prefs.deviceToken = v
+        refresh()
+        return null
+    }
+
     /**
      * 保存设置到服务端；返回 null 表示成功，否则返回错误文案。
-     * newBase 不为空时先切换服务端地址。
+     * pin 首次设置或令牌失效时必填；newBase 不为空时先切换服务端地址。
      */
     suspend fun saveSettings(
         birthday: String? = null,
@@ -192,6 +219,7 @@ class BabyViewModel(app: Application) : AndroidViewModel(app) {
         onceLimitMin: Int? = null,
         paceOnly: Boolean? = null,
         newBase: String? = null,
+        pin: String? = null,
     ): String? {
         if (birthday != null && !isValidBirthday(birthday)) {
             return "生日格式必须为 YYYY-MM-DD 且为有效日期"
@@ -200,6 +228,26 @@ class BabyViewModel(app: Application) : AndroidViewModel(app) {
         if (newBase != null) {
             prefs.serverBase = newBase
             serverBase = prefs.serverBase
+            // 切换服务端后旧令牌失效
+            prefs.adminToken = ""
+            prefs.deviceToken = ""
+        }
+        if (!pin.isNullOrBlank()) {
+            val err = login(pin)
+            if (err != null) {
+                if (newBase != null) {
+                    prefs.serverBase = previousBase
+                    serverBase = prefs.serverBase
+                }
+                return err
+            }
+        }
+        if (prefs.adminToken.isEmpty()) {
+            if (newBase != null) {
+                prefs.serverBase = previousBase
+                serverBase = prefs.serverBase
+            }
+            return "请先输入家长 PIN"
         }
         return try {
             val s = withContext(Dispatchers.IO) {

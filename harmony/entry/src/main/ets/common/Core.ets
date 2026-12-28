@@ -111,6 +111,31 @@ export function visibleEpisode(
   return true;
 }
 
+// 闸门规则镜像：与服务端 lib/core.ts evaluate 一一对应（仅用于展示过滤，起播仍以服务端为准）
+export function evaluate(
+  e: EpisodeItem,
+  c: CollectionItem,
+  age: Age,
+  zone: string,
+  paceOnly: boolean,
+  dailyUsedSec: number,
+  dailyLimitSec: number,
+  sessionUsedSec: number,
+  onceLimitSec: number,
+  dailyLocked: boolean
+): string {
+  if (!visibleEpisode(e, c, age, zone, paceOnly)) {
+    return 'NotVisible';
+  }
+  if (dailyLocked || dailyUsedSec >= dailyLimitSec) {
+    return 'DailyLock';
+  }
+  if (sessionUsedSec >= onceLimitSec) {
+    return 'OnceLimit';
+  }
+  return 'Allow';
+}
+
 // 已上传视频走真实播放，其余（演示数据）走封面动效模拟播放
 export function isStreamable(file: string): boolean {
   if (file.length === 0) {

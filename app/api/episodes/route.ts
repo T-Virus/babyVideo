@@ -1,3 +1,4 @@
+import { requireAdmin } from "@/lib/server/auth";
 import { fail, ok, parseEpisodeInput, readJson } from "@/lib/server/api";
 import { createEpisode, getCollection, listEpisodes } from "@/lib/server/db";
 
@@ -28,6 +29,8 @@ export async function GET(req: Request) {
 }
 
 export async function POST(req: Request) {
+  const denied = requireAdmin(req);
+  if (denied) return denied;
   const body = await readJson(req);
   if (!body) return fail("请求体必须为合法 JSON 对象");
   const input = parseEpisodeInput(body);

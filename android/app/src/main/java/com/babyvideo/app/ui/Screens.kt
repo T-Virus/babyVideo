@@ -84,6 +84,7 @@ fun SetupScreen(
 ) {
     var base by remember { mutableStateOf(vm.serverBase) }
     var birthday by remember { mutableStateOf(vm.settings?.birthday ?: "") }
+    var parentPin by remember { mutableStateOf("") }
     var err by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
@@ -136,6 +137,13 @@ fun SetupScreen(
         Spacer(Modifier.height(6.dp))
         Text("格式 YYYY-MM-DD，用于计算年龄与分区（启蒙/探索/进阶）", fontSize = 12.sp, color = SubColor)
 
+        Spacer(Modifier.height(20.dp))
+        Text("家长 PIN", fontSize = 14.sp, fontWeight = FontWeight.ExtraBold, color = InkColor)
+        Spacer(Modifier.height(8.dp))
+        KidField(parentPin, { parentPin = it }, "首次启动见服务端 data/admin-pin.txt", keyboardType = KeyboardType.Password)
+        Spacer(Modifier.height(6.dp))
+        Text("修改家长设置需要验证 PIN，孩子无法自行调高时长", fontSize = 12.sp, color = SubColor)
+
         if (err != null) {
             Spacer(Modifier.height(14.dp))
             Text(err ?: "", color = Color(0xFFD9534F), fontSize = 13.sp, fontWeight = FontWeight.Bold)
@@ -144,20 +152,24 @@ fun SetupScreen(
         Spacer(Modifier.height(28.dp))
         PillButton(
             text = if (busy) "连接中…" else "保存并进入",
-            enabled = !busy && base.isNotBlank() && birthday.isNotBlank(),
+            enabled = !busy && base.isNotBlank() && birthday.isNotBlank() && parentPin.isNotBlank(),
             modifier = Modifier.fillMaxWidth(),
         ) {
             busy = true
             err = null
             scope.launch {
-                val error = vm.saveSettings(birthday = birthday.trim(), newBase = base)
+                val error = vm.saveSettings(
+                    birthday = birthday.trim(),
+                    newBase = base,
+                    pin = parentPin.trim(),
+                )
                 busy = false
                 if (error == null) onDone() else err = error
             }
         }
         Spacer(Modifier.height(14.dp))
         Text(
-            "内容保存在家庭服务端，本机只保留设备号",
+            "内容保存在家庭服务端，本机只保留设备凭证",
             fontSize = 12.sp,
             color = SubColor,
             textAlign = TextAlign.Center,
@@ -632,6 +644,8 @@ fun SettingsScreen(vm: BabyViewModel, onBack: () -> Unit) {
     var birthdayInput by remember { mutableStateOf(s?.birthday ?: "") }
     var editingBase by remember { mutableStateOf(false) }
     var baseInput by remember { mutableStateOf(vm.serverBase) }
+    var pinInput by remember { mutableStateOf("") }
+    var deviceTokenInput by remember { mutableStateOf("") }
 
     fun save(action: suspend () -> String?, successText: String, onSuccess: () -> Unit = {}) {
         if (busy) return
@@ -687,6 +701,24 @@ fun SettingsScreen(vm: BabyViewModel, onBack: () -> Unit) {
                 Banner(okMsg ?: "", Color(0xFFEAF9F4), Color(0xFF0E9F7E))
                 Spacer(Modifier.height(8.dp))
             }
+
+            // 家长验证
+            SectionCard {
+                Text("🔒 家长验证", fontSize = 16.sp, fontWeight = FontWeight.ExtraBold, color = InkColor)
+                Spacer(Modifier.height(4.dp))
+                if (vm.hasAdminToken) {
+                    Text("已解锁，可修改生日与观看时长", fontSize = 12.sp, color = Color(0xFF0E9F7E))
+                } else {
+                    Text("修改设置前请输入家长 PIN", fontSize = 12.sp, color = SubColor)
+                    Spacer(Modifier.height(10.dp))
+                    KidField(pinInput, { pinInput = it }, "家长 PIN", keyboardType = KeyboardType.Password)
+                    Spacer(Modifier.height(10.dp))
+                    PillButton("解锁家长设置", modifier = Modifier.fillMaxWidth(), enabled = !busy && pinInput.isNotBlank()) {
+                        save({ vm.login(pinInput) }, "家长验证通过") { pinInput = "" }
+                    }
+                }
+            }
+            Spacer(Modifier.height(12.dp))
 
             // 宝宝生日
             SectionCard {
@@ -816,11 +848,33 @@ fun SettingsScreen(vm: BabyViewModel, onBack: () -> Unit) {
                     KidField(baseInput, { baseInput = it }, "http://192.168.1.10:3000", keyboardType = KeyboardType.Uri)
                     Spacer(Modifier.height(10.dp))
                     PillButton("保存并重新连接", modifier = Modifier.fillMaxWidth(), enabled = !busy) {
-                        save({ vm.saveSettings(newBase = baseInput) }, "服务端已更新") {
+                        save(
+                            { vm.saveSettings(newBase = baseInput, pin = pinInput.trim().takeIf { it.isNotBlank() }) },
+                            "服务端已更新"
+                        ) {
                             editingBase = false
+                            pinInput = ""
                             vm.refresh()
                         }
                     }
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+
+            // 专属设备凭证
+            SectionCard {
+                Text("📱 专属设备凭证", fontSize = 16.sp, fontWeight = FontWeight.ExtraBold, color = InkColor)
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    if (vm.hasDeviceToken) "已绑定独立每日额度（无法自行重置）" else "未绑定，使用家庭默认额度",
+                    fontSize = 12.sp,
+                    color = SubColor
+                )
+                Spacer(Modifier.height(10.dp))
+                KidField(deviceTokenInput, { deviceTokenInput = it }, "在管理后台「设备管理」签发的 deviceToken")
+                Spacer(Modifier.height(10.dp))
+                PillButton("绑定凭证", modifier = Modifier.fillMaxWidth(), enabled = !busy && deviceTokenInput.isNotBlank()) {
+                    save({ vm.saveDeviceToken(deviceTokenInput) }, "设备凭证已保存") { deviceTokenInput = "" }
                 }
             }
 
@@ -834,7 +888,7 @@ fun SettingsScreen(vm: BabyViewModel, onBack: () -> Unit) {
             )
             Spacer(Modifier.height(6.dp))
             Text(
-                "设备号：${vm.deviceId}",
+                if (vm.hasDeviceToken) "设备凭证：已绑定独立额度" else "设备凭证：未绑定（使用家庭默认额度）",
                 fontSize = 11.sp,
                 color = SubColor,
                 textAlign = TextAlign.Center,

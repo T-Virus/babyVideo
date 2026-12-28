@@ -17,6 +17,7 @@ export default function BirthdayView({ from }: { from: string }) {
   const [month, setMonth] = useState(6);
   const [day, setDay] = useState(1);
   const [err, setErr] = useState("");
+  const [busy, setBusy] = useState(false);
 
   // 进入生日页时回显已保存的生日
   useEffect(() => {
@@ -39,15 +40,21 @@ export default function BirthdayView({ from }: { from: string }) {
 
   const back = from === "settings" ? "/settings" : "/";
 
-  const confirm = () => {
-    if (day > daysInMonth(year, month)) {
+  const confirm = async () => {
+    if (busy || day > daysInMonth(year, month)) {
       setErr("请选择有效的日期");
       return;
     }
     setErr("");
+    setBusy(true);
     const mm = String(month).padStart(2, "0");
     const dd = String(day).padStart(2, "0");
-    setBirthday(`${year}-${mm}-${dd}`);
+    const saved = await setBirthday(`${year}-${mm}-${dd}`);
+    setBusy(false);
+    if (!saved) {
+      setErr("未通过家长验证或保存失败，生日未修改");
+      return;
+    }
     router.push(back);
   };
 
@@ -69,10 +76,11 @@ export default function BirthdayView({ from }: { from: string }) {
         {err && <p className="text-red-500 text-sm mb-3">{err}</p>}
 
         <button
-          onClick={confirm}
-          className="w-full py-4 rounded-2xl bg-orange-400 text-white text-xl font-bold active:translate-y-1 transition"
+          onClick={() => void confirm()}
+          disabled={busy}
+          className="w-full py-4 rounded-2xl bg-orange-400 text-white text-xl font-bold active:translate-y-1 transition disabled:opacity-60"
         >
-          确定，开始看动画 👋
+          {busy ? "正在验证…" : "确定，开始看动画 👋"}
         </button>
 
         {from === "settings" && (

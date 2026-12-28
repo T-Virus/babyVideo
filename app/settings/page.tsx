@@ -16,6 +16,8 @@ export default function SettingsPage() {
     dailyLimitSec,
     onceLimitSec,
     paceOnly,
+    settingsError,
+    clearSettingsError,
     setDailyLimitMin,
     setOnceLimitMin,
     setPaceOnly,
@@ -39,6 +41,15 @@ export default function SettingsPage() {
         </Link>
         <h1 className="text-xl sm:text-3xl font-extrabold">设置</h1>
       </header>
+
+      {settingsError && (
+        <div className="mb-3 sm:mb-4 rounded-2xl bg-rose-50 border border-rose-200 px-4 py-3 flex items-center justify-between gap-3">
+          <span className="text-sm font-bold text-rose-600">{settingsError}</span>
+          <button onClick={clearSettingsError} className="text-rose-400 font-bold text-sm">
+            ×
+          </button>
+        </div>
+      )}
 
       {/* 宝宝生日 */}
       <section className="kid-card bg-white p-4 sm:p-6 mb-3 sm:mb-4">

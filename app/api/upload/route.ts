@@ -1,3 +1,4 @@
+import { requireAdmin } from "@/lib/server/auth";
 import { fail, ok } from "@/lib/server/api";
 import { saveUpload, validateUpload } from "@/lib/server/upload";
 
@@ -5,6 +6,8 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 export async function POST(req: Request) {
+  const denied = requireAdmin(req);
+  if (denied) return denied;
   let form: FormData;
   try {
     form = await req.formData();

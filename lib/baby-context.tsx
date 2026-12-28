@@ -21,6 +21,7 @@ import {
   type Zone,
 } from "@/lib/core";
 import { apiJson, apiRequest, clientDeviceId } from "@/lib/client-api";
+import { useParentAuth } from "@/lib/parent-auth";
 
 const DEFAULT_BIRTHDAY = "2023-06-01";
 
@@ -45,7 +46,9 @@ interface BabyProfile {
   remainOnceSec: number;
   deviceId: string;
   synced: boolean;
-  setBirthday: (d: string) => void;
+  settingsError: string;
+  clearSettingsError: () => void;
+  setBirthday: (d: string) => Promise<boolean>;
   setDailyLimitMin: (min: number) => void;
   setOnceLimitMin: (min: number) => void;
   setPaceOnly: (v: boolean) => void;
@@ -68,6 +71,7 @@ interface ServerSettings {
 const BabyContext = createContext<BabyProfile | null>(null);
 
 export function BabyProvider({ children }: { children: ReactNode }) {
+  const { requireAuth } = useParentAuth();
   const [birthday, setBirthdayState] = useState<string>(DEFAULT_BIRTHDAY);
   const [customDailySec, setCustomDailySec] = useState<number | null>(null);
   const [customOnceSec, setCustomOnceSec] = useState<number | null>(null);
@@ -77,34 +81,33 @@ export function BabyProvider({ children }: { children: ReactNode }) {
   const [effectiveDate, setEffectiveDate] = useState<string>(todayKey);
   const [newDayNotice, setNewDayNotice] = useState(false);
   const [synced, setSynced] = useState(false);
+  const [settingsError, setSettingsError] = useState("");
   const [deviceId, setDeviceId] = useState<string>("web");
   const dateRef = useRef(effectiveDate);
   const usageChainRef = useRef<Promise<void>>(Promise.resolve());
 
+  const loadServer = useCallback(async () => {
+    try {
+      const { settings } = await apiRequest<{ settings: ServerSettings }>("/api/bootstrap");
+      setBirthdayState(settings.birthday);
+      setCustomDailySec(settings.customDailySec);
+      setCustomOnceSec(settings.customOnceSec);
+      setPaceOnlyState(settings.paceOnly);
+      setDailyUsedSec(settings.dailyUsedSec);
+      setEffectiveDate(settings.dayKey);
+      dateRef.current = settings.dayKey;
+      setDeviceId(settings.deviceId);
+      setSynced(true);
+    } catch {
+      /* 服务端暂不可用时沿用本地默认状态，不阻塞儿童端 */
+    }
+  }, []);
+
   // 从服务端拉取权威设置与今日用量（双端共用同一份配置）
   useEffect(() => {
-    let alive = true;
     setDeviceId(clientDeviceId());
-    apiRequest<{ settings: ServerSettings }>("/api/bootstrap")
-      .then(({ settings }) => {
-        if (!alive) return;
-        setBirthdayState(settings.birthday);
-        setCustomDailySec(settings.customDailySec);
-        setCustomOnceSec(settings.customOnceSec);
-        setPaceOnlyState(settings.paceOnly);
-        setDailyUsedSec(settings.dailyUsedSec);
-        setEffectiveDate(settings.dayKey);
-        dateRef.current = settings.dayKey;
-        setDeviceId(settings.deviceId);
-        setSynced(true);
-      })
-      .catch(() => {
-        /* 服务端暂不可用时沿用本地默认状态，不阻塞儿童端 */
-      });
-    return () => {
-      alive = false;
-    };
-  }, []);
+    void loadServer();
+  }, [loadServer]);
 
   // 使用中跨零点：计数归零、锁解除，不依赖定时任务
   useEffect(() => {
@@ -134,31 +137,38 @@ export function BabyProvider({ children }: { children: ReactNode }) {
   const dailyLimitSec = clampDailyLimit(customDailySec ?? ruleOf(zone).dailySec);
   const onceLimitSec = clampOnceLimit(customOnceSec ?? ruleOf(zone).onceSec, zone);
 
-  const patchServer = useCallback((patch: Record<string, unknown>) => {
-    apiRequest<ServerSettings>("/api/settings", apiJson("PATCH", patch))
-      .then((s) => {
+  // 写家长设置前先解锁；失败时回滚到服务端真实值，避免界面与服务端不一致
+  const patchServer = useCallback(
+    async (patch: Record<string, unknown>): Promise<boolean> => {
+      setSettingsError("");
+      if (!(await requireAuth())) {
+        await loadServer();
+        return false;
+      }
+      try {
+        const s = await apiRequest<ServerSettings>("/api/settings", apiJson("PATCH", patch));
         setBirthdayState(s.birthday);
         setCustomDailySec(s.customDailySec);
         setCustomOnceSec(s.customOnceSec);
         setPaceOnlyState(s.paceOnly);
         setDailyUsedSec(s.dailyUsedSec);
-      })
-      .catch(() => {
-        /* 提交失败时保留本地乐观更新，下次启动以服务端为准 */
-      });
-  }, []);
+        return true;
+      } catch (e) {
+        setSettingsError(e instanceof Error ? e.message : "保存失败，已恢复服务端设置");
+        await loadServer();
+        return false;
+      }
+    },
+    [requireAuth, loadServer]
+  );
 
   const setBirthday = useCallback(
-    (d: string) => {
-      setBirthdayState(d);
-      patchServer({ birthday: d });
-    },
+    (d: string) => patchServer({ birthday: d }),
     [patchServer]
   );
 
   const setDailyLimitMin = useCallback(
     (min: number) => {
-      setCustomDailySec(clampDailyLimit(min * 60));
       patchServer({ dailyLimitMin: min });
     },
     [patchServer]
@@ -166,15 +176,13 @@ export function BabyProvider({ children }: { children: ReactNode }) {
 
   const setOnceLimitMin = useCallback(
     (min: number) => {
-      setCustomOnceSec(clampOnceLimit(min * 60, zone));
       patchServer({ onceLimitMin: min });
     },
-    [patchServer, zone]
+    [patchServer]
   );
 
   const setPaceOnly = useCallback(
     (v: boolean) => {
-      setPaceOnlyState(v);
       patchServer({ paceOnly: v });
     },
     [patchServer]
@@ -203,6 +211,7 @@ export function BabyProvider({ children }: { children: ReactNode }) {
 
   const resetSession = useCallback(() => setSessionUsedSec(0), []);
   const dismissNewDay = useCallback(() => setNewDayNotice(false), []);
+  const clearSettingsError = useCallback(() => setSettingsError(""), []);
 
   const profile = useMemo<BabyProfile>(
     () => ({
@@ -219,6 +228,8 @@ export function BabyProvider({ children }: { children: ReactNode }) {
       remainOnceSec: Math.max(0, onceLimitSec - sessionUsedSec),
       deviceId,
       synced,
+      settingsError,
+      clearSettingsError,
       setBirthday,
       setDailyLimitMin,
       setOnceLimitMin,
@@ -239,6 +250,8 @@ export function BabyProvider({ children }: { children: ReactNode }) {
       paceOnly,
       deviceId,
       synced,
+      settingsError,
+      clearSettingsError,
       setBirthday,
       setDailyLimitMin,
       setOnceLimitMin,

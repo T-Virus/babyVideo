@@ -1,3 +1,4 @@
+import { requireAdmin } from "@/lib/server/auth";
 import { fail, ok, parseEpisodePatch, readJson } from "@/lib/server/api";
 import { deleteEpisode, getCollection, getEpisode, updateEpisode } from "@/lib/server/db";
 
@@ -13,6 +14,8 @@ export async function GET(_req: Request, { params }: Ctx) {
 }
 
 export async function PATCH(req: Request, { params }: Ctx) {
+  const denied = requireAdmin(req);
+  if (denied) return denied;
   const { id } = await params;
   const body = await readJson(req);
   if (!body) return fail("请求体必须为合法 JSON 对象");
@@ -25,7 +28,9 @@ export async function PATCH(req: Request, { params }: Ctx) {
   return next ? ok(next) : fail("分集不存在", 404);
 }
 
-export async function DELETE(_req: Request, { params }: Ctx) {
+export async function DELETE(req: Request, { params }: Ctx) {
+  const denied = requireAdmin(req);
+  if (denied) return denied;
   const { id } = await params;
   return deleteEpisode(id) ? ok({ id }) : fail("分集不存在", 404);
 }

@@ -14,7 +14,18 @@ import {
   UsageResult
 } from './Models';
 
-// 双端共用的 REST 客户端：统一响应 { ok, data, error }，通过 X-Device-Id 标识设备
+// 双端共用的 REST 客户端：统一响应 { ok, data, error }；
+// 设备身份以 X-Device-Token 为准，家长写操作需 X-Admin-Token，X-Device-Id 仅作兼容保留
+
+interface LoginData {
+  token: string;
+}
+
+interface LoginEnvelope {
+  ok: boolean;
+  data?: LoginData;
+  error?: string;
+}
 
 export class ApiError extends Error {
   constructor(message: string) {
@@ -27,17 +38,26 @@ async function send(
   url: string,
   method: http.RequestMethod,
   deviceId: string,
-  body: string
+  body: string,
+  adminToken: string = '',
+  deviceToken: string = ''
 ): Promise<string> {
   const req: http.HttpRequest = http.createHttp();
   try {
+    const headers: Record<string, string> = {
+      'Accept': 'application/json',
+      'Content-Type': 'application/json',
+      'X-Device-Id': deviceId
+    };
+    if (adminToken.length > 0) {
+      headers['X-Admin-Token'] = adminToken;
+    }
+    if (deviceToken.length > 0) {
+      headers['X-Device-Token'] = deviceToken;
+    }
     const options: http.HttpRequestOptions = {
       method: method,
-      header: {
-        'Accept': 'application/json',
-        'Content-Type': 'application/json',
-        'X-Device-Id': deviceId
-      },
+      header: headers,
       connectTimeout: 8000,
       readTimeout: 15000
     };
@@ -70,8 +90,22 @@ async function send(
 }
 
 export class BabyApi {
-  static async bootstrap(base: string, deviceId: string): Promise<BootstrapData> {
-    const text: string = await send(base + '/api/bootstrap', http.RequestMethod.GET, deviceId, '');
+  static async login(base: string, pin: string): Promise<string> {
+    const text: string = await send(
+      base + '/api/auth/login',
+      http.RequestMethod.POST,
+      '',
+      JSON.stringify({ pin: pin })
+    );
+    const env: LoginEnvelope = JSON.parse(text) as LoginEnvelope;
+    if (!env.ok || env.data === undefined) {
+      throw new ApiError(env.error ?? '家长 PIN 验证失败');
+    }
+    return env.data.token;
+  }
+
+  static async bootstrap(base: string, deviceId: string, deviceToken: string = ''): Promise<BootstrapData> {
+    const text: string = await send(base + '/api/bootstrap', http.RequestMethod.GET, deviceId, '', '', deviceToken);
     const env: BootstrapEnvelope = JSON.parse(text) as BootstrapEnvelope;
     if (!env.ok || env.data === undefined) {
       throw new ApiError(env.error ?? 'bootstrap 响应异常');
@@ -84,7 +118,8 @@ export class BabyApi {
     deviceId: string,
     episodeId: string,
     sessionUsedSec: number,
-    dayKey: string
+    dayKey: string,
+    deviceToken: string = ''
   ): Promise<GateData> {
     const body: GateRequest = {
       episodeId: episodeId,
@@ -95,7 +130,9 @@ export class BabyApi {
       base + '/api/gate/evaluate',
       http.RequestMethod.POST,
       deviceId,
-      JSON.stringify(body)
+      JSON.stringify(body),
+      '',
+      deviceToken
     );
     const env: GateEnvelope = JSON.parse(text) as GateEnvelope;
     if (!env.ok || env.data === undefined) {
@@ -108,14 +145,17 @@ export class BabyApi {
     base: string,
     deviceId: string,
     sec: number,
-    dayKey: string
+    dayKey: string,
+    deviceToken: string = ''
   ): Promise<UsageResult> {
     const body: UsageRequest = { sec: sec, dayKey: dayKey };
     const text: string = await send(
       base + '/api/usage',
       http.RequestMethod.POST,
       deviceId,
-      JSON.stringify(body)
+      JSON.stringify(body),
+      '',
+      deviceToken
     );
     const env: UsageEnvelope = JSON.parse(text) as UsageEnvelope;
     if (!env.ok || env.data === undefined) {
@@ -127,14 +167,18 @@ export class BabyApi {
   static async patchSettings(
     base: string,
     deviceId: string,
-    patch: SettingsPatch
+    patch: SettingsPatch,
+    adminToken: string = '',
+    deviceToken: string = ''
   ): Promise<SettingsProfile> {
     // 服务端同时提供 POST 别名（鸿蒙 http 的 RequestMethod 不含 PATCH）
     const text: string = await send(
       base + '/api/settings',
       http.RequestMethod.POST,
       deviceId,
-      JSON.stringify(patch)
+      JSON.stringify(patch),
+      adminToken,
+      deviceToken
     );
     const env: SettingsEnvelope = JSON.parse(text) as SettingsEnvelope;
     if (!env.ok || env.data === undefined) {

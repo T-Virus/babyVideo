@@ -22,10 +22,22 @@ class Prefs(context: Context) {
             return id
         }
 
+    /** 家长 PIN 换取的签名令牌，用于修改生日/时长等家长设置 */
+    var adminToken: String
+        get() = sp.getString(KEY_ADMIN_TOKEN, "") ?: ""
+        set(value) { sp.edit().putString(KEY_ADMIN_TOKEN, value).apply() }
+
+    /** 家长在后台签发的专属设备凭证，决定本机的独立限额 */
+    var deviceToken: String
+        get() = sp.getString(KEY_DEVICE_TOKEN, "") ?: ""
+        set(value) { sp.edit().putString(KEY_DEVICE_TOKEN, value).apply() }
+
     companion object {
         const val DEFAULT_BASE = "http://10.0.2.2:3000"
         private const val KEY_BASE = "baby.server.base"
         private const val KEY_DEVICE = "baby.device.id"
+        private const val KEY_ADMIN_TOKEN = "baby.admin.token"
+        private const val KEY_DEVICE_TOKEN = "baby.device.token"
 
         fun normalizeBase(raw: String): String {
             var s = raw.trim()

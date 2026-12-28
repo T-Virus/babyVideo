@@ -1,0 +1,158 @@
+// ============================================================
+// 家长鉴权：PIN 登录、签名会话、写接口门禁与登录限流
+// - Web 后台用 HttpOnly Cookie；Android / 鸿蒙用 X-Admin-Token
+// - 未设置 BABY_ADMIN_PIN 时自动生成随机 PIN 并写入 data/admin-pin.txt
+// ============================================================
+
+import crypto from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
+import { dataDir } from "@/lib/server/db";
+import { fail } from "@/lib/server/api";
+
+export const ADMIN_COOKIE = "baby_admin";
+const TOKEN_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+const MAX_FAILURES = 8;
+const FAILURE_WINDOW_MS = 60 * 1000;
+
+let cachedPin: string | null = null;
+let cachedSecret: string | null = null;
+
+function readOrCreateSecretFile(filename: string, generate: () => string): string {
+  const dir = dataDir();
+  fs.mkdirSync(dir, { recursive: true });
+  const file = path.join(dir, filename);
+  try {
+    const existing = fs.readFileSync(file, "utf8").trim();
+    if (existing) return existing;
+  } catch {
+    // 文件不存在则创建
+  }
+  const value = generate();
+  fs.writeFileSync(file, value, { mode: 0o600 });
+  return value;
+}
+
+export function adminPin(): string {
+  const env = process.env.BABY_ADMIN_PIN?.trim();
+  if (env) return env;
+  if (cachedPin) return cachedPin;
+  cachedPin = readOrCreateSecretFile(
+    "admin-pin.txt",
+    () => String(crypto.randomInt(100000, 1000000))
+  );
+  console.info(`[babyVideo] 首次启动已生成家长 PIN：${cachedPin}（也可设置 BABY_ADMIN_PIN 覆盖，位于 data/admin-pin.txt）`);
+  return cachedPin;
+}
+
+function adminSecret(): string {
+  const env = process.env.BABY_ADMIN_SECRET?.trim();
+  if (env) return env;
+  if (cachedSecret) return cachedSecret;
+  cachedSecret = readOrCreateSecretFile(
+    "admin-secret",
+    () => crypto.randomBytes(32).toString("hex")
+  );
+  return cachedSecret;
+}
+
+function safeEqual(a: string, b: string): boolean {
+  const ba = Buffer.from(a, "utf8");
+  const bb = Buffer.from(b, "utf8");
+  if (ba.length !== bb.length) return false;
+  return crypto.timingSafeEqual(ba, bb);
+}
+
+function sign(payload: string): string {
+  return crypto.createHmac("sha256", adminSecret()).update(payload).digest("base64url");
+}
+
+export function issueToken(): string {
+  const payload = Buffer.from(
+    JSON.stringify({ v: 1, exp: Date.now() + TOKEN_TTL_MS }),
+    "utf8"
+  ).toString("base64url");
+  return `${payload}.${sign(payload)}`;
+}
+
+export function verifyToken(token: string | null | undefined): boolean {
+  if (!token) return false;
+  const parts = token.split(".");
+  if (parts.length !== 2 || !parts[0] || !parts[1]) return false;
+  if (!safeEqual(parts[1], sign(parts[0]))) return false;
+  try {
+    const body = JSON.parse(Buffer.from(parts[0], "base64url").toString("utf8")) as {
+      v?: number;
+      exp?: number;
+    };
+    return body.v === 1 && typeof body.exp === "number" && body.exp > Date.now();
+  } catch {
+    return false;
+  }
+}
+
+export function verifyPin(pin: unknown): boolean {
+  return typeof pin === "string" && safeEqual(pin.trim(), adminPin());
+}
+
+export function tokenOf(req: Request): string | null {
+  const header = req.headers.get("x-admin-token")?.trim();
+  if (header) return header;
+  const cookie = req.headers.get("cookie") || "";
+  for (const part of cookie.split(";")) {
+    const [k, ...rest] = part.trim().split("=");
+    if (k === ADMIN_COOKIE) return rest.join("=").trim();
+  }
+  return null;
+}
+
+export function isAdmin(req: Request): boolean {
+  return verifyToken(tokenOf(req));
+}
+
+export function requireAdmin(req: Request): ReturnType<typeof fail> | null {
+  return isAdmin(req) ? null : fail("需要家长验证，请输入家长 PIN", 401);
+}
+
+export function cookieHeader(token: string): string {
+  return `${ADMIN_COOKIE}=${encodeURIComponent(token)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${Math.floor(TOKEN_TTL_MS / 1000)}`;
+}
+
+export function clearCookieHeader(): string {
+  return `${ADMIN_COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0`;
+}
+
+// ---------- 登录失败限流（进程内） ----------
+
+const attempts = new Map<string, { count: number; resetAt: number }>();
+
+function clientKey(req: Request): string {
+  const xff = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim();
+  return xff || req.headers.get("x-real-ip")?.trim() || "local";
+}
+
+export function loginThrottled(req: Request): boolean {
+  const key = clientKey(req);
+  const now = Date.now();
+  const rec = attempts.get(key);
+  if (!rec || rec.resetAt <= now) {
+    attempts.set(key, { count: 0, resetAt: now + FAILURE_WINDOW_MS });
+    return false;
+  }
+  return rec.count >= MAX_FAILURES;
+}
+
+export function recordLoginFailure(req: Request): void {
+  const key = clientKey(req);
+  const now = Date.now();
+  const rec = attempts.get(key);
+  if (!rec || rec.resetAt <= now) {
+    attempts.set(key, { count: 1, resetAt: now + FAILURE_WINDOW_MS });
+    return;
+  }
+  rec.count += 1;
+}
+
+export function clearLoginFailures(req: Request): void {
+  attempts.delete(clientKey(req));
+}
