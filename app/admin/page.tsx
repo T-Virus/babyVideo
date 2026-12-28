@@ -15,6 +15,7 @@ import {
 import { useContent } from "@/lib/content-context";
 import { Cover } from "@/components/Cover";
 import { CollectionForm, EpisodeForm } from "@/components/admin-forms";
+import { BulkImportModal } from "@/components/bulk-import";
 import { AdminGate, ParentPinPanel } from "@/components/admin-gate";
 import { ParentPinGate } from "@/components/parent-pin-gate";
 import { VideoPreviewModal } from "@/components/video-preview";
@@ -54,6 +55,7 @@ function AdminConsole() {
   } = useContent();
   const { logout } = useParentAuth();
   const [showParentPin, setShowParentPin] = useState(false);
+  const [showBulkImport, setShowBulkImport] = useState(false);
 
   const [activeCat, setActiveCat] = useState<string>("all");
   const [tab, setTab] = useState<"collections" | "episodes">("collections");
@@ -268,6 +270,13 @@ function AdminConsole() {
           <span className="hidden xl:inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-emerald-50 text-emerald-600 text-[11px] font-bold whitespace-nowrap">
             🔑 后台已授权
           </span>
+          <button
+            onClick={() => setShowBulkImport(true)}
+            className="h-9 px-2.5 sm:px-3.5 rounded-xl bg-emerald-500 text-white text-[11px] sm:text-xs font-bold hover:bg-emerald-600 transition whitespace-nowrap"
+            title="粘贴页面 HTML 批量提取链接并录入"
+          >
+            📥 批量导入
+          </button>
           <button
             onClick={() => setShowParentPin(true)}
             className="h-9 px-2.5 rounded-xl text-[11px] sm:text-xs font-bold text-slate-500 hover:bg-slate-100 transition whitespace-nowrap"
@@ -1044,6 +1053,14 @@ function AdminConsole() {
       </div>
 
       {showParentPin && <ParentPinPanel onClose={() => setShowParentPin(false)} />}
+
+      {showBulkImport && (
+        <BulkImportModal
+          collections={collections}
+          onClose={() => setShowBulkImport(false)}
+          onImported={() => void refresh()}
+        />
+      )}
 
       {colForm.open && (
         <CollectionForm

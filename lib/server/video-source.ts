@@ -63,6 +63,16 @@ function fetchWithTimeout(
   });
 }
 
+/** 仅凭 URL 识别平台（供批量导入在未在线解析时兜底标注） */
+export function detectPlatformFromUrl(raw: string): string {
+  try {
+    const hint = detectPlatform(new URL(extractUrl(raw)));
+    return hint.platform;
+  } catch {
+    return "";
+  }
+}
+
 /** 从后台输入（可能是分享文案）中提取并规范化 http(s) 链接 */
 export function extractUrl(input: string): string {
   const text = String(input || "").trim();
@@ -229,7 +239,7 @@ function detectPlatform(u: URL): PlatformHint {
   return { platform: "", page };
 }
 
-function platformReferer(platform: string, fallbackUrl: string): string {
+export function platformReferer(platform: string, fallbackUrl: string): string {
   const map: Record<string, string> = {
     bilibili: "https://www.bilibili.com/",
     youtube: "https://www.youtube.com/",
@@ -455,7 +465,7 @@ async function probeHlsDuration(
 
 // ---------- 封面下载 ----------
 
-async function downloadCover(coverUrl: string, referer: string): Promise<string> {
+export async function downloadCover(coverUrl: string, referer: string): Promise<string> {
   if (!coverUrl) return "";
   const abs = absUrl(coverUrl, "https://example.invalid/");
   if (!abs) return "";

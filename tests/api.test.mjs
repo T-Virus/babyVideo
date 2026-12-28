@@ -61,6 +61,11 @@ async function startCctvMock() {
       </body></html>`);
       return;
     }
+    if (p === "/cover.jpg") {
+      rs.setHeader("Content-Type", "image/jpeg");
+      rs.end(Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46]));
+      return;
+    }
     if (p === "/api/getHttpVideoInfo.do") {
       const pid = u.searchParams.get("pid");
       const isEp = pid === EP_GUID;
@@ -188,6 +193,7 @@ test("写接口未授权一律 401", async () => {
     ["/api/settings", { method: "PATCH", body: { birthday: "2020-01-01" } }],
     ["/api/collections", { method: "POST", body: { title: "恶意合集" } }],
     ["/api/episodes", { method: "POST", body: { title: "恶意分集", collectionId: "c1" } }],
+    ["/api/import/bulk", { method: "POST", body: { raw: "<dd></dd>" } }],
   ];
   for (const [urlPath, opts] of writes) {
     const r = await req(urlPath, opts);
@@ -1103,4 +1109,88 @@ test("本地媒体 Range：支持后缀 bytes=-N（ExoPlayer 探测尾部 moov�
     headers: { "User-Agent": "babyvideo-api-test", Range: "bytes=-0" },
   });
   assert.equal(bad.status, 416);
+});
+
+test("后台批量导入：识别长文本包裹 HTML 中的链接并一键入库，重复导入自动跳过", async () => {
+  const raw = [
+    '@long-text:"<div class="list_box">',
+    '<long_text_quote><div class="list_box"><dl id="fpy_ind04">',
+    '<dd><div class="img"><a href="https://tv.cctv.com/2026/03/30/VIDEqFl7e2CLlnjgeg93CK6l260330.shtml" title="《布鲁伊1》 第41集 爸爸和妈妈"></a></div>',
+    '<div class="text"><p><a href="https://tv.cctv.com/2026/03/30/VIDEqFl7e2CLlnjgeg93CK6l260330.shtml" title="《布鲁伊1》 第41集 爸爸和妈妈">《布鲁伊1》 第41集 爸爸和妈妈</a></p></div></dd>',
+    '<dd class="end"><div class="text"><p><a href="https://tv.cctv.com/2026/03/30/VIDEwZQSrQfzl1zgOgVtzsE6260330.shtml" title="《布鲁伊1》 第42集 捉迷藏">《布鲁伊1》 第42集 捉迷藏</a></p></div></dd>',
+    '<div style="height:20px;" class="vspace"></div>',
+    '<dd><div class="text"><p><a href="https://tv.cctv.com/2026/03/30/VIDEb29jXkQrCFz1Km4BqXxX260330.shtml" title="《布鲁伊1》 第43集 露营">《布鲁伊1》 第43集 露营</a></p></div></dd>',
+    '</dl></div></long_text_quote>',
+  ].join("");
+
+  const r = await req("/api/import/bulk", {
+    method: "POST",
+    headers: adminHeaders(),
+    body: {
+      raw,
+      newCollection: { cat: ["emotion"], zones: ["探索"], minAge: 36, maxAge: 72 },
+      resolveVideos: false,
+    },
+  });
+  assert.equal(r.status, 200);
+  assert.equal(r.json.data.created, 3);
+  assert.equal(r.json.data.skipped, 0);
+  assert.equal(r.json.data.failed, 0);
+  assert.equal(r.json.data.collection.title, "布鲁伊1");
+  assert.deepEqual(r.json.data.collection.zones, ["探索"]);
+
+  const list = await req(`/api/episodes?collectionId=${encodeURIComponent(r.json.data.collection.id)}`);
+  assert.equal(list.status, 200);
+  assert.equal(list.json.data.length, 3);
+  assert.deepEqual(
+    list.json.data.map((e) => [e.no, e.title, e.videoKind, e.videoPlatform]),
+    [
+      [41, "爸爸和妈妈", "page", "cctv"],
+      [42, "捉迷藏", "page", "cctv"],
+      [43, "露营", "page", "cctv"],
+    ]
+  );
+  assert.equal(
+    list.json.data[0].videoUrl,
+    "https://tv.cctv.com/2026/03/30/VIDEqFl7e2CLlnjgeg93CK6l260330.shtml"
+  );
+
+  // 重复导入相同内容：全部识别为已存在，不产生重复分集
+  const again = await req("/api/import/bulk", {
+    method: "POST",
+    headers: adminHeaders(),
+    body: {
+      raw,
+      newCollection: { cat: ["emotion"] },
+      resolveVideos: false,
+    },
+  });
+  assert.equal(again.status, 200);
+  assert.equal(again.json.data.created, 0);
+  assert.equal(again.json.data.skipped, 3);
+
+  // 条目回填模式：支持下载 HTML 中提取的封面图
+  const withCover = await req("/api/import/bulk", {
+    method: "POST",
+    headers: adminHeaders(),
+    body: {
+      collectionId: r.json.data.collection.id,
+      resolveVideos: false,
+      items: [
+        {
+          url: "https://tv.cctv.com/2026/03/31/VIDELnoPccoPTlRow9icjAf6260331.shtml",
+          title: "爸爸陪我们",
+          no: 51,
+          coverUrl: `${cctvMockBase}/cover.jpg`,
+        },
+      ],
+    },
+  });
+  assert.equal(withCover.status, 200);
+  assert.equal(withCover.json.data.created, 1);
+  const created = (await req(`/api/episodes?id=${withCover.json.data.details[0].episodeId}`)).json.data;
+  assert.ok(created.cover.startsWith("/api/media/covers/"));
+  const img = await fetch(`${base}${created.cover}`);
+  assert.equal(img.status, 200);
+  assert.match(img.headers.get("content-type") || "", /image\//);
 });

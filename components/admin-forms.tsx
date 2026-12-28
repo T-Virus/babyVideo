@@ -73,18 +73,20 @@ async function readCoverWithHint(
   }
 }
 
-function Modal({
+export function Modal({
   title,
   subtitle,
   footer,
   onClose,
   children,
+  wide = false,
 }: {
   title: string;
   subtitle?: string;
   footer: { label: string; err: string; onSubmit: () => void; busy?: boolean };
   onClose: () => void;
   children: React.ReactNode;
+  wide?: boolean;
 }) {
   return (
     <div
@@ -92,7 +94,9 @@ function Modal({
       onClick={onClose}
     >
       <div
-        className="bg-white rounded-2xl w-full max-w-2xl max-h-[94dvh] flex flex-col animate-pop overflow-hidden"
+        className={`bg-white rounded-2xl w-full ${
+          wide ? "max-w-4xl" : "max-w-2xl"
+        } max-h-[94dvh] flex flex-col animate-pop overflow-hidden`}
         onClick={(e) => e.stopPropagation()}
       >
         <div className="px-4 sm:px-6 py-4 border-b border-slate-100 flex items-center justify-between shrink-0">
@@ -134,7 +138,7 @@ function Modal({
   );
 }
 
-function Section({
+export function Section({
   step,
   title,
   hint,
@@ -159,9 +163,9 @@ function Section({
   );
 }
 
-const fieldCls =
+export const fieldCls =
   "mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm outline-none focus:border-blue-400 focus:ring-2 focus:ring-blue-100 transition";
-const labelCls = "block text-slate-500 text-xs font-bold";
+export const labelCls = "block text-slate-500 text-xs font-bold";
 
 // ---------------- 新建 / 编辑合集 ----------------
 export function CollectionForm({
