@@ -708,7 +708,8 @@ test("央视网页面识别分集 GUID 并解析 HLS 源，播放代理改写分
   });
   assert.equal(resolved.status, 200, resolved.json.error);
   assert.equal(resolved.json.data.platform, "cctv");
-  assert.equal(resolved.json.data.kind, "page");
+  assert.equal(resolved.json.data.kind, "hls");
+  assert.equal(resolved.json.data.sourceLabel, "外链 HLS · 央视网");
   // 必须取 var guid（分集），而不是 parentGuid（整期节目）
   assert.equal(resolved.json.data.title, "《瑞奇宝宝5》 第1集 谦让");
   assert.equal(resolved.json.data.durationSec, 262);

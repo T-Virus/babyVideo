@@ -687,7 +687,7 @@ async function resolveCctv(
   const durationSec =
     Number.isFinite(totalRaw) && totalRaw > 0 ? Math.round(totalRaw) : null;
   return {
-    kind: "page",
+    kind: "hls",
     platform: "cctv",
     title: String(info.title || hint.cctvVid || "").slice(0, 120),
     durationSec,
@@ -1120,11 +1120,12 @@ async function resolveCore(input: string, opts: ResolveOptions = {}): Promise<Re
     cover = await downloadCover(coverUrl, platformReferer(platform, normalized));
   }
   const kind = raw.kind;
+  const platformTag = platform && platform !== "generic" ? ` · ${labelOfPlatform(platform)}` : "";
   const sourceLabel =
     kind === "direct"
-      ? "外链直链"
+      ? `外链直链${platformTag}`
       : kind === "hls"
-      ? "外链 HLS"
+      ? `外链 HLS${platformTag}`
       : `${kind === "embed" ? "平台内嵌" : "平台解析"} · ${labelOfPlatform(platform || "generic")}`;
   return {
     url: normalized,

@@ -26,7 +26,9 @@ export async function GET(req: Request, { params }: Ctx) {
     return fail("该分集为平台内嵌视频，请在播放页面内嵌播放器中观看", 415);
   }
   if (kind === "direct" || kind === "hls") {
-    return proxyRemote(ep.videoUrl, req, refererForUrl(ep.videoUrl, ep.videoPlatform));
+    // 平台解析出的 HLS 源（如央视网）保存在 videoStream，videoUrl 保留原始页面链接
+    const stream = kind === "hls" ? ep.videoStream || ep.videoUrl : ep.videoUrl;
+    return proxyRemote(stream, req, refererForUrl(stream, ep.videoPlatform));
   }
 
   // page：实时解析（带 2 分钟缓存），失败时回退后台解析时缓存的视频源
