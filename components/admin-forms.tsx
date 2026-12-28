@@ -1074,7 +1074,7 @@ export function EpisodeForm({
                   setErr("");
                 }}
                 rows={2}
-                placeholder="粘贴视频直链（.mp4 / .m3u8）或平台分享链接（B站 / YouTube / 腾讯视频 / 优酷 / 抖音等），可直接粘贴整段分享文案"
+                placeholder="粘贴视频直链（.mp4 / .m3u8）或平台分享链接（B站 / YouTube / 腾讯视频 / 优酷 / 土豆 / 抖音 / 央视网等），可直接粘贴整段分享文案"
                 className={`${fieldCls} !mt-1 resize-y break-all`}
               />
               <div className="flex flex-wrap items-center gap-2">

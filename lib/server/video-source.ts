@@ -195,6 +195,15 @@ function detectPlatform(u: URL): PlatformHint {
     if (id) return { platform: "youku", youkuId: id, page };
     return { platform: "youku", page };
   }
+  // 土豆视频已并入优酷：play.tudou.com/v_show/id_<vid>.html 与优酷共用 vid
+  // 旧版 /programs/view/<短码> 无法直接映射到优酷 vid，交给重定向跟随
+  if (hostIs(host, "tudou.com")) {
+    const id =
+      pathname.match(/id_([A-Za-z0-9=]+)(?:\.html)?/i)?.[1] ||
+      pathname.match(/\/embed\/([A-Za-z0-9=]+)/i)?.[1];
+    if (id) return { platform: "tudou", youkuId: id, page };
+    return { platform: "tudou", page };
+  }
   if (hostIs(host, "douyin.com")) {
     const id = pathname.match(/\/(?:video|note)\/(\d+)/)?.[1];
     return { platform: "douyin", douyinId: id, page };
@@ -226,6 +235,7 @@ function platformReferer(platform: string, fallbackUrl: string): string {
     youtube: "https://www.youtube.com/",
     tencent: "https://v.qq.com/",
     youku: "https://www.youku.com/",
+    tudou: "https://play.tudou.com/",
     douyin: "https://www.douyin.com/",
     cctv: "https://tv.cctv.cn/",
   };
@@ -247,6 +257,7 @@ function labelOfPlatform(platform: string): string {
     youtube: "YouTube",
     tencent: "腾讯视频",
     youku: "优酷",
+    tudou: "土豆网",
     douyin: "抖音",
     cctv: "央视网",
     generic: "网页视频",
@@ -275,6 +286,7 @@ const EMBED_HOST_HINTS = [
   /(^|\.)bilibili\.com$/i,
   /(^|\.)v\.qq\.com$/i,
   /(^|\.)youku\.com$/i,
+  /(^|\.)tudou\.com$/i,
   /(^|\.)douyin\.com$/i,
   /(^|\.)iqiyi\.com$/i,
   /(^|\.)vimeo\.com$/i,
@@ -601,6 +613,38 @@ async function youtubeInfo(id: string): Promise<{ title: string; coverUrl: strin
   return { title: "", coverUrl: fallbackCover };
 }
 
+// ---------- 优酷 / 土豆页面元信息（标题、封面、时长） ----------
+
+async function youkuTudouInfo(
+  pageUrl: string
+): Promise<{ title: string; coverUrl: string; durationSec: number | null }> {
+  const empty = { title: "", coverUrl: "", durationSec: null as number | null };
+  try {
+    const res = await fetchWithTimeout(
+      pageUrl,
+      { headers: baseHeaders({ Referer: `${new URL(pageUrl).origin}/` }) },
+      8000
+    );
+    if (!res.ok) {
+      await res.body?.cancel().catch(() => {});
+      return empty;
+    }
+    const html = (await readLimited(res, MAX_HTML_BYTES)).toString("utf8");
+    const parsed = parsePage(html, res.url || pageUrl);
+    // 优酷/土豆页面在 JSON 中给出秒级时长（如 "duration":659.89）
+    const rawSeconds = Number(
+      html.match(/"duration"\s*:\s*"?(\d+(?:\.\d+)?)"?/)?.[1] || 0
+    );
+    const durationSec =
+      rawSeconds > 0 && rawSeconds < 24 * 3600
+        ? Math.round(rawSeconds)
+        : parsed.durationSec;
+    return { title: parsed.title, coverUrl: parsed.coverUrl, durationSec };
+  } catch {
+    return empty;
+  }
+}
+
 // ---------- 央视网（tv.cctv.cn / cntv.cn）解析 ----------
 
 async function cctvApiJson(url: string): Promise<Record<string, unknown> | null> {
@@ -913,7 +957,8 @@ async function resolveCore(input: string, opts: ResolveOptions = {}): Promise<Re
     (hint.platform === "bilibili" && !hint.bvid && !hint.avid && !hint.bangumi) ||
     (hint.platform === "douyin" && !hint.douyinId) ||
     (hint.platform === "tencent" && !hint.tencentId) ||
-    (hint.platform === "youku" && !hint.youkuId);
+    (hint.platform === "youku" && !hint.youkuId) ||
+    (hint.platform === "tudou" && !hint.youkuId);
   if (needsShortResolve && /^https?:$/.test(u.protocol)) {
     const finalUrl = await followRedirects(normalized);
     if (finalUrl && finalUrl !== normalized) {
@@ -947,14 +992,23 @@ async function resolveCore(input: string, opts: ResolveOptions = {}): Promise<Re
       )}&autoplay=0`,
       note: "腾讯视频通过纯净内嵌播放，仅显示视频画面",
     };
-  } else if (hint.platform === "youku" && hint.youkuId) {
+  } else if (
+    (hint.platform === "youku" || hint.platform === "tudou") &&
+    hint.youkuId
+  ) {
+    const info = await youkuTudouInfo(normalized);
     raw = {
       kind: "embed",
-      platform: "youku",
-      embedUrl: `https://player.youku.com/embed/${encodeURIComponent(
-        hint.youkuId
-      )}?autoplay=0`,
-      note: "优酷通过纯净内嵌播放，仅显示视频画面",
+      platform: hint.platform,
+      title: info.title,
+      durationSec: info.durationSec,
+      coverUrl: info.coverUrl,
+      // vid 仅含 [A-Za-z0-9=]，'=' 在路径中合法；保留原始 '=' 以兼容优酷播放器
+      embedUrl: `https://player.youku.com/embed/${hint.youkuId}?autoplay=0`,
+      note:
+        hint.platform === "tudou"
+          ? "土豆视频已并入优酷，使用优酷纯净内嵌播放（仅显示视频画面）"
+          : "优酷通过纯净内嵌播放，仅显示视频画面",
     };
   } else if (hint.platform === "douyin" && hint.douyinId) {
     raw = {

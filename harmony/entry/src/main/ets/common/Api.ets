@@ -33,6 +33,12 @@ interface ParentAuthEnvelope {
   error?: string;
 }
 
+interface ParentAuthBody {
+  action: string;
+  pin?: string;
+  newPin?: string;
+}
+
 export interface ParentAuthStatus {
   configured: boolean;
   authenticated: boolean;
@@ -142,7 +148,7 @@ export class BabyApi {
     pin: string = '',
     newPin: string = ''
   ): Promise<string> {
-    const body: Record<string, string> = { action: action };
+    const body: ParentAuthBody = { action: action };
     if (pin.length > 0) {
       body.pin = pin;
     }

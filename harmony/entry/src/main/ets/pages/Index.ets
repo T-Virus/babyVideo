@@ -54,7 +54,7 @@ struct Index {
 
   private usageQueue: Promise<void> = Promise.resolve();
   private win?: window.Window;
-  private onSizeChange: (size: window.Size) => void = (size: window.Size): void => {
+  private sizeListener: (size: window.Size) => void = (size: window.Size): void => {
     AppStorage.setOrCreate('winWidth', size.width);
   };
 
@@ -65,7 +65,7 @@ struct Index {
 
   aboutToDisappear(): void {
     if (this.win !== undefined) {
-      this.win.off('windowSizeChange', this.onSizeChange);
+      this.win.off('windowSizeChange', this.sizeListener);
     }
   }
 
@@ -75,7 +75,7 @@ struct Index {
       const win: window.Window = await window.getLastWindow(ctx);
       this.win = win;
       AppStorage.setOrCreate('winWidth', win.getWindowProperties().windowRect.width);
-      win.on('windowSizeChange', this.onSizeChange);
+      win.on('windowSizeChange', this.sizeListener);
     } catch (e) {
       // 某些预览环境不支持窗口监听时保持默认紧凑断点
     }
@@ -414,7 +414,7 @@ struct Index {
             .width(92).height(92).backgroundColor(COLOR_PRIMARY_SOFT).borderRadius(46)
           LoadingProgress().width(36).height(36).color(COLOR_PRIMARY).margin({ top: 18 })
           Text('正在连接服务端…')
-            .fontSize(16).fontWeight(FontWeight.SemiBold).fontColor(COLOR_SUB).margin({ top: 12 })
+            .fontSize(16).fontWeight(600).fontColor(COLOR_SUB).margin({ top: 12 })
         }
         .width('100%').height('100%').justifyContent(FlexAlign.Center)
       } else if (!this.ready || this.settings.birthday.length === 0) {

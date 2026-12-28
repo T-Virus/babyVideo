@@ -211,7 +211,7 @@ export struct SettingsView {
   @Builder
   Banner(text: string, bg: string, fg: string) {
     Text(text)
-      .fontSize(15).fontWeight(FontWeight.SemiBold).fontColor(fg).lineHeight(22)
+      .fontSize(15).fontWeight(600).fontColor(fg).lineHeight(22)
       .width('100%').padding(14).backgroundColor(bg).borderRadius(18)
   }
 
@@ -225,12 +225,12 @@ export struct SettingsView {
       .backgroundColor(COLOR_PRIMARY_SOFT).borderRadius(20)
 
       Text(title)
-        .fontSize(18).fontWeight(FontWeight.SemiBold).fontColor(COLOR_INK)
+        .fontSize(18).fontWeight(600).fontColor(COLOR_INK)
         .layoutWeight(1).margin({ left: 10 })
 
       if (trailing.length > 0) {
         Text(trailing)
-          .fontSize(14).fontWeight(FontWeight.SemiBold).fontColor(COLOR_PRIMARY_DEEP)
+          .fontSize(14).fontWeight(600).fontColor(COLOR_PRIMARY_DEEP)
           .backgroundColor(COLOR_PRIMARY_SOFT).borderRadius(12)
           .padding({ left: 10, right: 10, top: 5, bottom: 5 })
       }
@@ -248,7 +248,7 @@ export struct SettingsView {
       .backgroundColor(bg).borderRadius(20)
 
       Column() {
-        Text(title).fontSize(18).fontWeight(FontWeight.SemiBold).fontColor(COLOR_INK)
+        Text(title).fontSize(18).fontWeight(600).fontColor(COLOR_INK)
         Text(sub).fontSize(14).fontColor(COLOR_SUB).maxLines(1)
           .textOverflow({ overflow: TextOverflow.Ellipsis }).margin({ top: 3 })
       }
@@ -274,7 +274,7 @@ export struct SettingsView {
     Button(text)
       .width('100%').height(56).borderRadius(20).margin({ top: 10 })
       .backgroundColor(COLOR_PRIMARY).fontColor(Color.White)
-      .fontSize(18).fontWeight(FontWeight.SemiBold)
+      .fontSize(18).fontWeight(600)
       .enabled(enabled).opacity(enabled ? 1 : 0.5)
       .onClick(() => {
         onTap();
@@ -284,7 +284,7 @@ export struct SettingsView {
   @Builder
   SmallButton(text: string, onTap: () => void) {
     Row() {
-      Text(text).fontSize(15).fontWeight(FontWeight.SemiBold).fontColor(COLOR_PRIMARY_DEEP)
+      Text(text).fontSize(15).fontWeight(600).fontColor(COLOR_PRIMARY_DEEP)
     }
     .height(48).padding({ left: 16, right: 16 }).justifyContent(FlexAlign.Center)
     .backgroundColor(COLOR_FIELD).borderRadius(16).margin({ left: 8 })
@@ -297,7 +297,7 @@ export struct SettingsView {
   OptionChip(text: string, selected: boolean, onTap: () => void) {
     Row() {
       Text(text)
-        .fontSize(16).fontWeight(FontWeight.SemiBold).fontColor(selected ? Color.White : COLOR_SUB)
+        .fontSize(16).fontWeight(600).fontColor(selected ? Color.White : COLOR_SUB)
     }
     .layoutWeight(1).height(52).justifyContent(FlexAlign.Center)
     .backgroundColor(selected ? COLOR_PRIMARY : COLOR_FIELD)
@@ -352,7 +352,7 @@ export struct SettingsView {
       Column() {
         Text('家长中心').fontSize(26).fontWeight(FontWeight.Bold).fontColor(COLOR_INK)
         Text('家长设置 · 请勿让孩子单独操作')
-          .fontSize(13).fontWeight(FontWeight.SemiBold).fontColor(COLOR_MUTED).margin({ top: 2 })
+          .fontSize(13).fontWeight(600).fontColor(COLOR_MUTED).margin({ top: 2 })
       }
       .alignItems(HorizontalAlign.Start).layoutWeight(1).margin({ left: 12 })
     }
@@ -461,7 +461,7 @@ export struct SettingsView {
               this.SectionTitle('🔒', '后台授权', '')
               if (this.hasAdminToken) {
                 Text('已授权，可修改生日与观看时长')
-                  .fontSize(15).fontWeight(FontWeight.SemiBold).fontColor('#2E7D55').margin({ top: 10 })
+                  .fontSize(15).fontWeight(600).fontColor('#2E7D55').margin({ top: 10 })
               } else {
                 Text('修改生日与观看时长需粘贴后台授权密钥（见服务端 data/admin-key.txt）')
                   .fontSize(14).fontColor(COLOR_SUB).lineHeight(20).margin({ top: 10 })

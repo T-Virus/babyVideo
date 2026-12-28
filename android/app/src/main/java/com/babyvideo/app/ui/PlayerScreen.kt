@@ -32,6 +32,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -108,7 +109,9 @@ fun PlayerScreen(
     val context = LocalContext.current
     val view = LocalView.current
     val lifecycleOwner = LocalLifecycleOwner.current
-    val real = Core.isStreamable(episode.file)
+    // 平台内嵌（B站 / YouTube / 腾讯 / 优酷 / 土豆 / 抖音等）走纯净 WebView，与 Web 端一致
+    val isEmbed = episode.videoKind == "embed" && episode.videoEmbed.isNotEmpty()
+    val real = Core.isStreamable(episode.file) && !isEmbed
     var orientation by remember(episodeId, episode.orientation, collection.orientation) {
         mutableStateOf(episode.orientation ?: collection.orientation)
     }
@@ -118,7 +121,8 @@ fun PlayerScreen(
     var gate by remember { mutableStateOf<GateState>(GateState.Checking) }
     var gateAttempt by remember { mutableStateOf(0) }
 
-    var playing by remember { mutableStateOf(true) }
+    // 内嵌播放器需用户点击起播（满足平台自动播放策略），与 Web 端初始状态一致
+    var playing by remember(episodeId, isEmbed) { mutableStateOf(!isEmbed) }
     var progressSec by remember { mutableStateOf(0f) }
     var mediaReady by remember { mutableStateOf(false) }
     var mediaEnded by remember { mutableStateOf(false) }
@@ -126,8 +130,11 @@ fun PlayerScreen(
     var buffering by remember { mutableStateOf(false) }
     var retryTick by remember { mutableStateOf(0) }
     var navigated by remember { mutableStateOf(false) }
+    // 服务端代理失败时自动回退到视频直连源（如央视 CDN，公网主机出口 IP 可能被拒）
+    var directFallback by remember(episodeId) { mutableStateOf(false) }
+    val directFallbackState = rememberUpdatedState(directFallback)
 
-    val exo: ExoPlayer? = remember(episodeId) {
+    val exo: ExoPlayer? = remember(episodeId, real) {
         if (real) ExoPlayer.Builder(context).build() else null
     }
 
@@ -176,6 +183,16 @@ fun PlayerScreen(
                 }
 
                 override fun onPlayerError(error: PlaybackException) {
+                    val fallback = episode.videoStream
+                    if (!directFallbackState.value &&
+                        episode.file.startsWith("/api/video/") &&
+                        (fallback.startsWith("http://") || fallback.startsWith("https://"))
+                    ) {
+                        // 代理彻底失败（如公网主机出口 IP 被 CDN 拒绝）时切换客户端直连
+                        directFallback = true
+                        mediaError = null
+                        return
+                    }
                     mediaError = error.message ?: error.errorCodeName
                 }
             }
@@ -187,13 +204,17 @@ fun PlayerScreen(
         }
     }
 
-    // 放行后装载片源（重试时重新 prepare）
-    LaunchedEffect(gate, exo, retryTick) {
+    // 放行后装载片源（重试或切换直连时重新 prepare）
+    LaunchedEffect(gate, exo, retryTick, directFallback) {
         if (gate is GateState.Allowed && exo != null) {
             mediaError = null
             mediaEnded = false
             mediaReady = false
-            exo.setMediaItem(MediaItem.fromUri(vm.absoluteUrl(episode.file)))
+            val fallback = episode.videoStream
+            val useDirect = directFallback &&
+                (fallback.startsWith("http://") || fallback.startsWith("https://"))
+            val src = if (useDirect) fallback else vm.absoluteUrl(episode.file)
+            exo.setMediaItem(MediaItem.fromUri(src))
             exo.prepare()
             exo.playWhenReady = playing
         }
@@ -279,6 +300,8 @@ fun PlayerScreen(
         if (real && mediaError != null) {
             playing = true
             mediaError = null
+            // 直连也失败时重试先回到服务端代理（服务端可能已恢复）
+            directFallback = false
             retryTick += 1
         } else {
             playing = !playing
@@ -380,7 +403,18 @@ fun PlayerScreen(
                                 val fitW = minOf(maxWidth - 16.dp, (maxHeight - 8.dp) * ratio).coerceAtLeast(1.dp)
                                 val fitH = fitW / ratio
                                 val stageMod = Modifier.size(fitW, fitH)
-                                if (exo != null) {
+                                if (isEmbed) {
+                                    EmbedStage(
+                                        url = episode.videoEmbed,
+                                        playing = playing,
+                                        poster = episode.cover ?: collection.cover,
+                                        emoji = episode.emoji ?: collection.emoji,
+                                        from = episode.from ?: collection.from,
+                                        to = episode.to ?: collection.to,
+                                        modifier = stageMod,
+                                        onToggle = onToggle,
+                                    )
+                                } else if (exo != null) {
                                     RealStage(
                                         exo = exo,
                                         playing = playing,

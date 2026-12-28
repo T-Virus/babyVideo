@@ -21,7 +21,7 @@ export struct SetupView {
     (): Promise<string> => Promise.resolve('');
   @State base: string = '';
   @State birthday: string = '';
-  @State key: string = '';
+  @State adminKeyInput: string = '';
   @State busy: boolean = false;
   @State err: string = '';
 
@@ -35,7 +35,7 @@ export struct SetupView {
     }
     const b: string = this.base.trim();
     const d: string = this.birthday.trim();
-    const k: string = this.key.trim();
+    const k: string = this.adminKeyInput.trim();
     if (b.length === 0 || d.length === 0 || k.length === 0) {
       this.err = '请填写服务端地址、宝宝生日和后台授权密钥';
       return;
@@ -51,13 +51,13 @@ export struct SetupView {
 
   private canSubmit(): boolean {
     return !this.busy && this.base.trim().length > 0 && this.birthday.trim().length > 0 &&
-      this.key.trim().length > 0;
+      this.adminKeyInput.trim().length > 0;
   }
 
   @Builder
   Banner(text: string) {
     Text(text)
-      .fontSize(15).fontWeight(FontWeight.SemiBold).fontColor('#C94A4A').lineHeight(22)
+      .fontSize(15).fontWeight(600).fontColor('#C94A4A').lineHeight(22)
       .width('100%').padding(14).backgroundColor('#FFF0F0').borderRadius(18).margin({ top: 16 })
   }
 
@@ -65,7 +65,7 @@ export struct SetupView {
   Field(label: string, placeholder: string, value: string, hint: string, isPassword: boolean,
     onInput: (v: string) => void) {
     Text(label)
-      .fontSize(16).fontWeight(FontWeight.SemiBold).fontColor(COLOR_INK)
+      .fontSize(16).fontWeight(600).fontColor(COLOR_INK)
       .width('100%').margin({ top: 18, bottom: 8 })
     TextInput({ placeholder: placeholder, text: value })
       .type(isPassword ? InputType.Password : InputType.Normal)
@@ -96,7 +96,7 @@ export struct SetupView {
 
           Column() {
             Text('服务端地址')
-              .fontSize(16).fontWeight(FontWeight.SemiBold).fontColor(COLOR_INK)
+              .fontSize(16).fontWeight(600).fontColor(COLOR_INK)
               .width('100%').margin({ top: 2, bottom: 8 })
             TextInput({ placeholder: 'http://10.0.2.2:3000', text: this.base })
               .height(56).fontSize(16).fontColor(COLOR_INK).placeholderColor(COLOR_MUTED)
@@ -113,9 +113,9 @@ export struct SetupView {
                 this.birthday = v;
               })
 
-            this.Field('后台授权密钥', '首次启动见服务端 data/admin-key.txt', this.key,
+            this.Field('后台授权密钥', '首次启动见服务端 data/admin-key.txt', this.adminKeyInput,
               '粘贴 512-bit 随机授权密钥；验证一次后本机保存令牌', true, (v: string) => {
-                this.key = v;
+                this.adminKeyInput = v;
               })
           }
           .width('100%').padding(20).margin({ top: 20 })
@@ -130,7 +130,7 @@ export struct SetupView {
           Button(this.busy ? '连接中…' : '保存并进入')
             .width('100%').height(60).borderRadius(20).margin({ top: 24 })
             .backgroundColor(COLOR_PRIMARY).fontColor(Color.White)
-            .fontSize(18).fontWeight(FontWeight.SemiBold)
+            .fontSize(18).fontWeight(600)
             .enabled(this.canSubmit()).opacity(this.canSubmit() ? 1 : 0.5)
             .onClick(() => {
               this.submit();

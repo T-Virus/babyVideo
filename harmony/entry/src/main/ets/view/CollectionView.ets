@@ -102,16 +102,21 @@ export struct CollectionView {
   @Builder
   TagChip(text: string, color: string) {
     Text(text)
-      .fontSize(14).fontWeight(FontWeight.SemiBold).fontColor(color)
+      .fontSize(14).fontWeight(600).fontColor(color)
       .backgroundColor(this.soft(color)).borderRadius(12)
       .padding({ left: 10, right: 10, top: 5, bottom: 5 })
   }
 
+  private epOrientation(ep: EpisodeItem): string {
+    return ep.orientation !== undefined && ep.orientation.length > 0 ? ep.orientation : this.collection.orientation;
+  }
+
+  private epCoverWidth(ep: EpisodeItem): number {
+    return this.epOrientation(ep) === 'portrait' ? 78 : 120;
+  }
+
   @Builder
   EpisodeRow(ep: EpisodeItem) {
-    const o: string = ep.orientation !== undefined && ep.orientation.length > 0 ? ep.orientation : this.collection.orientation;
-    const coverW: number = o === 'portrait' ? 78 : 120;
-    const playable: boolean = this.episodePlayable(ep);
     Row() {
       Stack({ alignContent: Alignment.BottomEnd }) {
         CoverTile({
@@ -120,27 +125,27 @@ export struct CollectionView {
           emoji: ep.emoji !== undefined && ep.emoji.length > 0 ? ep.emoji : this.collection.emoji,
           from: ep.from !== undefined ? ep.from : this.collection.from,
           to: ep.to !== undefined ? ep.to : this.collection.to,
-          orientation: o,
+          orientation: this.epOrientation(ep),
           emojiSize: 28,
           radius: 16
         })
-        Text(playable ? fmtDuration(ep.duration) : '待绑定')
-          .fontSize(11).fontWeight(FontWeight.SemiBold).fontColor(Color.White)
+        Text(this.episodePlayable(ep) ? fmtDuration(ep.duration) : '待绑定')
+          .fontSize(11).fontWeight(600).fontColor(Color.White)
           .backgroundColor('#A6263238').borderRadius(8)
           .padding({ left: 6, right: 6, top: 2, bottom: 2 })
           .margin({ right: 6, bottom: 6 })
       }
-      .width(coverW)
+      .width(this.epCoverWidth(ep))
 
       Column() {
         Text(ep.title)
-          .fontSize(18).fontWeight(FontWeight.SemiBold).fontColor(COLOR_INK)
+          .fontSize(18).fontWeight(600).fontColor(COLOR_INK)
           .maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis }).lineHeight(24)
-        Text('第 ' + ep.no.toString() + ' 集 · ' + (playable ? fmtDuration(ep.duration) : '还没有内容'))
+        Text('第 ' + ep.no.toString() + ' 集 · ' + (this.episodePlayable(ep) ? fmtDuration(ep.duration) : '还没有内容'))
           .fontSize(14).fontColor(COLOR_SUB).margin({ top: 4 })
-        if (playable && ep.pace !== '正常') {
+        if (this.episodePlayable(ep) && ep.pace !== '正常') {
           Text(ep.pace + '节奏')
-            .fontSize(13).fontWeight(FontWeight.SemiBold).fontColor('#8A5A00')
+            .fontSize(13).fontWeight(600).fontColor('#8A5A00')
             .backgroundColor('#FFF4D6').borderRadius(12)
             .padding({ left: 10, right: 10, top: 4, bottom: 4 })
             .margin({ top: 6 })
@@ -149,20 +154,20 @@ export struct CollectionView {
       .alignItems(HorizontalAlign.Start).layoutWeight(1).margin({ left: 12 })
 
       Row() {
-        Text(playable ? '▶' : '🔒')
-          .fontSize(playable ? 20 : 18).fontWeight(FontWeight.Bold)
-          .fontColor(playable ? Color.White : COLOR_MUTED)
+        Text(this.episodePlayable(ep) ? '▶' : '🔒')
+          .fontSize(this.episodePlayable(ep) ? 20 : 18).fontWeight(FontWeight.Bold)
+          .fontColor(this.episodePlayable(ep) ? Color.White : COLOR_MUTED)
       }
       .width(56).height(56).justifyContent(FlexAlign.Center)
-      .backgroundColor(playable ? COLOR_PRIMARY : COLOR_FIELD).borderRadius(28)
+      .backgroundColor(this.episodePlayable(ep) ? COLOR_PRIMARY : COLOR_FIELD).borderRadius(28)
     }
     .width('100%').padding(12).backgroundColor(COLOR_CARD).borderRadius(22)
     .shadow({ radius: 14, color: '#0F263238', offsetX: 0, offsetY: 5 })
-    .opacity(playable ? 1 : 0.6)
+    .opacity(this.episodePlayable(ep) ? 1 : 0.6)
     .alignItems(VerticalAlign.Center)
     .margin({ bottom: 10 })
     .onClick(() => {
-      if (!playable) {
+      if (!this.episodePlayable(ep)) {
         return;
       }
       if (this.dailyLocked || this.remainDailySec <= 0) {
@@ -238,7 +243,7 @@ export struct CollectionView {
             })
 
             Column() {
-              Text('合集详情').fontSize(13).fontWeight(FontWeight.SemiBold).fontColor(COLOR_MUTED)
+              Text('合集详情').fontSize(13).fontWeight(600).fontColor(COLOR_MUTED)
               Text(this.collection.title.length > 0 ? this.collection.title : '合集')
                 .fontSize(20).fontWeight(FontWeight.Bold).fontColor(COLOR_INK)
                 .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
@@ -259,7 +264,7 @@ export struct CollectionView {
               Button('返回首页')
                 .width(200).height(56).borderRadius(20)
                 .backgroundColor(COLOR_PRIMARY).fontColor(Color.White)
-                .fontSize(18).fontWeight(FontWeight.SemiBold).margin({ top: 24 })
+                .fontSize(18).fontWeight(600).margin({ top: 24 })
                 .onClick(() => {
                   this.onBack();
                 })

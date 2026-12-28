@@ -84,21 +84,21 @@ export struct CoverTile {
       }
       if (this.badge.length > 0) {
         Text(this.badge)
-          .fontSize(13).fontWeight(FontWeight.SemiBold).fontColor(Color.White)
+          .fontSize(13).fontWeight(600).fontColor(Color.White)
           .backgroundColor('#8C263238').borderRadius(12)
           .padding({ left: 8, right: 8, top: 4, bottom: 4 })
           .align(Alignment.TopStart).margin({ top: 10, left: 10 })
       }
       if (this.duration.length > 0) {
         Text(this.duration)
-          .fontSize(13).fontWeight(FontWeight.SemiBold).fontColor(Color.White)
+          .fontSize(13).fontWeight(600).fontColor(Color.White)
           .backgroundColor('#A6263238').borderRadius(12)
           .padding({ left: 8, right: 8, top: 4, bottom: 4 })
           .align(Alignment.BottomEnd).margin({ right: 10, bottom: 10 })
       }
       if (this.footer.length > 0) {
         Text(this.footer)
-          .fontSize(13).fontWeight(FontWeight.SemiBold).fontColor(Color.White)
+          .fontSize(13).fontWeight(600).fontColor(Color.White)
           .backgroundColor('#8C263238').borderRadius(12)
           .padding({ left: 8, right: 8, top: 4, bottom: 4 })
           .align(Alignment.BottomStart).margin({ left: 10, bottom: 10 })
@@ -145,7 +145,7 @@ export struct EmptyStateCard {
                 Text('→').fontSize(14).fontWeight(FontWeight.Bold).fontColor(COLOR_MUTED)
               }
               Text(s)
-                .fontSize(14).fontWeight(FontWeight.SemiBold).fontColor(COLOR_SUB)
+                .fontSize(14).fontWeight(600).fontColor(COLOR_SUB)
                 .backgroundColor(COLOR_TAG_BG).borderRadius(12)
                 .padding({ left: 12, right: 12, top: 6, bottom: 6 })
             }, (s: string, i: number) => i.toString())
@@ -160,7 +160,7 @@ export struct EmptyStateCard {
         Button(this.action)
           .width('72%').height(56).borderRadius(20)
           .backgroundColor(COLOR_PRIMARY).fontColor(Color.White)
-          .fontSize(18).fontWeight(FontWeight.SemiBold)
+          .fontSize(18).fontWeight(600)
           .margin({ top: 24 })
           .onClick(() => {
             this.onAction();

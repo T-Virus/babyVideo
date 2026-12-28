@@ -76,14 +76,14 @@ export struct EndView {
         Row() {
           Text('今天已看 ' + Math.floor(this.dailyUsedSec / 60).toString() + ' 分钟 · 还能看 ' +
             ceilMinutes(this.remainDailySec).toString() + ' 分钟')
-            .fontSize(14).fontWeight(FontWeight.SemiBold).fontColor(COLOR_SUB)
+            .fontSize(14).fontWeight(600).fontColor(COLOR_SUB)
         }
         .backgroundColor('#F7F3EA').borderRadius(14)
         .padding({ left: 14, right: 14, top: 8, bottom: 8 }).margin({ top: 16 })
         Button(this.btn())
           .width('100%').height(60).borderRadius(20).margin({ top: 26 })
           .backgroundColor(COLOR_PRIMARY).fontColor(Color.White)
-          .fontSize(18).fontWeight(FontWeight.SemiBold)
+          .fontSize(18).fontWeight(600)
           .onClick(() => {
             this.onHome();
           })

@@ -658,7 +658,7 @@ test("外链视频：解析直链 / HLS / 网页 / 内嵌并由服务端代理�
 
 // ---------------- 平台链接识别与纯净内嵌地址 ----------------
 
-test("平台链接识别：B站/YouTube/腾讯/优酷/抖音生成纯净内嵌地址", async () => {
+test("平台链接识别：B站/YouTube/腾讯/优酷/土豆/抖音生成纯净内嵌地址", async () => {
   const cases = [
     {
       url: "https://www.bilibili.com/bangumi/play/ep123456",
@@ -692,6 +692,11 @@ test("平台链接识别：B站/YouTube/腾讯/优酷/抖音生成纯净内嵌�
       embedHas: "player.youku.com/embed/XNDEyMzQ",
     },
     {
+      url: "https://play.tudou.com/v_show/id_XNDk4MzQ1NTE4MA==.html",
+      platform: "tudou",
+      embedHas: "player.youku.com/embed/XNDk4MzQ1NTE4MA==",
+    },
+    {
       url: "https://www.douyin.com/video/7123456789012345678",
       platform: "douyin",
       embedHas: "vid=7123456789012345678",
@@ -719,6 +724,12 @@ test("平台链接识别：B站/YouTube/腾讯/优酷/抖音生成纯净内嵌�
     body: { url: "https://evilbilibili.com/video/BV1GJ411x7h7" },
   });
   assert.notEqual(spoof.json.data?.platform, "bilibili");
+  const tudouSpoof = await req("/api/video/resolve", {
+    method: "POST",
+    headers: adminHeaders(),
+    body: { url: "https://eviltudou.com/v_show/id_XNDk4MzQ1NTE4MA==.html" },
+  });
+  assert.notEqual(tudouSpoof.json.data?.platform, "tudou");
 });
 
 test("央视网页面识别分集 GUID 并解析 HLS 源，播放代理改写分片", async () => {
