@@ -830,6 +830,7 @@ export function EpisodeForm({
                 hint: `${episodes.filter((e) => e.collectionId === c.id).length} 集`,
               }))}
               placeholder="选择所属合集"
+              minWidth={260}
               className={`${fieldCls} flex items-center justify-between`}
             />
           </div>

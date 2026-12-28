@@ -450,7 +450,7 @@ function AdminConsole() {
                     placeholder="全部合集"
                     icon="📂"
                     ariaLabel="按合集筛选"
-                    minWidth={190}
+                    minWidth={240}
                     className="h-9 px-3 rounded-xl border border-slate-200 bg-white text-xs font-bold text-slate-600 hover:border-blue-300 min-w-[140px] max-w-[220px]"
                   />
 

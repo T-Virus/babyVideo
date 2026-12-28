@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 
 export type SelectOption = {
   value: string;
@@ -8,6 +9,15 @@ export type SelectOption = {
   emoji?: string;
   hint?: string;
   dot?: string;
+};
+
+type MenuPos = {
+  top: number;
+  left: number;
+  width: number;
+  maxHeight: number;
+  up: boolean;
+  triggerTop: number;
 };
 
 export function SelectMenu({
@@ -33,12 +43,7 @@ export function SelectMenu({
 }) {
   const [open, setOpen] = useState(false);
   const [kw, setKw] = useState("");
-  const [pos, setPos] = useState<{
-    top: number;
-    left: number;
-    width: number;
-    up: boolean;
-  } | null>(null);
+  const [pos, setPos] = useState<MenuPos | null>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
@@ -55,18 +60,39 @@ export function SelectMenu({
     const el = triggerRef.current;
     if (!el) return;
     const r = el.getBoundingClientRect();
+    const margin = 10;
+    const gap = 6;
     const width = Math.max(minWidth, r.width);
-    const left = Math.max(8, Math.min(r.left, window.innerWidth - width - 8));
-    const spaceBelow = window.innerHeight - r.bottom;
-    const up = spaceBelow < 200 && r.top > spaceBelow;
-    setPos({ top: up ? r.top - 6 : r.bottom + 6, left, width, up });
+    const left = Math.max(margin, Math.min(r.left, window.innerWidth - width - margin));
+    const below = window.innerHeight - r.bottom - margin - gap;
+    const above = r.top - margin - gap;
+    const up = below < 180 && above > below;
+    const maxHeight = Math.min(272, Math.max(80, up ? above : below));
+    setPos({
+      top: up ? r.top - gap - maxHeight : r.bottom + gap,
+      left,
+      width,
+      maxHeight,
+      up,
+      triggerTop: r.top,
+    });
     setKw("");
     setOpen(true);
   };
 
+  // 上翻时按面板实际高度贴紧触发按钮上方，避免留出空档或超出视口
+  useLayoutEffect(() => {
+    if (!open || !pos?.up || !panelRef.current) return;
+    const h = panelRef.current.offsetHeight;
+    const wanted = Math.max(10, pos.triggerTop - 6 - h);
+    if (Math.abs(wanted - pos.top) > 1) {
+      setPos((p) => (p ? { ...p, top: wanted } : p));
+    }
+  }, [open, pos]);
+
   useEffect(() => {
     if (!open) return;
-    const t = setTimeout(() => searchRef.current?.focus(), 30);
+    const t = setTimeout(() => searchRef.current?.focus({ preventScroll: true }), 30);
     const onDown = (e: MouseEvent) => {
       const target = e.target as Node;
       if (
@@ -140,20 +166,23 @@ export function SelectMenu({
         </svg>
       </button>
 
-      {open && pos && (
-        <div
-          ref={panelRef}
+      {open &&
+        pos &&
+        typeof document !== "undefined" &&
+        createPortal(
+          <div
+            ref={panelRef}
           style={{
             position: "fixed",
             top: pos.top,
             left: pos.left,
             width: pos.width,
-            transform: pos.up ? "translateY(-100%)" : undefined,
+            maxHeight: pos.maxHeight,
           }}
-          className="z-[90] bg-white rounded-2xl border border-slate-200/90 shadow-[0_18px_44px_-12px_rgba(15,23,42,0.25)] overflow-hidden animate-pop"
+          className="z-[90] bg-white rounded-2xl border border-slate-200/90 shadow-[0_18px_44px_-12px_rgba(15,23,42,0.25)] overflow-hidden flex flex-col animate-fade"
         >
           {showSearch && (
-            <div className="p-2 border-b border-slate-100">
+            <div className="p-2 border-b border-slate-100 shrink-0">
               <div className="relative">
                 <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 text-xs pointer-events-none">
                   🔍
@@ -168,7 +197,7 @@ export function SelectMenu({
               </div>
             </div>
           )}
-          <div className="max-h-60 overflow-y-auto p-1.5">
+          <div className="overflow-y-auto p-1.5 flex-1 min-h-0">
             {filtered.length === 0 ? (
               <div className="px-3 py-6 text-center text-xs text-slate-400">
                 无匹配选项
@@ -213,8 +242,9 @@ export function SelectMenu({
               })
             )}
           </div>
-        </div>
-      )}
+        </div>,
+          document.body
+        )}
     </>
   );
 }

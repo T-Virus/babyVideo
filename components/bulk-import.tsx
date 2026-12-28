@@ -401,6 +401,7 @@ export function BulkImportModal({
                         hint: `${episodes.filter((e) => e.collectionId === c.id).length} 集`,
                       }))}
                       placeholder="选择目标合集"
+                      minWidth={280}
                       className={`${fieldCls} flex items-center justify-between`}
                     />
                   </div>
