@@ -51,6 +51,7 @@ data class EpisodeItem(
 
 data class SettingsProfile(
     val birthday: String,
+    val birthdaySet: Boolean,
     val customDailySec: Int?,
     val customOnceSec: Int?,
     val paceOnly: Boolean,
@@ -175,6 +176,7 @@ fun parseEpisode(o: JSONObject): EpisodeItem = EpisodeItem(
 
 fun parseSettings(o: JSONObject): SettingsProfile = SettingsProfile(
     birthday = o.str("birthday"),
+    birthdaySet = o.optBoolean("birthdaySet", false),
     customDailySec = o.optIntOrNull("customDailySec"),
     customOnceSec = o.optIntOrNull("customOnceSec"),
     paceOnly = o.optBoolean("paceOnly", false),

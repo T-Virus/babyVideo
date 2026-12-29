@@ -243,6 +243,20 @@ export class BabyApi {
     return env.data;
   }
 
+  /** 首启免授权设置生日（仅首次允许，无需后台授权密钥） */
+  static async firstTimeSetup(base: string, birthday: string): Promise<SettingsProfile> {
+    const text: string = await send(
+      base + '/api/setup',
+      http.RequestMethod.POST,
+      JSON.stringify({ birthday: birthday })
+    );
+    const env: SettingsEnvelope = JSON.parse(text) as SettingsEnvelope;
+    if (!env.ok || env.data === undefined) {
+      throw new ApiError(env.error ?? '生日保存响应异常');
+    }
+    return env.data;
+  }
+
   /** 在线更新检查：/api/app/version?platform=harmony&versionCode=<当前版本号> */
   static async checkUpdate(base: string, platform: string, versionCode: number): Promise<AppUpdateInfo> {
     const url: string = base + '/api/app/version?platform=' + platform + '&versionCode=' + versionCode.toString();

@@ -76,8 +76,8 @@ fun AppRoot(vm: BabyViewModel) {
 
     when {
         data == null && vm.loading -> LoadingScreen()
-        data == null -> SetupScreen(vm, offline = err, onDone = {})
-        !vm.configured -> SetupScreen(vm, offline = null, onDone = {})
+        data == null -> SetupScreen(vm, offline = err, onRetry = { vm.refresh() })
+        !vm.configured -> SetupScreen(vm, offline = null, onRetry = { vm.refresh() })
         else -> {
             BackHandler(enabled = screen !is Screen.Home) {
                 screen = backTarget(vm, screen)

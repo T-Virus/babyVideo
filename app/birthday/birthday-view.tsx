@@ -11,7 +11,8 @@ const MONTHS = Array.from({ length: 12 }, (_, i) => i + 1);
 const daysInMonth = (y: number, m: number) => new Date(y, m, 0).getDate();
 
 export default function BirthdayView({ from }: { from: string }) {
-  const { birthday, setBirthday } = useBaby();
+  const onboarding = from === "onboarding";
+  const { birthday, setBirthday, firstTimeSetup } = useBaby();
   const router = useRouter();
   const [year, setYear] = useState(2023);
   const [month, setMonth] = useState(6);
@@ -19,7 +20,6 @@ export default function BirthdayView({ from }: { from: string }) {
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
 
-  // 进入生日页时回显已保存的生日
   useEffect(() => {
     const [y, m, d] = birthday.split("-").map(Number);
     if (y && m && d) {
@@ -38,8 +38,6 @@ export default function BirthdayView({ from }: { from: string }) {
     if (day > DAYS.length) setDay(DAYS.length);
   }, [DAYS.length, day]);
 
-  const back = from === "settings" ? "/settings" : "/";
-
   const confirm = async () => {
     if (busy || day > daysInMonth(year, month)) {
       setErr("请选择有效的日期");
@@ -49,24 +47,32 @@ export default function BirthdayView({ from }: { from: string }) {
     setBusy(true);
     const mm = String(month).padStart(2, "0");
     const dd = String(day).padStart(2, "0");
-    const saved = await setBirthday(`${year}-${mm}-${dd}`);
+    const value = `${year}-${mm}-${dd}`;
+    const saved = onboarding ? await firstTimeSetup(value) : await setBirthday(value);
     setBusy(false);
     if (!saved) {
-      setErr("未通过后台授权或保存失败，生日未修改");
+      setErr(onboarding ? "保存失败，请检查网络后重试" : "未通过后台授权或保存失败，生日未修改");
       return;
     }
-    router.push(back);
+    router.replace(onboarding ? "/" : "/settings");
   };
 
   return (
-    <main className="min-h-[100dvh] bg-[#FFF9F0] text-[#263238] flex items-center justify-center p-5 sm:p-6 overflow-y-auto">
-      <div className="kid-card kid-card-lg w-full max-w-lg px-6 py-8 sm:px-10 sm:py-10 animate-pop">
+    <main className="h-[100dvh] overflow-hidden bg-[#FFF9F0] text-[#263238] flex items-center justify-center p-4 sm:p-6">
+      <div className="kid-card kid-card-lg w-full max-w-lg px-6 py-7 sm:px-10 sm:py-9 animate-pop">
         <div className="flex items-center gap-3">
-          <Link href={back} className="k-icon-btn" aria-label="返回">
-            ←
-          </Link>
-          <div>
-            <p className="text-[14px] font-semibold text-[#9AA3AF]">家长中心</p>
+          {!onboarding && (
+            <Link href="/settings" className="k-icon-btn" aria-label="返回">
+              ←
+            </Link>
+          )}
+          <div className="w-14 h-14 rounded-full bg-[#E8F3FF] flex items-center justify-center text-[30px] shrink-0">
+            👶
+          </div>
+          <div className="min-w-0">
+            <p className="text-[14px] font-semibold text-[#9AA3AF]">
+              {onboarding ? "欢迎来到宝宝动画" : "家长中心"}
+            </p>
             <h1 className="text-[24px] sm:text-[28px] font-bold leading-tight text-[#263238]">
               宝宝的生日是哪天？
             </h1>
@@ -74,7 +80,7 @@ export default function BirthdayView({ from }: { from: string }) {
         </div>
 
         <p className="mt-4 text-[16px] sm:text-[18px] leading-relaxed text-[#5B6470]">
-          我们会根据年龄安排合适的动画片和观看时长
+          只需填写出生年月日，就能看到适合当前年龄的动画啦
         </p>
 
         <div className="mt-6 sm:mt-7 flex items-end justify-center gap-2 sm:gap-3">
@@ -98,7 +104,7 @@ export default function BirthdayView({ from }: { from: string }) {
           {busy ? "正在保存…" : "确定，开始看动画"}
         </button>
 
-        {from === "settings" && (
+        {!onboarding && (
           <Link
             href="/settings"
             className="mt-4 block text-center text-[15px] font-semibold text-[#5B6470] hover:text-[#2F80ED]"

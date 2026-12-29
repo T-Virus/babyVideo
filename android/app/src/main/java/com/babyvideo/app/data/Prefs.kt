@@ -33,7 +33,8 @@ class Prefs(context: Context) {
         set(value) { sp.edit().putBoolean(KEY_AUTO_NEXT, value).commit() }
 
     companion object {
-        const val DEFAULT_BASE = "http://10.0.2.2:3000"
+        /** 服务端地址固定：家庭服务器公网 IP，三端写死，首启无需填写 */
+        const val DEFAULT_BASE = "http://47.96.161.5"
         private const val KEY_BASE = "baby.server.base"
         private const val KEY_ADMIN_TOKEN = "baby.admin.token"
         private const val KEY_PARENT_TOKEN = "baby.parent.token"

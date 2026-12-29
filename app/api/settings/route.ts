@@ -22,6 +22,7 @@ function buildProfile(deviceId: string, dayKey: string) {
   const dailyUsedSec = getDailyUsage(dayKey, deviceId);
   return {
     birthday: s.birthday,
+    birthdaySet: s.birthdaySet,
     customDailySec: s.customDailySec,
     customOnceSec: s.customOnceSec,
     paceOnly: s.paceOnly,
@@ -86,7 +87,10 @@ export async function PATCH(req: Request) {
   const paceOnly =
     typeof body.paceOnly === "boolean" ? body.paceOnly : prev.paceOnly;
 
-  patchSettings({ birthday, customDailySec, customOnceSec, paceOnly }, deviceId);
+  patchSettings(
+    { birthday, birthdaySet: body.birthday !== undefined ? true : prev.birthdaySet, customDailySec, customOnceSec, paceOnly },
+    deviceId
+  );
   return ok(buildProfile(deviceId, dayKey));
 }
 

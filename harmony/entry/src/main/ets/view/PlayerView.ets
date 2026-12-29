@@ -1080,7 +1080,9 @@ export struct PlayerView {
       .width('100%').margin({ top: 10 })
     }
     .width('100%').constraintSize({ maxWidth: 1120 })
-    .padding({ left: 16, right: 16, top: 10, bottom: 16 })
+    .backgroundColor('#1E2730').borderRadius(24)
+    .margin({ left: 16, right: 16, top: 8, bottom: 8 })
+    .padding({ left: 16, right: 16, top: 12, bottom: 12 })
   }
 
   build() {

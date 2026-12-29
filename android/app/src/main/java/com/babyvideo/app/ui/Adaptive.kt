@@ -81,13 +81,13 @@ fun CoverImage(
     emojiSp: Int = 42,
     radius: Dp = 20.dp,
     contentScale: ContentScale = ContentScale.Crop,
+    fixedHeight: Dp? = null,
 ) {
     val cFrom = parseColorSafe(from, Color(0xFFFFF3E4))
     val cTo = parseColorSafe(to, Color(0xFFD9EBFF))
+    val sized = if (fixedHeight != null) modifier.height(fixedHeight) else modifier.aspectRatio(coverRatio(orientation))
     Box(
-        modifier
-            .aspectRatio(coverRatio(orientation))
-            .clip(RoundedCornerShape(radius))
+        sized.clip(RoundedCornerShape(radius))
     ) {
         Box(Modifier.matchParentSize().background(Brush.linearGradient(listOf(cFrom, cTo))))
         Box(

@@ -14,6 +14,7 @@ export const DEFAULT_DEVICE_ID = "default";
 
 export interface SettingsRow {
   birthday: string;
+  birthdaySet: boolean;
   customDailySec: number | null;
   customOnceSec: number | null;
   paceOnly: boolean;
@@ -161,6 +162,7 @@ function openDb(): DatabaseSync {
     CREATE TABLE IF NOT EXISTS settings (
       device_id TEXT PRIMARY KEY,
       birthday TEXT NOT NULL DEFAULT '2023-06-01',
+      birthday_set INTEGER NOT NULL DEFAULT 0,
       custom_daily_sec INTEGER,
       custom_once_sec INTEGER,
       pace_only INTEGER NOT NULL DEFAULT 0,
@@ -209,6 +211,11 @@ function openDb(): DatabaseSync {
   addColumn("video_platform", "TEXT NOT NULL DEFAULT ''");
   addColumn("video_embed", "TEXT NOT NULL DEFAULT ''");
   addColumn("video_stream", "TEXT NOT NULL DEFAULT ''");
+  // 渐进迁移：为旧库补上首启生日完成标记
+  const settingsCols = db.prepare("PRAGMA table_info(settings)").all() as unknown as { name: string }[];
+  if (!settingsCols.some((c) => c.name === "birthday_set")) {
+    db.exec("ALTER TABLE settings ADD COLUMN birthday_set INTEGER NOT NULL DEFAULT 0");
+  }
   return db;
 }
 
@@ -479,6 +486,7 @@ export function getSettings(deviceId: string = DEFAULT_DEVICE_ID): SettingsRow {
   const row = getDb().prepare("SELECT * FROM settings WHERE device_id = ?").get(deviceId) as
     | {
         birthday: string;
+        birthday_set: number | null;
         custom_daily_sec: number | null;
         custom_once_sec: number | null;
         pace_only: number;
@@ -488,6 +496,7 @@ export function getSettings(deviceId: string = DEFAULT_DEVICE_ID): SettingsRow {
   if (!row) {
     return {
       birthday: DEFAULT_BIRTHDAY,
+      birthdaySet: false,
       customDailySec: null,
       customOnceSec: null,
       paceOnly: false,
@@ -496,6 +505,7 @@ export function getSettings(deviceId: string = DEFAULT_DEVICE_ID): SettingsRow {
   }
   return {
     birthday: row.birthday,
+    birthdaySet: Boolean(row.birthday_set),
     customDailySec: row.custom_daily_sec,
     customOnceSec: row.custom_once_sec,
     paceOnly: Boolean(row.pace_only),
@@ -510,16 +520,17 @@ export function patchSettings(
   const current = getSettings(deviceId);
   const next: SettingsRow = { ...current, ...patch, updatedAt: Date.now() };
   getDb().prepare(`
-    INSERT INTO settings (device_id, birthday, custom_daily_sec, custom_once_sec, pace_only, updated_at)
-    VALUES (?, ?, ?, ?, ?, ?)
+    INSERT INTO settings (device_id, birthday, birthday_set, custom_daily_sec, custom_once_sec, pace_only, updated_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT(device_id) DO UPDATE SET
       birthday = excluded.birthday,
+      birthday_set = excluded.birthday_set,
       custom_daily_sec = excluded.custom_daily_sec,
       custom_once_sec = excluded.custom_once_sec,
       pace_only = excluded.pace_only,
       updated_at = excluded.updated_at
   `).run(
-    deviceId, next.birthday, next.customDailySec, next.customOnceSec,
+    deviceId, next.birthday, next.birthdaySet ? 1 : 0, next.customDailySec, next.customOnceSec,
     next.paceOnly ? 1 : 0, next.updatedAt
   );
   return next;

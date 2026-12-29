@@ -49,6 +49,7 @@ export interface EpisodeItem {
 
 export interface SettingsProfile {
   birthday: string;
+  birthdaySet: boolean;
   customDailySec: number | null;
   customOnceSec: number | null;
   paceOnly: boolean;
@@ -179,6 +180,7 @@ export interface ErrorEnvelope {
 export function emptySettings(): SettingsProfile {
   return {
     birthday: '',
+    birthdaySet: false,
     customDailySec: null,
     customOnceSec: null,
     paceOnly: false,

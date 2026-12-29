@@ -71,7 +71,7 @@ class BabyViewModel(app: Application) : AndroidViewModel(app) {
 
     val remainDailySec: Int get() = (dailyLimitSec - dailyUsedSec).coerceAtLeast(0)
     val remainOnceSec: Int get() = (onceLimitSec - sessionUsedSec).coerceAtLeast(0)
-    val configured: Boolean get() = !data?.settings?.birthday.isNullOrBlank()
+    val configured: Boolean get() = data?.settings?.birthdaySet == true
     val hasAdminToken: Boolean get() = adminTokenState.isNotEmpty()
     val hasParentToken: Boolean get() = parentTokenState.isNotEmpty()
     var parentPinConfigured by mutableStateOf(true)
@@ -232,6 +232,17 @@ class BabyViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     // ---------- 后台设置 ----------
+
+    /** 首启免授权设置生日；返回 null 表示成功 */
+    suspend fun firstTimeSetup(birthday: String): String? {
+        return try {
+            val s = withContext(Dispatchers.IO) { api.firstTimeSetup(birthday) }
+            applyProfile(s)
+            null
+        } catch (e: Exception) {
+            e.message ?: "生日保存失败，请检查网络"
+        }
+    }
 
     /** 用后台授权密钥换取签名令牌；返回 null 表示成功 */
     suspend fun login(key: String): String? {

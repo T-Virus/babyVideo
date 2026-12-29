@@ -62,6 +62,7 @@ export struct CoverTile {
   @Prop footer: string = '';
   @Prop emojiSize: number = 42;
   @Prop radius: number = 20;
+  @Prop fixedHeight: number = 0;
 
   private absolute(path: string): string {
     if (path.length === 0) {
@@ -73,8 +74,8 @@ export struct CoverTile {
     return this.serverBase + path;
   }
 
-  build() {
-    Stack() {
+  @Builder
+  CoverContent() {
       if (this.cover.length > 0) {
         Image(this.absolute(this.cover))
           .width('100%').height('100%').objectFit(ImageFit.Cover)
@@ -103,12 +104,20 @@ export struct CoverTile {
           .padding({ left: 8, right: 8, top: 4, bottom: 4 })
           .align(Alignment.BottomStart).margin({ left: 10, bottom: 10 })
       }
+  }
+
+  build() {
+    if (this.fixedHeight > 0) {
+      Stack() { this.CoverContent() }
+        .width('100%').height(this.fixedHeight)
+        .borderRadius(this.radius).clip(true)
+        .linearGradient({ angle: 135, colors: [[this.from, 0.0], [this.to, 1.0]] })
+    } else {
+      Stack() { this.CoverContent() }
+        .width('100%').aspectRatio(coverAspect(this.orientation))
+        .borderRadius(this.radius).clip(true)
+        .linearGradient({ angle: 135, colors: [[this.from, 0.0], [this.to, 1.0]] })
     }
-    .width('100%')
-    .aspectRatio(coverAspect(this.orientation))
-    .borderRadius(this.radius)
-    .clip(true)
-    .linearGradient({ angle: 135, colors: [[this.from, 0.0], [this.to, 1.0]] })
   }
 }
 

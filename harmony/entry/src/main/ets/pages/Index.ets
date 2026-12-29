@@ -353,38 +353,17 @@ struct Index {
     }
   }
 
-  // ---------- 首次设置：保存服务端地址与生日 ----------
+  // ---------- 首发设置：只需填写宝宝生日，无需服务端地址与授权密钥 ----------
 
-  private async completeSetup(base: string, birthday: string, key: string): Promise<string> {
-    const prev: string = this.serverBase;
-    const prevAdmin: string = this.adminToken;
-    const prevParent: string = this.parentToken;
-    setServerBase(base);
-    this.serverBase = getServerBase();
-    // 切换服务端地址后旧令牌失效
-    this.adminToken = '';
-    this.parentToken = '';
-    setAdminToken('');
-    setParentToken('');
+  private async completeSetup(birthday: string): Promise<string> {
     try {
-      const token: string = await BabyApi.login(this.serverBase, key);
-      this.adminToken = token;
-      setAdminToken(token);
-      const patch: SettingsPatch = { birthday: birthday };
-      await BabyApi.patchSettings(this.serverBase, patch, this.adminToken);
+      await BabyApi.firstTimeSetup(this.serverBase, birthday);
       const data: BootstrapData = await BabyApi.bootstrap(this.serverBase);
       this.applyBootstrap(data);
       this.ready = true;
       this.bootError = '';
       return '';
     } catch (e) {
-      // 地址或授权密钥失败时回滚，连同令牌一起恢复避免丢失家长门禁
-      setServerBase(prev);
-      this.serverBase = getServerBase();
-      this.adminToken = prevAdmin;
-      this.parentToken = prevParent;
-      setAdminToken(prevAdmin);
-      setParentToken(prevParent);
       return (e as Error).message;
     }
   }
@@ -633,12 +612,14 @@ struct Index {
             .fontSize(16).fontWeight(600).fontColor(COLOR_SUB).margin({ top: 12 })
         }
         .width('100%').height('100%').justifyContent(FlexAlign.Center)
-      } else if (!this.ready || this.settings.birthday.length === 0) {
+      } else if (!this.ready || !this.settings.birthdaySet) {
         SetupView({
-          initialBase: this.serverBase,
           offline: this.bootError,
-          onSubmit: (base: string, birthday: string, key: string): Promise<string> => {
-            return this.completeSetup(base, birthday, key);
+          onSubmit: (birthday: string): Promise<string> => {
+            return this.completeSetup(birthday);
+          },
+          onRetry: (): void => {
+            this.refresh();
           }
         })
       } else if (this.page === 'settings') {

@@ -21,6 +21,7 @@ export async function GET(req: Request) {
     episodes: listEpisodes(),
     settings: {
       birthday: settings.birthday,
+      birthdaySet: settings.birthdaySet,
       customDailySec: settings.customDailySec,
       customOnceSec: settings.customOnceSec,
       paceOnly: settings.paceOnly,

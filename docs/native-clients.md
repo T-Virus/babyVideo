@@ -67,6 +67,13 @@ npm run start        # http://localhost:3000
   - **合集详情页紧凑化**：三端统一将合集封面/简介压缩为顶部紧凑信息卡（小封面 + 单行简介 + 标签），下方为「继续观看 / 开始观看」主操作卡，选集区改为紧凑行并在固定高度区域内滚动，避免合集信息占比过大与长列表一直往下翻。
 - **外链视频**：后台解析后外链分集的 `file` 统一为 `/api/video/<分集ID>`，同时附带 `videoKind`（`direct` / `hls` / `page` / `embed`）、`videoPlatform`、`videoEmbed` 等字段；代理会自动补齐 `Referer`/`User-Agent`、透传 `Range`，HLS 播放列表改写为签名分片地址。解析阶段会实际请求校验候选源（`.m3u8` 需真实返回 `#EXTM3U`，404/410 或非视频页视为死链跳过），避免把失效地址保存为可用源；解析那刻或播放期（旧记录无 `videoStream` 时）解析出的流会回写分集，之后播放直接命中缓存，不再每次回源抓页面或做时长探测。**Referer 策略**：央视等已知平台按平台约定；通用网页（如 macCMS 采集站）的播放列表与分片统一使用「来源页」Referer 而非 CDN 自身；上游返回 403/401/400 时自动按「来源页 → 空 Referer → 上游 Origin」重试，同一主机命中后记住有效策略并用于后续分片签名。**HLS 识别**：Web `SourceVideo` 对 `/api/video/<id>` 的 HLS 地址自动使用 `/api/video/<id>/index.m3u8` 别名；Android 构建 `MediaItem` 时显式 `setMimeType(application/x-mpegURL)`，确保 ExoPlayer 走 `HlsMediaSource` 而不是依赖直连回退；HarmonyOS `realUrl()` 对 HLS 分集同样追加 `/index.m3u8`。Android ExoPlayer 已引入 `androidx.media3:media3-exoplayer-hls`，可直接播放直链与 HLS；HarmonyOS `Video` 组件对 HLS 的支持取决于系统解码能力，直链代理通用。已内置识别的平台包括 B站、YouTube、腾讯视频、优酷、土豆网（`play.tudou.com` / `www.tudou.com`，已并入优酷，从 `id_<vid>` 提取 vid 并复用优酷纯净内嵌播放器，同时解析页面标题、封面与时长）、抖音与央视网（`tv.cctv.cn` / `cntv.cn` / `cctv.com` / `cntv.com`）：央视网从页面 `var guid` 提取分集视频 ID（不使用 `parentGuid` 整期节目 ID，**保留 GUID 原始大小写**，公开视频信息接口 `getHttpVideoInfo.do?pid=` 对大小写敏感，老视频 GUID 常含大写字母），调用公开视频信息接口解析出 HLS 流、标题、封面与时长，返回 `kind="hls"` 且 `videoStream` 保存 HLS 地址（`/api/video/<id>` 优先代理 `videoStream`）；macCMS 播放页（`player_aaaa` 脚本变量）在 `encrypt=0` 时直接取 `url` 中的 m3u8 / mp4 作为来源，播放期无需再访问采集站页面；**播放器包装链接**（如 dqplayer 的 `p.dqplayer.top:8899/player/analysis.php?v=<m3u8>&next=<来源页>&tittle=<标题>` 或 `/player/?url=<m3u8>`）直接从查询参数 `v`/`url`/`src` 等提取视频源并校验，不再抓取 JS 播放器页面，`tittle` 用于展示标题，`next` 的来源页 Origin 作为通用流的 Referer；旧版 `page` 类型外链若解析出 `.m3u8` 流，Web 播放页与后台预览同样自动启用 hls.js。若公网服务器出口 IP 被央视主 CDN 拒绝（上游返回 403），代理会自动切换 `hls.cntv.lxdns.com` / `dh5ws01.v.cntv.cn` / `dhls2.cntv.cdn20.com` / `dhls.cntv.qcloudcdn.com` 备用线路（可用 `BABY_CCTV_ALTERNATE_BASES` 覆盖）；Web 播放页与后台预览在服务端代理彻底失败时还会回退到 `videoStream` 直连（央视 CDN 允许 CORS），三端回退顺序与上一条完全一致。`videoKind=embed` 的平台内嵌（B站 / YouTube / 腾讯视频 / 优酷 / 土豆网 / 抖音等）三端统一支持：Web 使用 `CleanEmbed` iframe，Android 使用纯净 WebView（`ui/EmbedStage.kt`），HarmonyOS 使用 `Web` 组件（`view/PlayerView.ets`）；三端均按 `autoplay=1/0` 起播、关闭推荐/弹幕、拦截平台跳转与弹窗、用上下遮罩覆盖平台标题与底栏，点击画面仅控制暂停/继续，且初始需用户点击起播。原生端对 `embed` 分集直接渲染内嵌播放器，不再请求 `/api/video/<id>`（避免 415）。内嵌播放的观看时长由客户端每秒计时并经 `/api/gate/evaluate` 权威判定、`/api/usage` 上报封顶，与直链 / HLS 规则完全一致。
 
+### 宝宝端 0.2.0 三端统一界面与首启规范
+
+- **首启极简**：三端首次打开只需填写宝宝出生年月日（年/月/日），服务端地址固定 `http://47.96.161.5`（`Prefs.kt` / `Prefs.ets` `DEFAULT_BASE`，Web 同源），不再输入后台授权密钥。提交走 `POST /api/setup`（免授权，仅首次允许；`settings.birthday_set` 标记，重复调用返回 403，之后修改生日必须走 `/api/settings` 后台授权）。
+- **固定视口**：首页、合集详情、首启页整页不滚动（`100dvh` + `overflow: hidden`），顶栏、状态卡、分类 chips、分区标题固定，仅卡片列表区域内部滚动；卡片尺寸固定（封面 156dp/128dp + 信息 132dp/124dp，总高 288dp/252dp），标题与简介单行截断、标签单行不换行。
+- **统一配色与组件**：背景 `#FFF9F0`、卡片 `#FFFFFF`、主蓝 `#4DA8FF` / 深蓝 `#2F80ED`、主文字 `#263238`、次文字 `#5B6470`；卡片圆角 24、按钮圆角 20、标签圆角 12。
+- **统一播放页排版**：深色 `#141A21` 全屏壳；顶部栏 48px 返回按钮 + 合集/分集标题 + 横竖屏切换；居中 16:9 / 9:16 舞台（圆角 24）；底部 `#1E2730` 圆角控制面板（进度条 + 主播放按钮 + 选集 + 自动下一集/单次剩余/今日剩余状态胶囊），三端布局、字号、间距一致。
+
 ### 后台管理端交互约定
 
 - **应用下载与在线更新入口**：`/admin` 顶部新增「🎬 内容管理 / 📱 应用下载」视图切换，右侧「📲 下载页」打开公开下载页 `/download`。应用下载视图为安卓端 / 鸿蒙端各提供一张下载卡片（最新版本号、体积、更新说明、下载次数、下载链接、更新检测接口、一键复制链接、直接下载最新版、上传新版本）以及「发布记录」表（复制指定版本链接、下载、上线/下线、强制更新切换、删除）。上传新版本弹窗支持「上传安装包文件」或「使用外链下载地址」两种来源、版本名称（`versionName`）、版本号（`versionCode`，自动预填现有最大值 +1）、更新说明、应用市场链接（鸿蒙端可选，填写后客户端优先跳转应用市场更新）、强制更新与立即发布选项，并带上传进度。公开下载页 `/download` 展示两端最新已发布版本与安装说明（无需登录）。
@@ -88,7 +95,7 @@ android/
     data/Models.kt             接口数据模型与 JSON 解析（含在线更新 AppUpdateInfo）
     data/BabyApi.kt            HttpURLConnection 客户端（X-Admin-Token / X-Parent-Token、/api/app/version）
     data/Core.kt               服务端 lib/core.ts 的规则镜像
-    data/Prefs.kt              服务端地址（默认 http://10.0.2.2:3000）、授权令牌与本机观看记录
+    data/Prefs.kt              服务端地址（固定 http://47.96.161.5）、授权令牌与本机观看记录
     data/WatchProgress.kt      三端统一的本机观看进度与自动连播偏好
     data/Categories.kt         分类定义
     UpdateInstaller.kt         在线更新：下载 APK 到 cacheDir/updates、校验 SHA-256、FileProvider 拉起系统安装器
@@ -135,19 +142,18 @@ $ANDROID_HOME/build-tools/35.0.0/apksigner verify --verbose --print-certs \
   android/app/build/outputs/apk/release/app-release.apk
 ```
 
-打包产物统一复制到 `dist/`（已忽略，不入库）：`dist/babyvideo-android-v0.1.1.apk`（Release 签名，versionCode=2 / versionName=0.1.1），可上传到后台「应用下载 → 安卓端 → 上传新版本」作为首次发布或在线更新包。
+打包产物统一复制到 `dist/`（已忽略，不入库）：`dist/babyvideo-android-v0.2.0.apk`（Release 签名，versionCode=3 / versionName=0.2.0），可上传到后台「应用下载 → 安卓端 → 上传新版本」。
 
 ### 运行
 
-- 模拟器：保持默认 `http://10.0.2.2:3000`（指向宿主机服务端）。
-- 真机：手机与电脑同一局域网，服务端地址填 `http://<电脑局域网 IP>:3000`；Manifest 已开启 `usesCleartextTraffic` 以便局域网 HTTP 调试。
+- 服务端地址固定为 `http://47.96.161.5`（三端写死，首启无需填写）；家长中心仍可按需覆盖以兼容局域网调试，Manifest 已开启 `usesCleartextTraffic`。
 - 后台令牌与家长门禁令牌存于 SharedPreferences（`baby.admin.token`、`baby.parent.token`）；与 Web 端共享 `default` 家庭额度。
 
 ### 安装包与平板适配
 
-- 安装包：`android/app/build/outputs/apk/release/app-release.apk`（Release 签名，可直接侧载到平板/手机）；`dist/babyvideo-android-v0.1.1.apk` 为本次发布副本。构建产物与签名材料不入库；Debug 包 `app/build/outputs/apk/debug/app-debug.apk` 与 Release 签名不同，已装 Debug 包的设备需先卸载再装 Release 包。
+- 安装包：`android/app/build/outputs/apk/release/app-release.apk`（Release 签名，可直接侧载到平板/手机）；`dist/babyvideo-android-v0.2.0.apk` 为本次发布副本。构建产物与签名材料不入库；Debug 包 `app/build/outputs/apk/debug/app-debug.apk` 与 Release 签名不同，已装 Debug 包的设备需先卸载再装 Release 包。
 - 0.1.1 修复：`BabyApi` 的令牌/地址读取改走 `SharedPreferences`（`prefs.adminToken` / `prefs.parentToken`），不再在 `Dispatchers.IO` 后台线程读取 Compose `mutableStateOf`（会抛 `Reading a state that was created after the snapshot was taken...`，导致每次启动 `bootstrap` 失败、退回设置页重复输入服务端地址/生日/授权密钥）。Compose 状态仅用于界面展示。
-- 首次启动若连不上默认 `http://10.0.2.2:3000`（仅模拟器指向宿主机），在引导页把「服务端地址」改为 `http://<服务器公网 IP 或域名>`，填宝宝生日后保存即可。
+- 首启只需在引导页填写出生年月日（年/月/日），调用 `/api/setup` 免后台授权保存一次；服务端地址已固定 `http://47.96.161.5`，服务端不可达时展示「↻ 重试连接」。
 - 平板 / 横屏布局：内容区最大 1040dp 居中；宽度 ≥900dp 时首页合集自动 3 列、合集详情封面限高 280dp；播放页按可用区域等比缩放画面（`BoxWithConstraints` 计算宽高），横屏 / 竖屏下均不会遮挡顶栏与底部控制条。
 - 验证环境：2560×1600、320dpi（1280×800dp）平板模拟器，横屏与竖屏均验证了首页、合集详情、模拟播放计时与设置页。
 
@@ -180,7 +186,7 @@ harmony/
 ### 使用
 
 1. 用 DevEco Studio（5.0 及以上，API 12）打开 `harmony/`，等待 hvigor 同步与 ohpm 依赖安装，按提示配置自动签名。
-2. 修改服务端地址：应用内「设置 → 服务端地址」，或首次启动时在引导页填写（默认 `http://10.0.2.2:3000`，真机填电脑局域网 IP）。
+2. 服务端地址固定 `http://47.96.161.5`（`common/Prefs.ets` DEFAULT_BASE），首启无需填写；家长中心可按需覆盖。
 3. 运行到模拟器 / 真机。
 
 ### 命令行编译校验（已执行）
@@ -209,7 +215,7 @@ node <...>/@ohos/hvigor/bin/hvigor.js --no-daemon --mode module -p product=defau
 ### 说明与待办
 
 - 播放页舞台通过 `onAreaChange` 测量可用区域，按 16:9 / 9:16 等比缩放画面并居中，避免横屏 / 平板下溢出顶栏与底部控制条；顶栏与控制区最大宽度 1040vp 居中。
-- 安装包：已改用本机 DevEco Studio 26 + HarmonyOS SDK（API 26）构建。调试签名经 File → Project Structure → Signing Configs 勾选 Automatically generate signature 生成（材料在 `~/.ohos/config/`，`material/` 为其加密缓存，均不入库），DevEco Build 产出 `entry-default-signed.hap`；`dist/babyvideo-harmony-v0.1.0-signed.hap` 为本次发布副本（`hap-sign-tool verify-app` 校验通过，证书链 Huawei CBG Root CA G2 → Developer Relations CA G2，profile type=debug）。仓库不提交任何构建产物与签名材料。
+- 安装包：已改用本机 DevEco Studio 26 + HarmonyOS SDK（API 26）构建。调试签名经 File → Project Structure → Signing Configs 勾选 Automatically generate signature 生成（材料在 `~/.ohos/config/`，`material/` 为其加密缓存，均不入库），DevEco Build 产出 `entry-default-signed.hap`；`dist/babyvideo-harmony-v0.2.0-signed.hap` 为本次发布副本（versionName 0.2.0 / versionCode 1000001）（`hap-sign-tool verify-app` 校验通过，证书链 Huawei CBG Root CA G2 → Developer Relations CA G2，profile type=debug）。仓库不提交任何构建产物与签名材料。
 - 命令行构建（不签名，仅编译校验）：`hvigorw.bat --no-daemon --mode module -p product=default -p buildMode=release assembleHap`（`DEVECO_SDK_HOME` 指向 DevEco/命令行工具自带 SDK）。签名产物请一律在 DevEco Studio 内 Build 生成。
 - **调试签名限制**：自动生成的调试证书/Profile 有效期约 14 天（本次至 2027-01-12），到期需在 DevEco 重新生成签名并重新构建；调试 Profile 绑定设备 UDID（当前仅含本机模拟器），换设备安装需在 DevEco 连接该设备/模拟器重新生成 Profile 或在 AGC 添加 UDID。正式分发（不限设备、长期有效）需在 AGC 申请发布证书与 Profile 或上架应用市场。在线更新覆盖安装要求新旧包签名一致。
 - 真实播放使用 ArkUI 内置 `Video` 组件，通过 `onUpdate` 的时间回调做增量计时，`VideoController.setCurrentTime` 支持进度拖动与断点续播；播放完成自动下一集、错误重试保留断点位置、单次 / 每日到点跳结束页与 Android 对齐；服务端代理与直连均失败回退到纯净内嵌时切换为每秒模拟计时，观看时长仍正常累计并受上限约束。

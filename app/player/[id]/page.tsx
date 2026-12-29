@@ -636,10 +636,10 @@ export default function PlayerPage() {
           ←
         </Link>
         <div className="flex-1 min-w-0">
-          <div className="text-[14px] text-white/55 truncate font-semibold">
+          <div className="text-[13px] text-white/60 truncate font-semibold">
             {collection.title}
           </div>
-          <h1 className="text-[17px] sm:text-[22px] font-bold truncate">
+          <h1 className="text-[17px] sm:text-[19px] font-bold truncate">
             第 {episode.no} 集 · {episode.title}
           </h1>
         </div>
@@ -856,13 +856,14 @@ export default function PlayerPage() {
         className={
           isFullscreen
             ? "absolute bottom-0 left-0 right-0 z-20 px-3 sm:px-6 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:pb-6 pt-16 bg-gradient-to-t from-black/85 to-transparent transition-opacity duration-300"
-            : "px-3 sm:px-6 pb-4 sm:pb-8 max-w-5xl mx-auto w-full"
+            : "shrink-0 px-3 sm:px-5 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-2 max-w-[1120px] mx-auto w-full"
         }
         style={{
           opacity: showControls ? 1 : 0,
           pointerEvents: showControls ? "auto" : "none",
         }}
       >
+        <div className={isFullscreen ? "" : "rounded-[24px] bg-[#1E2730] px-3 sm:px-5 py-3 sm:py-4"}>
         <div className="flex items-center gap-3 text-[14px] sm:text-[15px] text-white/85 font-semibold">
           <span className="shrink-0 tabular-nums">{fmtDuration(sec)}</span>
           {canSeek ? (
@@ -966,6 +967,7 @@ export default function PlayerPage() {
           <span className="px-3 py-1.5 rounded-[12px] bg-white/10">
             今日剩余 {Math.ceil(remainDailySec / 60)} 分钟
           </span>
+        </div>
         </div>
       </div>
 

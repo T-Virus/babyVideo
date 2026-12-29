@@ -64,6 +64,10 @@ class BabyApi(
 
     fun bootstrap(): BootstrapData = parseBootstrap(request("/api/bootstrap", "GET"))
 
+    /** 首启免授权设置生日（仅首次允许，无需后台授权密钥） */
+    fun firstTimeSetup(birthday: String): SettingsProfile =
+        parseSettings(request("/api/setup", "POST", JSONObject().put("birthday", birthday)))
+
     fun login(key: String): String =
         request("/api/auth/login", "POST", JSONObject().put("key", key)).getString("token")
 

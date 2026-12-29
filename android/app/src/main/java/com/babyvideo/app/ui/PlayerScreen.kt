@@ -542,9 +542,17 @@ fun PlayerScreen(
                                     SimStage(collection, episode, playing, modifier = stageMod, onToggle = onToggle)
                                 }
                             }
-                            // 底部控制栏（与 Web 播放器保持统一交互）
+                            // 底部控制面板（与 Web / Harmony 统一圆角深色面板）
                             Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                                Column(Modifier.widthIn(max = 1120.dp).fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
+                                Column(
+                                    Modifier
+                                        .widthIn(max = 1120.dp)
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 16.dp, vertical = 8.dp)
+                                        .clip(RoundedCornerShape(24.dp))
+                                        .background(Color(0xFF1E2730))
+                                        .padding(horizontal = 16.dp, vertical = 12.dp)
+                                ) {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         Text(
                                             fmtClock(progressSec.toInt()),

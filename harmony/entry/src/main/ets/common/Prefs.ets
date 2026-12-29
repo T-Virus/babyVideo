@@ -10,7 +10,8 @@ const KEY_PARENT_TOKEN: string = 'baby.parent.token';
 const KEY_WATCH_PROGRESS: string = 'baby.watch.progress';
 const KEY_AUTO_NEXT: string = 'baby.auto.next';
 
-export const DEFAULT_BASE: string = 'http://10.0.2.2:3000';
+/** 服务端地址固定：家庭服务器公网 IP，三端写死，首启无需填写 */
+export const DEFAULT_BASE: string = 'http://47.96.161.5';
 
 let store: preferences.Preferences | null = null;
 

@@ -54,6 +54,63 @@ body {
   overflow: hidden;
 }
 
+/* 宝宝端三端统一固定视口：整页不滚动，仅卡片列表区域内部滚动 */
+.kid-shell {
+  height: 100vh;
+  height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.kid-card-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 16px;
+  align-content: start;
+}
+.kid-tile {
+  height: 288px;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.kid-tile-cover {
+  height: 156px;
+  flex: 0 0 156px;
+  position: relative;
+}
+.kid-tile-body {
+  height: 132px;
+  flex: 0 0 132px;
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+@media (max-width: 639px) {
+  .kid-card-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+  .kid-tile {
+    height: 252px;
+  }
+  .kid-tile-cover {
+    height: 128px;
+    flex-basis: 128px;
+  }
+  .kid-tile-body {
+    height: 124px;
+    flex-basis: 124px;
+    padding: 10px 12px;
+  }
+}
+@media (max-width: 359px) {
+  .kid-card-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
 /* ---------- 卡片 ---------- */
 .kid-card {
   background: var(--card);

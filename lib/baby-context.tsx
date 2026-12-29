@@ -33,6 +33,7 @@ function todayKey(): string {
 
 interface BabyProfile {
   birthday: string;
+  birthdaySet: boolean;
   age: Age;
   zone: Zone;
   dailyUsedSec: number;
@@ -47,6 +48,7 @@ interface BabyProfile {
   settingsError: string;
   clearSettingsError: () => void;
   setBirthday: (d: string) => Promise<boolean>;
+  firstTimeSetup: (d: string) => Promise<boolean>;
   setDailyLimitMin: (min: number) => void;
   setOnceLimitMin: (min: number) => void;
   setPaceOnly: (v: boolean) => void;
@@ -59,6 +61,7 @@ interface BabyProfile {
 
 interface ServerSettings {
   birthday: string;
+  birthdaySet?: boolean;
   customDailySec: number | null;
   customOnceSec: number | null;
   paceOnly: boolean;
@@ -70,6 +73,7 @@ const BabyContext = createContext<BabyProfile | null>(null);
 
 export function BabyProvider({ children }: { children: ReactNode }) {
   const [birthday, setBirthdayState] = useState<string>(DEFAULT_BIRTHDAY);
+  const [birthdaySet, setBirthdaySet] = useState<boolean>(false);
   const [customDailySec, setCustomDailySec] = useState<number | null>(null);
   const [customOnceSec, setCustomOnceSec] = useState<number | null>(null);
   const [paceOnly, setPaceOnlyState] = useState(false);
@@ -86,6 +90,7 @@ export function BabyProvider({ children }: { children: ReactNode }) {
     try {
       const { settings } = await apiRequest<{ settings: ServerSettings }>("/api/bootstrap");
       setBirthdayState(settings.birthday);
+      setBirthdaySet(Boolean(settings.birthdaySet));
       setCustomDailySec(settings.customDailySec);
       setCustomOnceSec(settings.customOnceSec);
       setPaceOnlyState(settings.paceOnly);
@@ -138,6 +143,7 @@ export function BabyProvider({ children }: { children: ReactNode }) {
       try {
         const s = await apiRequest<ServerSettings>("/api/settings", apiJson("PATCH", patch));
         setBirthdayState(s.birthday);
+        setBirthdaySet(Boolean(s.birthdaySet));
         setCustomDailySec(s.customDailySec);
         setCustomOnceSec(s.customOnceSec);
         setPaceOnlyState(s.paceOnly);
@@ -161,6 +167,24 @@ export function BabyProvider({ children }: { children: ReactNode }) {
     (d: string) => patchServer({ birthday: d }),
     [patchServer]
   );
+
+  // 首启免授权设置生日：仅首次允许，之后修改生日走家长中心
+  const firstTimeSetup = useCallback(async (d: string): Promise<boolean> => {
+    setSettingsError("");
+    try {
+      const s = await apiRequest<ServerSettings>("/api/setup", apiJson("POST", { birthday: d }));
+      setBirthdayState(s.birthday);
+      setBirthdaySet(true);
+      setCustomDailySec(s.customDailySec);
+      setCustomOnceSec(s.customOnceSec);
+      setPaceOnlyState(s.paceOnly);
+      setDailyUsedSec(s.dailyUsedSec);
+      return true;
+    } catch (e) {
+      setSettingsError(e instanceof Error ? e.message : "保存失败");
+      return false;
+    }
+  }, []);
 
   const setDailyLimitMin = useCallback(
     (min: number) => {
@@ -217,6 +241,7 @@ export function BabyProvider({ children }: { children: ReactNode }) {
   const profile = useMemo<BabyProfile>(
     () => ({
       birthday,
+      birthdaySet,
       age,
       zone,
       dailyUsedSec,
@@ -231,6 +256,7 @@ export function BabyProvider({ children }: { children: ReactNode }) {
       settingsError,
       clearSettingsError,
       setBirthday,
+      firstTimeSetup,
       setDailyLimitMin,
       setOnceLimitMin,
       setPaceOnly,
@@ -242,6 +268,7 @@ export function BabyProvider({ children }: { children: ReactNode }) {
     }),
     [
       birthday,
+      birthdaySet,
       age,
       zone,
       dailyUsedSec,
@@ -253,6 +280,7 @@ export function BabyProvider({ children }: { children: ReactNode }) {
       settingsError,
       clearSettingsError,
       setBirthday,
+      firstTimeSetup,
       setDailyLimitMin,
       setOnceLimitMin,
       setPaceOnly,

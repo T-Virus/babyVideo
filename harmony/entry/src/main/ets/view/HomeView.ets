@@ -287,41 +287,46 @@ export struct HomeView {
         badge: this.episodesOf(c.id).length > 0 ? this.episodesOf(c.id).length.toString() + ' 集' : '待添加',
         duration: this.episodesOf(c.id).length > 0 && this.totalDurationOf(c.id) > 0
           ? fmtDuration(this.totalDurationOf(c.id)) : '',
-        emojiSize: 54,
-        radius: 0
+        emojiSize: 48,
+        radius: 0,
+        fixedHeight: this.cls() === ScreenClass.Compact ? 128 : 156
       })
 
       Column() {
-        Text(c.title).fontSize(18).fontWeight(600).fontColor(COLOR_INK)
-          .maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis }).lineHeight(24)
+        Text(c.title).fontSize(17).fontWeight(600).fontColor(COLOR_INK)
+          .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
         Text(c.desc.length > 0 ? c.desc : '适合宝宝的动画合集')
-          .fontSize(15).fontColor(COLOR_SUB).lineHeight(22)
-          .maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis }).margin({ top: 4 })
+          .fontSize(13).fontColor(COLOR_SUB)
+          .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).margin({ top: 3 })
         Row({ space: 6 }) {
           if (this.catNameOf(c).length > 0) {
             Text(this.catNameOf(c))
-              .fontSize(13).fontWeight(600).fontColor(COLOR_PRIMARY_DEEP)
+              .fontSize(12).fontWeight(600).fontColor(COLOR_PRIMARY_DEEP)
               .backgroundColor(COLOR_PRIMARY_SOFT).borderRadius(12)
-              .padding({ left: 10, right: 10, top: 4, bottom: 4 })
+              .padding({ left: 8, right: 8, top: 3, bottom: 3 })
           }
           if (c.zones.length > 0) {
             Text(c.zones[0])
-              .fontSize(13).fontWeight(600).fontColor(zoneColor(c.zones[0]))
+              .fontSize(12).fontWeight(600).fontColor(zoneColor(c.zones[0]))
               .backgroundColor(COLOR_TAG_BG).borderRadius(12)
-              .padding({ left: 10, right: 10, top: 4, bottom: 4 })
+              .padding({ left: 8, right: 8, top: 3, bottom: 3 })
           }
           if (c.pace !== '正常') {
             Text(c.pace)
-              .fontSize(13).fontWeight(600).fontColor('#8A5A00')
+              .fontSize(12).fontWeight(600).fontColor('#8A5A00')
               .backgroundColor('#FFF4D6').borderRadius(12)
-              .padding({ left: 10, right: 10, top: 4, bottom: 4 })
+              .padding({ left: 8, right: 8, top: 3, bottom: 3 })
           }
         }
-        .width('100%').margin({ top: 10 })
+        .width('100%').margin({ top: 4 })
       }
-      .width('100%').alignItems(HorizontalAlign.Start).padding({ left: 16, right: 16, top: 14, bottom: 16 })
+      .width('100%')
+      .height(this.cls() === ScreenClass.Compact ? 124 : 132)
+      .alignItems(HorizontalAlign.Start)
+      .padding({ left: 12, right: 12, top: 10, bottom: 10 })
     }
-    .layoutWeight(1)
+    .width('100%')
+    .height(this.cls() === ScreenClass.Compact ? 252 : 288)
     .backgroundColor(COLOR_CARD)
     .borderRadius(24)
     .clip(true)
@@ -336,87 +341,84 @@ export struct HomeView {
     })
   }
 
-  @Builder
-  Content() {
-    if (this.collections.length === 0) {
-      EmptyStateCard({
-        icon: '📭',
-        title: '还没有可看的动画',
-        desc: '请前往管理后台新建合集、添加分集并上传视频，添加完成后这里会自动显示。',
-        steps: ['① 新建合集', '② 添加分集', '③ 上传视频'],
-        action: '↻ 刷新内容',
-        onAction: (): void => {
-          this.onRefresh();
-        }
-      })
-        .margin({ top: 18 })
-    } else {
+  build() {
+    // 固定视口：整页不滚动，顶栏/状态/分类/标题固定，仅卡片列表内部滚动
+    Column() {
+      Column() {
+        Text('宝宝专属动画').fontSize(14).fontWeight(600).fontColor(COLOR_MUTED)
+        Text('宝宝动画').fontSize(26).fontWeight(FontWeight.Bold).fontColor(COLOR_INK).margin({ top: 2 })
+      }
+      .width('100%').alignItems(HorizontalAlign.Start).margin({ bottom: 10 })
+
+      this.Header()
+      this.DailyBanner()
+
       if (this.visibleCats().length > 0) {
         this.CatChips()
       }
 
       Row() {
-        Text(this.currentCatName()).fontSize(22).fontWeight(700).fontColor(COLOR_INK)
+        Text(this.currentCatName()).fontSize(20).fontWeight(700).fontColor(COLOR_INK)
         Blank()
         Text('共 ' + this.shown().length.toString() + ' 个合集')
           .fontSize(14).fontWeight(600).fontColor(COLOR_SUB)
       }
-      .width('100%').alignItems(VerticalAlign.Bottom).margin({ top: 16 })
+      .width('100%').alignItems(VerticalAlign.Bottom).margin({ top: 12 })
 
-      Column({ space: 12 }) {
-        ForEach(this.rows(), (row: CollectionItem[], idx: number) => {
-          Row({ space: 12 }) {
-            ForEach(row, (c: CollectionItem) => {
-              this.Card(c)
-            }, (c: CollectionItem) => c.id)
-            if (row.length < this.columns()) {
-              ForEach(this.spacers(this.columns() - row.length), (s: number, i: number) => {
-                Blank().layoutWeight(1)
-              }, (s: number, i: number) => i.toString())
-            }
-          }
-          .width('100%').alignItems(VerticalAlign.Top)
-        }, (row: CollectionItem[], idx: number) => idx.toString() + '-' + row[0].id)
-      }
-      .width('100%').margin({ top: 12 })
-
-      if (this.shown().length === 0) {
-        EmptyStateCard({
-          icon: '☁️',
-          title: '当前分类还没有可看的合集',
-          desc: '换个分类看看，或在管理后台添加适合宝宝的动画'
-        })
-          .margin({ top: 4 })
-      }
-    }
-
-    Text('内容来自家庭服务端 · 无广告')
-      .fontSize(14).fontColor(COLOR_MUTED).width('100%').textAlign(TextAlign.Center).margin({ top: 24 })
-  }
-
-  build() {
-    Scroll() {
-      Column() {
+      Scroll() {
         Column() {
-          Text('宝宝专属动画').fontSize(14).fontWeight(600).fontColor(COLOR_MUTED)
-          Text('宝宝动画').fontSize(30).fontWeight(FontWeight.Bold).fontColor(COLOR_INK).margin({ top: 2 })
+          if (this.collections.length === 0) {
+            EmptyStateCard({
+              icon: '📭',
+              title: '还没有可看的动画',
+              desc: '请前往管理后台新建合集、添加分集并上传视频，添加完成后这里会自动显示。',
+              steps: ['① 新建合集', '② 添加分集', '③ 上传视频'],
+              action: '↻ 刷新内容',
+              onAction: (): void => {
+                this.onRefresh();
+              }
+            })
+              .margin({ top: 12 })
+          } else if (this.shown().length === 0) {
+            EmptyStateCard({
+              icon: '☁️',
+              title: '当前分类还没有可看的合集',
+              desc: '换个分类看看，或在管理后台添加适合宝宝的动画'
+            })
+              .margin({ top: 12 })
+          } else {
+            Column({ space: 12 }) {
+              ForEach(this.rows(), (row: CollectionItem[], idx: number) => {
+                Row({ space: 12 }) {
+                  ForEach(row, (c: CollectionItem) => {
+                    this.Card(c)
+                  }, (c: CollectionItem) => c.id)
+                  if (row.length < this.columns()) {
+                    ForEach(this.spacers(this.columns() - row.length), (s: number, i: number) => {
+                      Blank().layoutWeight(1)
+                    }, (s: number, i: number) => i.toString())
+                  }
+                }
+                .width('100%').alignItems(VerticalAlign.Top)
+              }, (row: CollectionItem[], idx: number) => idx.toString() + '-' + row[0].id)
+            }
+            .width('100%')
+          }
         }
-        .width('100%').alignItems(HorizontalAlign.Start).margin({ bottom: 12 })
-
-        this.Header()
-        this.DailyBanner()
-        this.Content()
+        .width('100%').padding({ bottom: 12 })
       }
+      .layoutWeight(1)
       .width('100%')
-      .padding({
-        left: this.cls() === ScreenClass.Compact ? 16 : 24,
-        right: this.cls() === ScreenClass.Compact ? 16 : 24,
-        top: 12,
-        bottom: 28
-      })
+      .scrollBar(BarState.Off)
+      .margin({ top: 10 })
     }
     .width('100%').height('100%')
+    .padding({
+      left: this.cls() === ScreenClass.Compact ? 16 : 24,
+      right: this.cls() === ScreenClass.Compact ? 16 : 24,
+      top: 12,
+      bottom: 12
+    })
     .backgroundColor(COLOR_BG)
-    .scrollBar(BarState.Off)
   }
 }

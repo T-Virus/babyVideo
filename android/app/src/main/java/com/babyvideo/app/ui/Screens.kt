@@ -77,31 +77,49 @@ fun LoadingScreen() {
     }
 }
 
-/** 首次设置 / 服务端不可达时的连接与生日设置 */
+/** 首启设置：只需填写宝宝出生年月日，服务端地址与授权均不需要 */
 @Composable
 fun SetupScreen(
     vm: BabyViewModel,
     offline: String?,
-    onDone: () -> Unit,
+    onRetry: () -> Unit,
 ) {
-    var base by remember { mutableStateOf(vm.serverBase) }
-    var birthday by remember { mutableStateOf(vm.settings?.birthday ?: "") }
-    var adminKeyInput by remember { mutableStateOf("") }
+    var year by remember { mutableStateOf("2023") }
+    var month by remember { mutableStateOf("6") }
+    var day by remember { mutableStateOf("1") }
     var err by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
-    Box(Modifier.fillMaxSize().background(BgColor), contentAlignment = Alignment.TopCenter) {
+    val submit: () -> Unit = {
+        val y = year.trim().toIntOrNull() ?: 0
+        val m = month.trim().toIntOrNull() ?: 0
+        val d = day.trim().toIntOrNull() ?: 0
+        val date = if (y in 1900..2200 && m in 1..12 && d in 1..31) {
+            runCatching { java.time.LocalDate.of(y, m, d) }.getOrNull()
+        } else null
+        if (date == null || date.year < 2018 || date.isAfter(java.time.LocalDate.now())) {
+            err = "请选择宝宝的真实出生年月日"
+        } else {
+            busy = true
+            err = null
+            scope.launch {
+                val msg = vm.firstTimeSetup("%04d-%02d-%02d".format(y, m, d))
+                busy = false
+                if (msg != null) err = msg
+            }
+        }
+    }
+
+    Box(Modifier.fillMaxSize().background(BgColor).statusBarsPadding().navigationBarsPadding()) {
         Column(
             Modifier
                 .widthIn(max = 560.dp)
                 .fillMaxSize()
-                .statusBarsPadding()
-                .navigationBarsPadding()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp, vertical = 24.dp)
+                .padding(horizontal = 20.dp, vertical = 16.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
         ) {
-            Spacer(Modifier.height(12.dp))
             Box(
                 Modifier.size(84.dp).clip(CircleShape).background(BrandBlueSoft),
                 contentAlignment = Alignment.Center
@@ -109,70 +127,62 @@ fun SetupScreen(
             Spacer(Modifier.height(16.dp))
             Text("宝宝动画", fontSize = 30.sp, fontWeight = FontWeight.Bold, color = InkColor)
             Spacer(Modifier.height(6.dp))
-            Text("填好宝宝生日，就能看到适合当前年龄的动画啦", fontSize = 16.sp, color = SubColor, lineHeight = 24.sp)
+            Text("只需填写出生年月日，就能看到适合当前年龄的动画啦", fontSize = 16.sp, color = SubColor)
 
             if (offline != null) {
                 Spacer(Modifier.height(16.dp))
                 Banner("⚠️ 连接服务端失败：$offline", Color(0xFFFFF0F0), Color(0xFFC94A4A))
-            }
-
-            Spacer(Modifier.height(20.dp))
-            Column(Modifier.fillMaxWidth().kidCard(28.dp).padding(20.dp)) {
-                Text("服务端地址", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = InkColor)
-                Spacer(Modifier.height(8.dp))
-                KidField(base, { base = it }, "http://10.0.2.2:3000", keyboardType = KeyboardType.Uri)
-                Spacer(Modifier.height(6.dp))
-                Text("安卓模拟器用 10.0.2.2 指向电脑；真机填电脑局域网 IP（需与手机同一网络）", fontSize = 14.sp, color = SubColor, lineHeight = 20.sp)
-
-                Spacer(Modifier.height(18.dp))
-                Text("宝宝生日", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = InkColor)
-                Spacer(Modifier.height(8.dp))
-                KidField(birthday, { birthday = it }, "例如 2024-05-18")
-                Spacer(Modifier.height(6.dp))
-                Text("格式 YYYY-MM-DD，用于计算年龄与分区（启蒙/探索/进阶）", fontSize = 14.sp, color = SubColor, lineHeight = 20.sp)
-
-                Spacer(Modifier.height(18.dp))
-                Text("后台授权密钥", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = InkColor)
-                Spacer(Modifier.height(8.dp))
-                KidField(adminKeyInput, { adminKeyInput = it }, "首次启动见服务端 data/admin-key.txt", keyboardType = KeyboardType.Password)
-                Spacer(Modifier.height(6.dp))
-                Text("粘贴 512-bit 随机授权密钥；验证一次后本机保存令牌", fontSize = 14.sp, color = SubColor, lineHeight = 20.sp)
-            }
-
-            if (err != null) {
-                Spacer(Modifier.height(14.dp))
-                Banner("⚠️ ${err ?: ""}", Color(0xFFFFF0F0), Color(0xFFC94A4A))
-            }
-
-            Spacer(Modifier.height(24.dp))
-            PillButton(
-                text = if (busy) "连接中…" else "保存并进入",
-                enabled = !busy && base.isNotBlank() && birthday.isNotBlank() && adminKeyInput.isNotBlank(),
-                height = 60.dp,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                busy = true
-                err = null
-                scope.launch {
-                    val error = vm.saveSettings(
-                        birthday = birthday.trim(),
-                        newBase = base,
-                        key = adminKeyInput.trim(),
-                    )
-                    busy = false
-                    if (error == null) onDone() else err = error
+                Spacer(Modifier.height(16.dp))
+                PillButton("↻ 重试连接", modifier = Modifier.fillMaxWidth(), onClick = onRetry)
+            } else {
+                Spacer(Modifier.height(20.dp))
+                Column(Modifier.fillMaxWidth().kidCard(28.dp).padding(20.dp)) {
+                    Text("宝宝的生日是哪天？", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = InkColor)
+                    Spacer(Modifier.height(6.dp))
+                    Text("格式 YYYY-MM-DD，用于计算年龄与分区（启蒙/探索/进阶）", fontSize = 14.sp, color = SubColor)
+                    Spacer(Modifier.height(18.dp))
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        DateField("年", year, { year = it }, Modifier.weight(1.1f))
+                        DateField("月", month, { month = it }, Modifier.weight(0.9f))
+                        DateField("日", day, { day = it }, Modifier.weight(0.9f))
+                    }
                 }
+                if (err != null) {
+                    Spacer(Modifier.height(14.dp))
+                    Banner("⚠️ $err", Color(0xFFFFF0F0), Color(0xFFC94A4A))
+                }
+                Spacer(Modifier.height(24.dp))
+                PillButton(
+                    text = if (busy) "正在保存…" else "确定，开始看动画",
+                    enabled = !busy,
+                    height = 60.dp,
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = submit,
+                )
             }
             Spacer(Modifier.height(14.dp))
-            Text(
-                "内容保存在家庭服务端，全部终端共享家庭额度",
-                fontSize = 14.sp,
-                color = MutedColor,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth()
-            )
-            Spacer(Modifier.height(24.dp))
+            Text("内容来自家庭服务端 · 无广告", fontSize = 14.sp, color = MutedColor, textAlign = TextAlign.Center)
         }
+    }
+}
+
+@Composable
+private fun DateField(
+    label: String,
+    value: String,
+    onChange: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(label, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = SubColor)
+        Spacer(Modifier.height(6.dp))
+        KidField(
+            value = value,
+            onChange = onChange,
+            placeholder = label,
+            modifier = Modifier.fillMaxWidth(),
+            keyboardType = KeyboardType.Number,
+        )
     }
 }
 
@@ -200,6 +210,7 @@ fun HomeScreen(
     val activeCatObj = CATEGORIES.firstOrNull { it.id == currentCat }
     val compact = screenClass() == ScreenClass.Compact
 
+    // 固定视口：整页不滚动，顶栏/状态/分类/标题固定，仅卡片列表内部滚动
     Box(Modifier.fillMaxSize().background(BgColor)) {
         Column(
             Modifier
@@ -207,44 +218,118 @@ fun HomeScreen(
                 .fillMaxSize()
                 .statusBarsPadding()
                 .navigationBarsPadding()
-                .verticalScroll(rememberScrollState())
                 .padding(horizontal = if (compact) 16.dp else 24.dp)
         ) {
             Spacer(Modifier.height(10.dp))
-            Column(Modifier.fillMaxWidth().padding(bottom = 12.dp)) {
+            Column(Modifier.fillMaxWidth()) {
                 Text("宝宝专属动画", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = MutedColor)
-                Text("宝宝动画", fontSize = 30.sp, fontWeight = FontWeight.Bold, color = InkColor)
+                Text("宝宝动画", fontSize = 26.sp, fontWeight = FontWeight.Bold, color = InkColor)
             }
-
+            Spacer(Modifier.height(10.dp))
             StatusHeader(age.years, age.months, zone, dailyUsedSec, remainMin, dailyLocked, pct, onOpenSettings)
 
             if (dailyLocked) {
-                Spacer(Modifier.height(12.dp))
+                Spacer(Modifier.height(8.dp))
                 Row(
                     Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp))
-                        .background(Color(0xFFEAF8F0)).padding(horizontal = 16.dp, vertical = 12.dp),
+                        .background(Color(0xFFEAF8F0)).padding(horizontal = 16.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("🌙", fontSize = 20.sp)
+                    Text("🌙", fontSize = 18.sp)
                     Spacer(Modifier.width(8.dp))
-                    Text("今天的动画时间用完啦，明天再来吧", color = Color(0xFF2E7D55), fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                    Text("今天的动画时间用完啦，明天再来吧", color = Color(0xFF2E7D55), fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                 }
             }
 
-            HomeContent(
-                vm = vm,
-                allEmpty = vm.collections.isEmpty(),
-                visibleCats = visibleCats,
-                visibleCollections = visibleCollections,
-                currentCat = currentCat,
-                activeCatObj = activeCatObj,
-                shown = shown,
-                dailyLocked = dailyLocked,
-                onPickCat = { activeCat = it },
-                onOpenCollection = onOpenCollection,
-                onEnd = onEnd,
-                onRefresh = { vm.refresh() },
-            )
+            if (visibleCats.isNotEmpty()) {
+                Spacer(Modifier.height(12.dp))
+                Row(
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(vertical = 2.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    visibleCats.forEach { cat ->
+                        val on = cat.id == currentCat
+                        val count = visibleCollections.count { it.cat.contains(cat.id) }
+                        Row(
+                            Modifier
+                                .height(48.dp)
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(if (on) BrandBlueSoft else Color.White)
+                                .border(2.dp, if (on) BrandBlue else Color.Transparent, RoundedCornerShape(16.dp))
+                                .clickable { activeCat = cat.id }
+                                .padding(horizontal = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(cat.emoji, fontSize = 20.sp)
+                            Spacer(Modifier.width(6.dp))
+                            Text(cat.name, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = if (on) BrandBlueDeep else SubColor)
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                count.toString(),
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (on) BrandBlueDeep.copy(alpha = 0.7f) else MutedColor
+                            )
+                        }
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(12.dp))
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
+                Text(
+                    if (activeCatObj != null) "${activeCatObj.emoji} ${activeCatObj.name}合集" else "全部合集",
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = InkColor
+                )
+                Spacer(Modifier.weight(1f))
+                Text("共 ${shown.size} 个合集", color = SubColor, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+            }
+            Spacer(Modifier.height(10.dp))
+
+            // 卡片列表区域固定高度，内部滚动；卡片尺寸固定
+            Column(
+                Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(bottom = 12.dp)
+            ) {
+                if (vm.collections.isEmpty()) {
+                    EmptyStateCard(
+                        icon = "📭",
+                        title = "还没有可看的动画",
+                        desc = "请前往管理后台新建合集、添加分集并上传视频，添加完成后这里会自动显示。",
+                        steps = listOf("① 新建合集", "② 添加分集", "③ 上传视频"),
+                        action = "↻ 刷新内容",
+                        onAction = { vm.refresh() },
+                    )
+                } else if (shown.isEmpty()) {
+                    EmptyStateCard(
+                        icon = "☁️",
+                        title = "当前分类还没有可看的合集",
+                        desc = "换个分类看看，或在管理后台添加适合宝宝的动画"
+                    )
+                } else {
+                    val columns = adaptiveColumns()
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        shown.chunked(columns).forEach { rowItems ->
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                rowItems.forEach { c ->
+                                    Box(Modifier.weight(1f)) {
+                                        CollectionCard(
+                                            vm = vm,
+                                            c = c,
+                                            episodes = vm.episodesOf(c.id),
+                                            dimmed = dailyLocked,
+                                            compact = compact,
+                                            onClick = { if (dailyLocked) onEnd("daily") else onOpenCollection(c.id) },
+                                        )
+                                    }
+                                }
+                                repeat(columns - rowItems.size) { Spacer(Modifier.weight(1f)) }
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 }
@@ -260,23 +345,23 @@ private fun StatusHeader(
     pct: Float,
     onOpenSettings: () -> Unit,
 ) {
-    Column(Modifier.fillMaxWidth().kidCard(24.dp).padding(16.dp)) {
+    Column(Modifier.fillMaxWidth().kidCard(24.dp).padding(14.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(
-                Modifier.size(56.dp).clip(CircleShape).background(BrandBlueSoft),
+                Modifier.size(52.dp).clip(CircleShape).background(BrandBlueSoft),
                 contentAlignment = Alignment.Center
-            ) { Text("👶", fontSize = 28.sp) }
+            ) { Text("👶", fontSize = 26.sp) }
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text(
                     "宝宝 · ${years}岁${months}个月",
-                    fontSize = 20.sp,
+                    fontSize = 19.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = InkColor,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                Spacer(Modifier.height(6.dp))
+                Spacer(Modifier.height(5.dp))
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Box(
                         Modifier.clip(RoundedCornerShape(12.dp))
@@ -304,156 +389,44 @@ private fun StatusHeader(
                 Text("家长中心", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = InkColor)
             }
         }
-        Spacer(Modifier.height(14.dp))
+        Spacer(Modifier.height(12.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text("今日观看进度", color = SubColor, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+            Text("今日观看进度", color = SubColor, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
             Text(
                 if (dailyLocked) "今天看完啦" else "还能看 $remainMin 分钟",
                 color = if (dailyLocked) SubColor else BrandBlueDeep,
-                fontSize = 15.sp,
+                fontSize = 14.sp,
                 fontWeight = FontWeight.SemiBold
             )
         }
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(6.dp))
         KidProgress(pct, Modifier.fillMaxWidth())
     }
 }
 
-@Composable
-private fun HomeContent(
-    vm: BabyViewModel,
-    allEmpty: Boolean,
-    visibleCats: List<Category>,
-    visibleCollections: List<CollectionItem>,
-    currentCat: String?,
-    activeCatObj: Category?,
-    shown: List<CollectionItem>,
-    dailyLocked: Boolean,
-    onPickCat: (String) -> Unit,
-    onOpenCollection: (String) -> Unit,
-    onEnd: (String) -> Unit,
-    onRefresh: () -> Unit,
-) {
-    Spacer(Modifier.height(18.dp))
-    if (allEmpty) {
-        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
-            EmptyStateCard(
-                icon = "📭",
-                title = "还没有可看的动画",
-                desc = "请前往管理后台新建合集、添加分集并上传视频，添加完成后这里会自动显示。",
-                steps = listOf("① 新建合集", "② 添加分集", "③ 上传视频"),
-                action = "↻ 刷新内容",
-                onAction = onRefresh,
-            )
-        }
-    } else {
-        if (visibleCats.isNotEmpty()) {
-            Row(
-                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(vertical = 2.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                visibleCats.forEach { cat ->
-                    val on = cat.id == currentCat
-                    val count = visibleCollections.count { it.cat.contains(cat.id) }
-                    Row(
-                        Modifier
-                            .height(48.dp)
-                            .clip(RoundedCornerShape(16.dp))
-                            .background(if (on) BrandBlueSoft else Color.White)
-                            .border(2.dp, if (on) BrandBlue else Color.Transparent, RoundedCornerShape(16.dp))
-                            .clickable { onPickCat(cat.id) }
-                            .padding(horizontal = 14.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(cat.emoji, fontSize = 20.sp)
-                        Spacer(Modifier.width(6.dp))
-                        Text(cat.name, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = if (on) BrandBlueDeep else SubColor)
-                        Spacer(Modifier.width(6.dp))
-                        Text(
-                            count.toString(),
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = if (on) BrandBlueDeep.copy(alpha = 0.7f) else MutedColor
-                        )
-                    }
-                }
-            }
-            Spacer(Modifier.height(16.dp))
-        }
-
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
-            Text(
-                if (activeCatObj != null) "${activeCatObj.emoji} ${activeCatObj.name}合集" else "全部合集",
-                fontSize = 22.sp,
-                fontWeight = FontWeight.Bold,
-                color = InkColor
-            )
-            Spacer(Modifier.weight(1f))
-            Text("共 ${shown.size} 个合集", color = SubColor, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-        }
-        Spacer(Modifier.height(12.dp))
-
-        val columns = adaptiveColumns()
-        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            shown.chunked(columns).forEach { rowItems ->
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    rowItems.forEach { c ->
-                        Box(Modifier.weight(1f)) {
-                            CollectionCard(
-                                vm = vm,
-                                c = c,
-                                episodes = vm.episodesOf(c.id),
-                                dimmed = dailyLocked,
-                                onClick = { if (dailyLocked) onEnd("daily") else onOpenCollection(c.id) },
-                            )
-                        }
-                    }
-                    repeat(columns - rowItems.size) { Spacer(Modifier.weight(1f)) }
-                }
-            }
-        }
-
-        if (shown.isEmpty()) {
-            Spacer(Modifier.height(4.dp))
-            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
-                EmptyStateCard(
-                    icon = "☁️",
-                    title = "当前分类还没有可看的合集",
-                    desc = "换个分类看看，或在管理后台添加适合宝宝的动画"
-                )
-            }
-        }
-    }
-
-    Spacer(Modifier.height(28.dp))
-    Text(
-        "内容来自家庭服务端 · 无广告",
-        color = MutedColor,
-        fontSize = 14.sp,
-        textAlign = TextAlign.Center,
-        modifier = Modifier.fillMaxWidth()
-    )
-    Spacer(Modifier.height(20.dp))
-}
-
+/** 固定尺寸卡片：封面 156dp + 信息 132dp（窄屏 128dp + 124dp），列表内部滚动 */
 @Composable
 private fun CollectionCard(
     vm: BabyViewModel,
     c: CollectionItem,
     episodes: List<EpisodeItem>,
     dimmed: Boolean,
+    compact: Boolean,
     onClick: () -> Unit,
 ) {
     val totalSec = episodes.sumOf { it.duration }
     val catName = c.cat.firstOrNull()?.let { cid -> CATEGORIES.firstOrNull { it.id == cid }?.name }
+    val coverH = if (compact) 128.dp else 156.dp
+    val bodyH = if (compact) 124.dp else 132.dp
     Column(
         Modifier
             .fillMaxWidth()
+            .height(coverH + bodyH)
             .alpha(if (dimmed) 0.55f else 1f)
             .kidCard(24.dp)
             .clickable { onClick() }
     ) {
-        Box(Modifier.fillMaxWidth()) {
+        Box(Modifier.fillMaxWidth().height(coverH)) {
             CoverImage(
                 vm = vm,
                 cover = c.cover,
@@ -462,8 +435,9 @@ private fun CollectionCard(
                 to = c.to,
                 orientation = c.orientation,
                 modifier = Modifier.fillMaxWidth(),
-                emojiSp = 56,
+                emojiSp = 48,
                 radius = 0.dp,
+                fixedHeight = coverH,
             )
             Box(
                 Modifier
@@ -493,26 +467,24 @@ private fun CollectionCard(
                 }
             }
         }
-        Column(Modifier.padding(16.dp)) {
+        Column(Modifier.fillMaxWidth().height(bodyH).padding(horizontal = 14.dp, vertical = 10.dp)) {
             Text(
                 c.title,
-                fontSize = if (screenClass() == ScreenClass.Compact) 18.sp else 20.sp,
+                fontSize = 17.sp,
                 fontWeight = FontWeight.SemiBold,
                 color = InkColor,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                lineHeight = 26.sp
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
-            Spacer(Modifier.height(4.dp))
+            Spacer(Modifier.height(3.dp))
             Text(
                 c.desc.ifBlank { "适合宝宝的动画合集" },
-                fontSize = 15.sp,
+                fontSize = 13.sp,
                 color = SubColor,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                lineHeight = 22.sp
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.weight(1f))
             Row(
                 Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
