@@ -105,11 +105,12 @@ export async function runBulkImport(
       resolved?.platform || item.platform || detectPlatformFromUrl(resolveTarget);
     let videoUrl = item.url;
     if (pageUrl) {
+      // 最后一集没有下一集链接时用当前集页面兜底，保留来源站 Referer
       const canonical =
         resolved?.streamUrl && item.wrapTemplate
           ? spliceWrapperUrl(item.wrapTemplate, {
               media: resolved.streamUrl,
-              next: resolved.linkNext || "",
+              next: resolved.linkNext || pageUrl,
               title: item.fullTitle || item.title,
             })
           : "";

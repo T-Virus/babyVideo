@@ -1662,11 +1662,64 @@ test("包装模板 + 相对链接列表：逐集解析真实源并重建包装�
   assert.equal(ep1.videoStream, `${cctvMockBase}/hls/ep/main.m3u8`);
   assert.equal(
     ep2.videoUrl,
-    `${cctvMockBase}/player/analysis.php?v=${cctvMockBase}/hls/ep2/main.m3u8&next=`
+    `${cctvMockBase}/player/analysis.php?v=${cctvMockBase}/hls/ep2/main.m3u8&next=${cctvMockBase}/macpage/2.html`
   );
   assert.equal(ep2.videoStream, `${cctvMockBase}/hls/ep2/main.m3u8`);
 
   // 包装链接入库后仍可正常代理播放
+  for (const ep of [ep1, ep2]) {
+    const res = await fetch(`${base}/api/video/${ep.id}`);
+    assert.equal(res.status, 200);
+    assert.match(await res.text(), /#EXTM3U/);
+  }
+});
+
+test("多条包装链接共用同一 v 值（只改了 next）：按各条 next 页面重解析真实源，不会全是同一集", async () => {
+  const shared = `${cctvMockBase}/hls/ep/main.m3u8`;
+  const wrapper = (n) =>
+    `${cctvMockBase}/player/analysis.php?v=${shared}&next=${cctvMockBase}/macpage/${n}.html&t=dupv`;
+  const html =
+    '<ul class="anthology-list-play size">' +
+    `<li class="box border"><a class="hide cor4" href="${wrapper(2)}"><span>第02集</span></a></li>` +
+    `<li class="box border"><a class="hide cor4" href="${wrapper(1)}"><span>第01集</span></a></li>` +
+    "</ul>";
+  const r = await req("/api/import/bulk", {
+    method: "POST",
+    headers: adminHeaders(),
+    body: {
+      raw: html,
+      newCollection: {
+        title: "共用v值修复测试",
+        cat: ["emotion"],
+        zones: ["启蒙"],
+        minAge: 12,
+        maxAge: 72,
+      },
+      resolveVideos: true,
+    },
+  });
+  assert.equal(r.status, 200);
+  assert.equal(r.json.data.created, 2);
+  assert.equal(r.json.data.failed, 0);
+
+  const list = await req(
+    `/api/episodes?collectionId=${encodeURIComponent(r.json.data.collection.id)}`
+  );
+  assert.equal(list.status, 200);
+  const ep1 = list.json.data.find((e) => e.no === 1);
+  const ep2 = list.json.data.find((e) => e.no === 2);
+  assert.ok(ep1 && ep2);
+  // 第1集取到 /macpage/1.html 的源，第2集取到 /macpage/2.html 的源，不再共用同一个
+  assert.equal(ep1.videoStream, `${cctvMockBase}/hls/ep/main.m3u8`);
+  assert.equal(ep2.videoStream, `${cctvMockBase}/hls/ep2/main.m3u8`);
+  assert.equal(
+    ep1.videoUrl,
+    `${cctvMockBase}/player/analysis.php?v=${cctvMockBase}/hls/ep/main.m3u8&next=${cctvMockBase}/macpage/2.html&t=dupv`
+  );
+  assert.equal(
+    ep2.videoUrl,
+    `${cctvMockBase}/player/analysis.php?v=${cctvMockBase}/hls/ep2/main.m3u8&next=${cctvMockBase}/macpage/2.html&t=dupv`
+  );
   for (const ep of [ep1, ep2]) {
     const res = await fetch(`${base}/api/video/${ep.id}`);
     assert.equal(res.status, 200);

@@ -109,17 +109,20 @@ function parseWrapperTemplate(raw: string): {
   nextKey: string;
   next: string;
   mediaKey: string;
+  media: string;
 } | null {
   try {
     const u = new URL(raw);
     if (u.protocol !== "http:" && u.protocol !== "https:") return null;
     let mediaKey = "";
+    let media = "";
     let nextKey = "";
     let next = "";
     for (const [k, v] of u.searchParams) {
       const key = k.toLowerCase();
       if (!mediaKey && WRAP_MEDIA_KEYS.has(key) && isMediaLikeUrl(v.trim())) {
         mediaKey = k;
+        media = v.trim();
       }
       if (!nextKey && WRAP_NEXT_KEYS.has(key)) {
         nextKey = k;
@@ -127,13 +130,48 @@ function parseWrapperTemplate(raw: string): {
       }
     }
     // 必须是「视频源在查询参数里」的播放器包装链接；普通直链/页面链接不算
-    if (!mediaKey) return null;
+    if (!mediaKey || !media) return null;
     const playerLike = /(?:^|\/)(?:player|analysis|parse|play)(?:\/|\.php|$)/i.test(u.pathname);
     if (!playerLike && !nextKey) return null;
-    return { mediaKey, nextKey, next };
+    return { mediaKey, media, nextKey, next };
   } catch {
     return null;
   }
+}
+
+/**
+ * 包装链接的 v 参数若在多条不同分集间完全相同，说明复制到的链接是「当前播放集」的模板值
+ * （只有 next 分集页面不同）。此时标记为按 next 页面逐集回源解析真实视频源并重建链接，
+ * 否则整批分集都会指向同一集视频。
+ */
+function markRepeatedWrapperMedia(items: ParsedImportItem[]): ParsedImportItem[] {
+  const parsed = items.map((it) =>
+    it.pageUrl ? null : parseWrapperTemplate(it.url)
+  );
+  const groups = new Map<string, number[]>();
+  parsed.forEach((info, i) => {
+    if (!info || !info.media) return;
+    if (!/^https?:\/\//i.test(info.next)) return;
+    const list = groups.get(info.media);
+    if (list) list.push(i);
+    else groups.set(info.media, [i]);
+  });
+  const marked = new Set<number>();
+  for (const idxs of groups.values()) {
+    if (idxs.length < 2) continue;
+    const pages = new Set(
+      idxs.map((i) => normalizeBulkUrl(parsed[i]!.next)).filter(Boolean)
+    );
+    if (pages.size < 2) continue; // 指向同一个页面：确实是同一段视频，不干预
+    for (const i of idxs) marked.add(i);
+  }
+  if (marked.size === 0) return items;
+  return items.map((it, i) => {
+    if (!marked.has(i)) return it;
+    const pageUrl = normalizeBulkUrl(parsed[i]!.next);
+    if (!pageUrl) return it;
+    return { ...it, wrapTemplate: it.url, pageUrl };
+  });
 }
 
 /** 从粘贴内容中找出播放器包装链接模板（分析页 + 查询参数内的视频源） */
@@ -232,6 +270,8 @@ function applyWrapperTemplate(
     siteOrigin = "";
   }
   return items.map((item) => {
+    // 列表项本身已经是完整的播放器包装链接（含 v=与 next=），不能再往模板里套一层
+    if (parseWrapperTemplate(item.url)) return item;
     let pageOrigin = "";
     try {
       pageOrigin = new URL(item.url).origin;
@@ -480,7 +520,7 @@ export function parseBulkImportText(raw: string, baseUrl = ""): ParsedImportItem
     result.push(item);
     if (result.length >= BULK_IMPORT_MAX_ITEMS) break;
   }
-  return result;
+  return markRepeatedWrapperMedia(result);
 }
 
 /** 校验并规范化前端回填的条目（支持用户在预览中修改集数/标题） */
@@ -521,7 +561,7 @@ export function normalizeBulkItems(
     });
     if (result.length >= BULK_IMPORT_MAX_ITEMS) break;
   }
-  return result;
+  return markRepeatedWrapperMedia(result);
 }
 
 export interface BulkImportDetail {

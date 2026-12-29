@@ -128,6 +128,40 @@ test("包装模板拼接带二次转义与长文本包裹时同样生效（不�
   assert.equal(items[0].pageUrl, "https://www.iysdq2.com/vodplay/63381-1-78.html");
 });
 
+test("多条包装链接共用同一个 v 值（只有 next 不同）时标记为按各条页面回源解析", () => {
+  const shared = "https://cdn4.ryplay4.com/20240914/61173_6ad121e7/index.m3u8";
+  const link = (n) =>
+    `https://p.dqplayer.top:8899/player/analysis.php?v=${shared}&next=https://www.iysdq2.com/vodplay/63381-1-${n}.html`;
+  const html =
+    '<ul class="anthology-list-play size">' +
+    `<li class="box border"><a class="hide cor4" href="${link(2)}"><span>第02集</span></a></li>` +
+    `<li class="box border"><a class="hide cor4" href="${link(1)}"><span>第01集</span></a></li>` +
+    "</ul>";
+  const items = parseBulkImportText(html);
+  assert.equal(items.length, 2);
+  assert.equal(items[0].no, 2);
+  assert.equal(items[0].wrapTemplate, link(2));
+  assert.equal(items[0].pageUrl, "https://www.iysdq2.com/vodplay/63381-1-2.html");
+  assert.equal(items[1].wrapTemplate, link(1));
+  assert.equal(items[1].pageUrl, "https://www.iysdq2.com/vodplay/63381-1-1.html");
+
+  // v 各不相同（正常逐集链接）不触发页面回源
+  const distinct = parseBulkImportText(
+    [
+      `https://p.dqplayer.top:8899/player/analysis.php?v=https://cdn4.ryplay4.com/20240914/61162_a/index.m3u8&next=https://www.iysdq2.com/vodplay/63381-1-2.html 第1集`,
+      `https://p.dqplayer.top:8899/player/analysis.php?v=https://cdn4.ryplay4.com/20240914/61163_b/index.m3u8&next=https://www.iysdq2.com/vodplay/63381-1-3.html 第2集`,
+    ].join("\n")
+  );
+  assert.equal(distinct.length, 2);
+  assert.equal(distinct[0].pageUrl, undefined);
+  assert.equal(distinct[1].pageUrl, undefined);
+
+  // 单条链接（无对比对象）保持原样，直接使用 v
+  const single = parseBulkImportText(link(1));
+  assert.equal(single.length, 1);
+  assert.equal(single[0].pageUrl, undefined);
+});
+
 test("模板与列表来源站不同源时不拼接，仅按站点地址解析页面链接", () => {
   const raw =
     "https://p.dqplayer.top:8899/player/analysis.php?v=https://cdn4.ryplay4.com/20240914/61162_d5e228fa/index.m3u8&next=https://www.iysdq2.com\n" +
