@@ -22,6 +22,7 @@ import {
 import {
   extractMacPageTitle,
   fetchHtmlDocument,
+  fetchHtmlDocumentDetail,
   parseMacPlayerPage,
   type MacPlayerPageInfo,
 } from "@/lib/server/video-source";
@@ -33,6 +34,8 @@ export interface ExpandedCollectionPage {
   collectionTitle: string;
   coverUrl: string;
   items: ParsedImportItem[];
+  /** 未能展开时的原因（用于后台错误提示与排查） */
+  reason?: string;
 }
 
 export interface ExpandedCollectionPages extends ExpandedCollectionPage {
@@ -113,10 +116,18 @@ export async function expandCollectionPage(
     items: [],
   };
   const pageUrl = normalizeBulkUrl(inputUrl);
-  if (!pageUrl || !isExpandablePageUrl(pageUrl)) return empty;
+  if (!pageUrl || !isExpandablePageUrl(pageUrl)) {
+    return { ...empty, reason: "链接不是可识别的播放页地址" };
+  }
 
-  const doc = await fetchHtmlDocument(pageUrl);
-  if (!doc) return empty;
+  const fetched = await fetchHtmlDocumentDetail(pageUrl);
+  const doc = fetched.doc;
+  if (!doc) {
+    return {
+      ...empty,
+      reason: `入口页抓取失败${fetched.error ? `：${fetched.error}` : ""}`,
+    };
+  }
   const finalUrl = normalizeBulkUrl(doc.url) || pageUrl;
   const own = parseMacPlayerPage(doc.html, finalUrl);
   const episodeLinks = extractCollectionEpisodes(doc.html, finalUrl);
@@ -132,7 +143,15 @@ export async function expandCollectionPage(
 
   // 非合集页：入口本身就是 macCMS 播放页时按单集处理
   if (episodeLinks.length === 0) {
-    if (!own) return empty;
+    if (!own) {
+      const pageTitle = extractMacPageTitle(doc.html);
+      return {
+        ...empty,
+        reason: `入口页可访问（${doc.html.length} 字符${
+          pageTitle ? `，标题：${pageTitle.slice(0, 40)}` : ""
+        }），但页面中没有选集列表，也没有 macCMS 播放数据`,
+      };
+    }
     const item = buildEpisodeItem({
       epUrl: finalUrl,
       anchorTitle: own.nid ? padNo(own.nid) : "",
@@ -201,17 +220,27 @@ export async function expandCollectionPages(
   const results = await mapLimit(urls, 3, async (url) => {
     try {
       return await expandCollectionPage(url);
-    } catch {
-      return null;
+    } catch (e) {
+      return {
+        expanded: false,
+        collectionTitle: "",
+        coverUrl: "",
+        items: [],
+        reason: `展开异常：${e instanceof Error ? e.message : String(e)}`,
+      };
     }
   });
   const items: ParsedImportItem[] = [];
   const seen = new Set<string>();
   let collectionTitle = "";
   let coverUrl = "";
+  let reason = "";
   let pages = 0;
   for (const res of results) {
-    if (!res || !res.expanded || res.items.length === 0) continue;
+    if (!res || !res.expanded || res.items.length === 0) {
+      if (!reason && res?.reason) reason = res.reason;
+      continue;
+    }
     pages += 1;
     if (!collectionTitle && res.collectionTitle) collectionTitle = res.collectionTitle;
     if (!coverUrl && res.coverUrl) coverUrl = res.coverUrl;
@@ -230,6 +259,7 @@ export async function expandCollectionPages(
     items,
     pages,
     total: urls.length,
+    ...(items.length > 0 ? {} : { reason }),
   };
 }
 

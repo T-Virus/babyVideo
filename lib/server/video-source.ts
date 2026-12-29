@@ -47,9 +47,23 @@ const MAX_COVER_BYTES = 5 * 1024 * 1024;
 function baseHeaders(extra: Record<string, string> = {}): Record<string, string> {
   return {
     "User-Agent": DESKTOP_UA,
+    Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
     "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.6",
     ...extra,
   };
+}
+
+function describeFetchError(e: unknown): string {
+  if (e instanceof Error) {
+    const name = e.name || "";
+    if (name === "TimeoutError" || name === "AbortError") return "请求超时";
+    const cause = (e as { cause?: { code?: string; message?: string } }).cause;
+    if (cause?.code) {
+      return cause.message ? `${cause.code}（${cause.message}）` : cause.code;
+    }
+    return e.message || name || "未知错误";
+  }
+  return String(e);
 }
 
 function fetchWithTimeout(
@@ -915,46 +929,75 @@ export function parseMacPlayerPage(html: string, pageUrl: string): MacPlayerPage
   };
 }
 
-/** 抓取外站 HTML 文档（限制大小与超时，带桌面 UA 与来源站 Referer） */
-export async function fetchHtmlDocument(
+export interface HtmlFetchDetail {
+  doc: { html: string; url: string } | null;
+  status?: number;
+  /** 抓取失败原因（超时 / HTTP 状态码 / 非 HTML / 内容为空等），用于向后台暴露诊断信息 */
+  error?: string;
+}
+
+/** 抓取外站 HTML 并附带失败原因（网络错误与 5xx/429 自动重试一次） */
+export async function fetchHtmlDocumentDetail(
   rawUrl: string,
   timeoutMs = 10000
-): Promise<{ html: string; url: string } | null> {
+): Promise<HtmlFetchDetail> {
   const url = absUrl(rawUrl, rawUrl);
-  if (!url) return null;
+  if (!url) return { doc: null, error: "链接不合法" };
   let origin = "";
   try {
     origin = `${new URL(url).origin}/`;
   } catch {
     origin = "";
   }
-  let res: Response;
-  try {
-    res = await fetchWithTimeout(
-      url,
-      { headers: baseHeaders(origin ? { Referer: origin } : {}) },
-      timeoutMs
-    );
-  } catch {
-    return null;
+  const headers = baseHeaders(origin ? { Referer: origin } : {});
+  let lastStatus: number | undefined;
+  let lastErr = "";
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    if (attempt > 0) await new Promise((r) => setTimeout(r, 400));
+    let res: Response;
+    try {
+      res = await fetchWithTimeout(url, { headers }, timeoutMs);
+    } catch (e) {
+      lastErr = describeFetchError(e);
+      continue;
+    }
+    lastStatus = res.status;
+    if (!res.ok) {
+      await res.body?.cancel().catch(() => {});
+      lastErr = `HTTP ${res.status}`;
+      if (res.status === 429 || res.status >= 500) continue;
+      return { doc: null, status: res.status, error: lastErr };
+    }
+    const ct = (res.headers.get("content-type") || "").toLowerCase();
+    if (
+      ct &&
+      !ct.includes("text/html") &&
+      !ct.includes("application/xhtml") &&
+      !ct.includes("text/plain")
+    ) {
+      await res.body?.cancel().catch(() => {});
+      return {
+        doc: null,
+        status: res.status,
+        error: `返回的不是 HTML 页面（Content-Type: ${ct}）`,
+      };
+    }
+    const buf = await readLimited(res, MAX_HTML_BYTES);
+    if (buf.length === 0) {
+      lastErr = "返回内容为空";
+      continue;
+    }
+    return { doc: { html: buf.toString("utf8"), url: res.url || url }, status: res.status };
   }
-  if (!res.ok) {
-    await res.body?.cancel().catch(() => {});
-    return null;
-  }
-  const ct = (res.headers.get("content-type") || "").toLowerCase();
-  if (
-    ct &&
-    !ct.includes("text/html") &&
-    !ct.includes("application/xhtml") &&
-    !ct.includes("text/plain")
-  ) {
-    await res.body?.cancel().catch(() => {});
-    return null;
-  }
-  const buf = await readLimited(res, MAX_HTML_BYTES);
-  if (buf.length === 0) return null;
-  return { html: buf.toString("utf8"), url: res.url || url };
+  return { doc: null, status: lastStatus, error: lastErr || "请求失败" };
+}
+
+/** 抓取外站 HTML 文档（限制大小与超时，带桌面 UA 与来源站 Referer） */
+export async function fetchHtmlDocument(
+  rawUrl: string,
+  timeoutMs = 10000
+): Promise<{ html: string; url: string } | null> {
+  return (await fetchHtmlDocumentDetail(rawUrl, timeoutMs)).doc;
 }
 
 function parsePage(html: string, baseUrl: string): ParsedPage {

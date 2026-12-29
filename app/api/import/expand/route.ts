@@ -53,7 +53,11 @@ export async function POST(req: Request) {
   }
   const result = await expandCollectionPages(inputs);
   if (!result.expanded || result.items.length === 0) {
-    return fail("未能从该页面识别出合集分集列表（仅支持带剧集列表的采集站播放页）", 400);
+    const reason = result.reason ? `：${result.reason}` : "";
+    return fail(
+      `未能从该页面识别出合集分集列表${reason}（仅支持带剧集列表的采集站播放页）`,
+      400
+    );
   }
   return ok(result);
 }
