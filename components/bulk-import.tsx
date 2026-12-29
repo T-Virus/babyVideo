@@ -11,10 +11,11 @@ import {
 } from "@/lib/data";
 import {
   assignBulkImportNumbers,
+  extractUrlLines,
   inferCollectionTitle,
-  isExpandablePageUrl,
   parseBulkImportText,
   type BulkImportJobSnapshot,
+  type BulkImportMode,
   type BulkImportResult,
   type ParsedImportItem,
 } from "@/lib/bulk-import";
@@ -26,6 +27,35 @@ import { SelectMenu } from "@/components/select-menu";
 
 const ZONES: Zone[] = ["启蒙", "探索", "进阶"];
 const PACES: Pace[] = ["极慢", "慢", "正常"];
+
+const MODES: Array<{ id: BulkImportMode; emoji: string; label: string; desc: string }> = [
+  {
+    id: "collection",
+    emoji: "📺",
+    label: "合集页链接",
+    desc: "粘贴采集站合集/播放页链接，自动展开该页下全部分集并逐集解析真实视频源",
+  },
+  {
+    id: "html",
+    emoji: "🧩",
+    label: "剧集列表 HTML",
+    desc: "粘贴剧集列表源码（CCTV / 采集站列表 / 长文本包裹），可另填包装链接模板与站点地址",
+  },
+  {
+    id: "lines",
+    emoji: "📝",
+    label: "逐行链接",
+    desc: "每行一条播放页 / analysis.php 包装链接 / 视频直链，可在链接前写标题",
+  },
+];
+
+const MODE_HINTS: Record<BulkImportMode, string> = {
+  collection:
+    "解析时会实际访问采集站：先抓取合集页剧集列表，再逐集读取真实视频源并生成 analysis.php 包装链接，耗时取决于集数。",
+  html: "从 HTML 中提取链接、标题、集数、剧名与封面图；填写包装链接模板时会把列表里的相对链接逐条拼进模板，导入时再逐集回源解析真实视频源。",
+  lines:
+    "从每行中提取链接与标题；同一 v 参数的包装链接会按各自的 next 页面回源解析，避免所有分集都指向同一集。",
+};
 
 type BulkImportStart = {
   jobId: string;
@@ -62,7 +92,11 @@ export function BulkImportModal({
     [episodes]
   );
 
-  const [raw, setRaw] = useState("");
+  const [mode, setMode] = useState<BulkImportMode>("collection");
+  const [collectionRaw, setCollectionRaw] = useState("");
+  const [htmlRaw, setHtmlRaw] = useState("");
+  const [linesRaw, setLinesRaw] = useState("");
+  const [template, setTemplate] = useState("");
   const [baseUrl, setBaseUrl] = useState("");
   const [items, setItems] = useState<ParsedImportItem[]>([]);
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -93,50 +127,117 @@ export function BulkImportModal({
     };
   }, []);
 
-  const doParse = async (text = raw, base = baseUrl) => {
-    const seq = ++parseSeqRef.current;
-    const parsed = parseBulkImportText(text, base);
+  const activeText =
+    mode === "collection" ? collectionRaw : mode === "html" ? htmlRaw : linesRaw;
+  const setActiveText = (value: string) => {
+    if (mode === "collection") setCollectionRaw(value);
+    else if (mode === "html") setHtmlRaw(value);
+    else setLinesRaw(value);
+  };
+
+  const switchMode = (next: BulkImportMode) => {
+    if (next === mode) return;
+    // 切换方式时中止进行中的解析，清空上一方式的预览结果（各方式已输入的内容保留）
+    parseSeqRef.current += 1;
+    setMode(next);
+    setItems([]);
+    setSelected(new Set());
+    setParseErr("");
+    setExpanding(false);
     setErr("");
-    if (parsed.length === 0) {
-      setExpanding(false);
+  };
+
+  const doParse = async (override?: {
+    mode?: BulkImportMode;
+    text?: string;
+    base?: string;
+    template?: string;
+  }) => {
+    // 粘贴等场景下 state 尚未更新，允许直接传入当前内容
+    const m = override?.mode ?? mode;
+    const text = (
+      override?.text ?? (m === "collection" ? collectionRaw : m === "html" ? htmlRaw : linesRaw)
+    ).trim();
+    const base = (override?.base ?? baseUrl).trim();
+    const tpl = (override?.template ?? template).trim();
+    const seq = ++parseSeqRef.current;
+    setErr("");
+
+    if (!text) {
       setItems([]);
       setSelected(new Set());
       setParseErr(
-        "未识别到有效视频链接，请粘贴包含链接的 HTML 片段（<dd> / <a href>）或逐行链接；含 /vodplay/... 这类相对链接时请在开头附上播放器包装链接模板（如 analysis.php?v=<m3u8>&next=https://站点）或填写站点地址"
+        m === "collection"
+          ? "请粘贴至少一条合集/播放页链接（如 https://www.iysdq2.com/vodplay/179837-1-1.html）"
+          : m === "html"
+          ? "请粘贴剧集列表 HTML 源码"
+          : "请逐行粘贴视频链接或播放器包装链接"
       );
       return;
     }
-    setParseErr("");
-    // 单条普通网页链接：可能是采集站合集播放页，自动抓取该页下全部分集并生成逐集包装链接
-    if (parsed.length === 1 && isExpandablePageUrl(parsed[0].url)) {
+
+    if (m === "collection") {
+      const urls = extractUrlLines(text);
+      if (urls.length === 0) {
+        setItems([]);
+        setSelected(new Set());
+        setParseErr("未识别到合集页链接，请粘贴以 http(s):// 开头的合集/播放页链接");
+        return;
+      }
+      setParseErr("");
       setExpanding(true);
       let expandedItems: ParsedImportItem[] | null = null;
       let expandedTitle = "";
+      let expandErr = "";
       try {
         const data = await apiRequest<{
           expanded: boolean;
           collectionTitle: string;
           items: ParsedImportItem[];
-        }>("/api/import/expand", apiJson("POST", { url: parsed[0].url }));
+        }>("/api/import/expand", apiJson("POST", { urls }));
         if (seq === parseSeqRef.current && data.expanded && Array.isArray(data.items) && data.items.length > 0) {
           expandedItems = data.items;
           expandedTitle = data.collectionTitle || "";
         }
-      } catch {
-        // 不是合集页或站点不可访问：按普通链接继续
+      } catch (e) {
+        expandErr =
+          e instanceof Error && e.message
+            ? e.message
+            : "采集分集失败，请检查链接是否可访问或稍后重试";
       } finally {
         if (seq === parseSeqRef.current) setExpanding(false);
       }
       if (seq !== parseSeqRef.current) return;
-      if (expandedItems) {
-        setItems(expandedItems);
-        setSelected(new Set(expandedItems.map((i) => i.url)));
-        setNewTitle(expandedTitle || inferCollectionTitle(expandedItems));
+      if (!expandedItems) {
+        setItems([]);
+        setSelected(new Set());
+        setParseErr(
+          expandErr ||
+            "未能从该页面识别出合集分集列表，请确认链接是带剧集列表的合集/播放页，或改用「剧集列表 HTML / 逐行链接」方式"
+        );
         return;
       }
-    } else {
-      setExpanding(false);
+      setItems(expandedItems);
+      setSelected(new Set(expandedItems.map((i) => i.url)));
+      setNewTitle(expandedTitle || inferCollectionTitle(expandedItems));
+      return;
     }
+
+    const parsed =
+      m === "lines"
+        ? parseBulkImportText(text, base, { linesOnly: true })
+        : parseBulkImportText(text, base, { template: tpl });
+    if (parsed.length === 0) {
+      setItems([]);
+      setSelected(new Set());
+      setParseErr(
+        m === "html"
+          ? "未识别到有效视频链接：请粘贴包含链接的 HTML 片段（<dd> / <a href> / 长文本包裹）；相对链接请填写站点地址或包装链接模板"
+          : "未识别到有效链接：请每行输入一条链接（播放页 / analysis.php 包装链接 / m3u8、mp4 直链）；相对链接请填写站点地址"
+      );
+      return;
+    }
+    setParseErr("");
     setItems(parsed);
     setSelected(new Set(parsed.map((i) => i.url)));
     setNewTitle(inferCollectionTitle(parsed));
@@ -313,7 +414,7 @@ export function BulkImportModal({
       subtitle={
         result
           ? `已写入合集「${result.collection.title}」`
-          : "粘贴页面列表 HTML 或逐行视频/播放器链接，自动提取链接、标题、集数与封面，一键录入"
+          : "选择导入方式并填写对应内容，自动提取链接、标题、集数与封面，预览后一键录入"
       }
       size="xl"
       onClose={onClose}
@@ -398,52 +499,186 @@ export function BulkImportModal({
               </div>
             </div>
           )}
-          <Section step="1" title="粘贴原始内容" hint="支持长文本包裹与 HTML 列表">
-            <textarea
-              value={raw}
-              onChange={(e) => {
-                setRaw(e.target.value);
-                setParseErr("");
-              }}
-              onPaste={(e) => {
-                const text = e.clipboardData.getData("text");
-                setTimeout(() => {
-                  void doParse(text || raw, baseUrl);
-                }, 50);
-              }}
-              rows={5}
-              placeholder={'可直接粘贴合集播放页链接（如 https://www.iysdq2.com/vodplay/179837-1-1.html），系统会自动采集该页下全部分集并生成逐集 analysis.php 包装链接；也支持 @long-text:"<div class..." <long_text_quote>... 这类原文、包装链接模板 + /vodplay/... 剧集列表、或逐行链接'}
-              className={`${fieldCls} !mt-0 font-mono text-[11px] resize-y break-all`}
-            />
-            <div className="mt-2.5">
-              <label className="text-[11px] font-bold text-slate-500">
-                站点地址（可选，用于补全 /vodplay/... 这类相对链接；粘贴了包装链接模板时可自动识别，无需填写）
-              </label>
-              <input
-                value={baseUrl}
-                onChange={(e) => setBaseUrl(e.target.value)}
-                onBlur={(e) => {
-                  if (raw.trim()) {
-                    void doParse(raw, e.target.value);
-                  }
-                }}
-                placeholder="https://www.iysdq2.com"
-                className={`${fieldCls} !mt-1 font-mono text-[11px]`}
-              />
+          <Section step="1" title="导入方式与内容" hint="选择方式后填写对应参数">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 mb-3.5">
+              {MODES.map((opt) => {
+                const active = mode === opt.id;
+                return (
+                  <label
+                    key={opt.id}
+                    className={`flex items-start gap-2.5 rounded-xl border p-3 cursor-pointer transition ${
+                      active
+                        ? "border-blue-400 bg-blue-50/70 ring-1 ring-blue-200"
+                        : "border-slate-200 bg-white hover:border-slate-300"
+                    }`}
+                  >
+                    <input
+                      type="radio"
+                      name="bulk-import-mode"
+                      value={opt.id}
+                      checked={active}
+                      onChange={() => switchMode(opt.id)}
+                      className="mt-0.5 accent-blue-500"
+                    />
+                    <span className="min-w-0">
+                      <span className="block text-xs font-extrabold text-slate-700">
+                        {opt.emoji} {opt.label}
+                      </span>
+                      <span className="block text-[11px] text-slate-400 leading-snug mt-0.5">
+                        {opt.desc}
+                      </span>
+                    </span>
+                  </label>
+                );
+              })}
             </div>
+
+            {mode === "collection" && (
+              <div>
+                <label className="text-[11px] font-bold text-slate-500">
+                  合集/播放页链接（每行一条，最多 10 条）
+                </label>
+                <textarea
+                  value={collectionRaw}
+                  onChange={(e) => {
+                    setCollectionRaw(e.target.value);
+                    setParseErr("");
+                  }}
+                  onPaste={(e) => {
+                    const text = e.clipboardData.getData("text");
+                    setTimeout(() => {
+                      void doParse({ text: text || collectionRaw });
+                    }, 50);
+                  }}
+                  rows={5}
+                  placeholder={
+                    "https://www.iysdq2.com/vodplay/179837-1-1.html\n每行粘贴一条合集或播放页链接，系统会自动抓取该页剧集列表并逐集生成 analysis.php 包装链接"
+                  }
+                  className={`${fieldCls} !mt-1 font-mono text-[11px] resize-y break-all`}
+                />
+              </div>
+            )}
+
+            {mode === "html" && (
+              <div className="space-y-2.5">
+                <div>
+                  <label className="text-[11px] font-bold text-slate-500">
+                    剧集列表 HTML / 长文本
+                  </label>
+                  <textarea
+                    value={htmlRaw}
+                    onChange={(e) => {
+                      setHtmlRaw(e.target.value);
+                      setParseErr("");
+                    }}
+                    onPaste={(e) => {
+                      const text = e.clipboardData.getData("text");
+                      setTimeout(() => {
+                        void doParse({ text: text || htmlRaw });
+                      }, 50);
+                    }}
+                    rows={5}
+                    placeholder={
+                      '可直接粘贴 @long-text:"..." <long_text_quote>...</long_text_quote> 包裹的列表 HTML，也支持 <ul class="anthology-list-play"> 剧集列表、CCTV <dd> 卡片列表等'
+                    }
+                    className={`${fieldCls} !mt-1 font-mono text-[11px] resize-y break-all`}
+                  />
+                </div>
+                <div>
+                  <label className="text-[11px] font-bold text-slate-500">
+                    播放器包装链接模板（可选，会把列表里的相对链接逐条拼进 next 参数）
+                  </label>
+                  <input
+                    value={template}
+                    onChange={(e) => {
+                      setTemplate(e.target.value);
+                      setParseErr("");
+                    }}
+                    onBlur={(e) => {
+                      if (htmlRaw.trim()) {
+                        void doParse({ template: e.target.value });
+                      }
+                    }}
+                    placeholder="https://p.dqplayer.top:8899/player/analysis.php?v=<m3u8>&next=https://www.iysdq2.com"
+                    className={`${fieldCls} !mt-1 font-mono text-[11px]`}
+                  />
+                </div>
+                <div>
+                  <label className="text-[11px] font-bold text-slate-500">
+                    站点地址（可选，用于补全 /vodplay/... 这类相对链接；填了包装模板时可自动识别，无需填写）
+                  </label>
+                  <input
+                    value={baseUrl}
+                    onChange={(e) => setBaseUrl(e.target.value)}
+                    onBlur={(e) => {
+                      if (htmlRaw.trim()) {
+                        void doParse({ base: e.target.value });
+                      }
+                    }}
+                    placeholder="https://www.iysdq2.com"
+                    className={`${fieldCls} !mt-1 font-mono text-[11px]`}
+                  />
+                </div>
+              </div>
+            )}
+
+            {mode === "lines" && (
+              <div className="space-y-2.5">
+                <div>
+                  <label className="text-[11px] font-bold text-slate-500">
+                    链接列表（每行一条，可在链接前写标题）
+                  </label>
+                  <textarea
+                    value={linesRaw}
+                    onChange={(e) => {
+                      setLinesRaw(e.target.value);
+                      setParseErr("");
+                    }}
+                    onPaste={(e) => {
+                      const text = e.clipboardData.getData("text");
+                      setTimeout(() => {
+                        void doParse({ text: text || linesRaw });
+                      }, 50);
+                    }}
+                    rows={5}
+                    placeholder={
+                      "第01集 https://p.dqplayer.top:8899/player/analysis.php?v=...&next=...\nhttps://www.iysdq2.com/vodplay/179837-1-2.html\nhttps://cdn.example.com/video/index.m3u8"
+                    }
+                    className={`${fieldCls} !mt-1 font-mono text-[11px] resize-y break-all`}
+                  />
+                </div>
+                <div>
+                  <label className="text-[11px] font-bold text-slate-500">
+                    站点地址（可选，用于补全 /vodplay/... 这类相对链接）
+                  </label>
+                  <input
+                    value={baseUrl}
+                    onChange={(e) => setBaseUrl(e.target.value)}
+                    onBlur={(e) => {
+                      if (linesRaw.trim()) {
+                        void doParse({ base: e.target.value });
+                      }
+                    }}
+                    placeholder="https://www.iysdq2.com"
+                    className={`${fieldCls} !mt-1 font-mono text-[11px]`}
+                  />
+                </div>
+              </div>
+            )}
+
             <div className="mt-2.5 flex flex-wrap items-center gap-2.5">
               <button
                 type="button"
                 onClick={() => {
                   void doParse();
                 }}
-                disabled={!raw.trim() || expanding}
+                disabled={!activeText.trim() || expanding}
                 className="h-9 px-4 rounded-xl bg-blue-500 text-white text-xs font-bold hover:bg-blue-600 disabled:opacity-50 transition"
               >
-                {expanding ? "⏳ 正在采集分集…" : "🔍 解析链接"}
+                {expanding ? "⏳ 正在采集分集…" : mode === "collection" ? "🔍 采集分集" : "🔍 解析链接"}
               </button>
               <span className="text-[11px] text-slate-400 flex-1 min-w-[180px]">
-                自动识别链接、标题、第几集、剧名与封面图；粘贴单条采集站合集/播放页链接时会自动抓取该页下全部分集并生成逐集包装链接；粘贴「包装链接模板 + 剧集列表 HTML」时会自动把相对链接拼进 next 参数。
+                {MODE_HINTS[mode]}
               </span>
               {parseErr && <span className="text-xs font-bold text-red-500">{parseErr}</span>}
             </div>

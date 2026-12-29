@@ -1796,6 +1796,15 @@ test("采集站合集页链接：自动采集该页全部分集并生成逐集�
       `&tittle=${encodeURIComponent("动漫《测试合集》第02集在线观看")}`
   );
 
+  const expandRaw = await req("/api/import/expand", {
+    method: "POST",
+    headers: { ...adminHeaders(), "X-Forwarded-For": "127.0.0.9" },
+    body: { raw: `合集 ${cctvMockBase}/maccoll/1.html` },
+  });
+  assert.equal(expandRaw.status, 200);
+  assert.equal(expandRaw.json.data.expanded, true);
+  assert.equal(expandRaw.json.data.items.length, 2);
+
   // 直接粘贴合集页链接调用批量导入：自动展开并逐集入库
   const r = await req("/api/import/bulk", {
     method: "POST",
@@ -1830,6 +1839,89 @@ test("采集站合集页链接：自动采集该页全部分集并生成逐集�
     assert.equal(res.status, 200);
     assert.match(await res.text(), /#EXTM3U/);
   }
+});
+
+test("批量导入按导入方式解析：逐行链接模式与剧集列表 HTML（模板独立传入）模式", async () => {
+  const colMeta = {
+    cat: ["emotion"],
+    zones: ["启蒙"],
+    minAge: 12,
+    maxAge: 72,
+  };
+  // 本用例单独使用一个来源 IP，避免额外写请求占用共享限流额度影响后续用例
+  const headers = { ...adminHeaders(), "X-Forwarded-For": "127.0.0.9" };
+
+  // 逐行链接模式：每行「标题 + 页面链接」
+  const lines = await req("/api/import/bulk", {
+    method: "POST",
+    headers,
+    body: {
+      mode: "lines",
+      raw: `${cctvMockBase}/macpage/1.html 第01集\n${cctvMockBase}/macpage/2.html 第02集`,
+      newCollection: { title: "逐行模式测试", ...colMeta },
+      resolveVideos: true,
+    },
+  });
+  assert.equal(lines.status, 200);
+  assert.equal(lines.json.data.created, 2);
+  assert.equal(lines.json.data.failed, 0);
+  const lineEps = await req(
+    `/api/episodes?collectionId=${encodeURIComponent(lines.json.data.collection.id)}`
+  );
+  const l1 = lineEps.json.data.find((e) => e.no === 1);
+  const l2 = lineEps.json.data.find((e) => e.no === 2);
+  assert.ok(l1 && l2);
+  assert.equal(l1.videoStream, `${cctvMockBase}/hls/ep/main.m3u8`);
+  assert.equal(l2.videoStream, `${cctvMockBase}/hls/ep2/main.m3u8`);
+
+  // 剧集列表 HTML 模式：包装模板作为独立参数传入 + 相对链接按 baseUrl 补全
+  const template = `${cctvMockBase}/player/analysis.php?v=${cctvMockBase}/hls/ep/main.m3u8&next=${cctvMockBase}`;
+  const html = await req("/api/import/bulk", {
+    method: "POST",
+    headers,
+    body: {
+      mode: "html",
+      raw:
+        '<ul class="anthology-list-play size">' +
+        '<li class="box border"><a class="hide cor4" href="/macpage/1.html"><span>第01集</span></a></li>' +
+        '<li class="box border"><a class="hide cor4" href="/macpage/2.html"><span>第02集</span></a></li>' +
+        "</ul>",
+      template,
+      baseUrl: cctvMockBase,
+      newCollection: { title: "HTML模板模式测试", ...colMeta },
+      resolveVideos: true,
+      skipDuplicates: false,
+    },
+  });
+  assert.equal(html.status, 200);
+  assert.equal(html.json.data.created, 2);
+  assert.equal(html.json.data.failed, 0);
+  const htmlEps = await req(
+    `/api/episodes?collectionId=${encodeURIComponent(html.json.data.collection.id)}`
+  );
+  const h1 = htmlEps.json.data.find((e) => e.no === 1);
+  const h2 = htmlEps.json.data.find((e) => e.no === 2);
+  assert.ok(h1 && h2);
+  assert.equal(h1.videoStream, `${cctvMockBase}/hls/ep/main.m3u8`);
+  assert.equal(h2.videoStream, `${cctvMockBase}/hls/ep2/main.m3u8`);
+  assert.equal(
+    h1.videoUrl,
+    `${cctvMockBase}/player/analysis.php?v=${cctvMockBase}/hls/ep/main.m3u8&next=${cctvMockBase}/macpage/2.html`
+  );
+
+  // 合集页链接模式：内容里没有链接时直接报错
+  const empty = await req("/api/import/bulk", {
+    method: "POST",
+    headers,
+    body: {
+      mode: "collection",
+      raw: "这里没有链接",
+      newCollection: { title: "合集模式空内容", ...colMeta },
+      resolveVideos: true,
+    },
+  });
+  assert.equal(empty.status, 400);
+  assert.match(empty.json.error, /合集/);
 });
 
 test("后台批量删除：分集与合集级联删除，未授权拒绝", async () => {

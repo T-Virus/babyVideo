@@ -14,6 +14,7 @@ import {
   assignBulkImportNumbers,
   BULK_IMPORT_MAX_ITEMS,
   BULK_IMPORT_MAX_RAW,
+  extractUrlLines,
   inferCollectionTitle,
   isExpandablePageUrl,
   normalizeBulkItems,
@@ -21,7 +22,7 @@ import {
   type BulkImportDetail,
   type ParsedImportItem,
 } from "@/lib/bulk-import";
-import { expandCollectionPage } from "@/lib/server/collection-import";
+import { expandCollectionPage, expandCollectionPages } from "@/lib/server/collection-import";
 import {
   createBulkImportJob,
   getBulkImportJob,
@@ -60,19 +61,38 @@ export async function POST(req: Request) {
   if (raw.length > BULK_IMPORT_MAX_RAW) {
     return fail(`粘贴内容过大（上限 ${Math.round(BULK_IMPORT_MAX_RAW / 1024 / 1024)}MB）`);
   }
-  let items: ParsedImportItem[] = Array.isArray(body.items)
-    ? normalizeBulkItems(body.items)
-    : parseBulkImportText(
-        raw,
-        typeof body.baseUrl === "string" ? body.baseUrl.trim() : ""
-      );
-  // 粘贴单条合集/播放页链接（如采集站 /vodplay/179837-1-1.html）：自动展开该页下全部分集
-  if (!Array.isArray(body.items) && items.length === 1 && isExpandablePageUrl(items[0].url)) {
-    try {
-      const expanded = await expandCollectionPage(items[0].url);
-      if (expanded.expanded && expanded.items.length > 0) items = expanded.items;
-    } catch {
-      // 展开失败时保持原单条解析
+  // 导入方式：collection=合集页链接自动展开；html=剧集列表 HTML；lines=逐行链接；
+  // 未传时保持旧行为（自动识别内容，单条普通页面链接尝试展开合集）
+  const mode =
+    body.mode === "collection" || body.mode === "html" || body.mode === "lines"
+      ? body.mode
+      : "";
+  const baseUrl = typeof body.baseUrl === "string" ? body.baseUrl.trim() : "";
+  const template = typeof body.template === "string" ? body.template.trim() : "";
+  let items: ParsedImportItem[] = [];
+  if (Array.isArray(body.items)) {
+    items = normalizeBulkItems(body.items);
+  } else if (mode === "collection") {
+    const urls = extractUrlLines(raw);
+    if (urls.length === 0) return fail("请粘贴至少一条合集/播放页链接（http/https）");
+    const expanded = await expandCollectionPages(urls);
+    if (!expanded.expanded || expanded.items.length === 0) {
+      return fail("未能从该页面识别出合集分集列表（仅支持带剧集列表的采集站播放页）", 400);
+    }
+    items = expanded.items;
+  } else {
+    items = parseBulkImportText(raw, baseUrl, {
+      template,
+      linesOnly: mode === "lines",
+    });
+    // 旧行为兼容：未指定导入方式时，粘贴单条合集/播放页链接自动展开该页下全部分集
+    if (!mode && items.length === 1 && isExpandablePageUrl(items[0].url)) {
+      try {
+        const expanded = await expandCollectionPage(items[0].url);
+        if (expanded.expanded && expanded.items.length > 0) items = expanded.items;
+      } catch {
+        // 展开失败时保持原单条解析
+      }
     }
   }
   if (items.length === 0) return fail("未识别到有效视频链接，请检查粘贴内容");

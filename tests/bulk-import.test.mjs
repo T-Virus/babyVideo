@@ -4,6 +4,7 @@ import {
   assignBulkImportNumbers,
   buildWrapperLink,
   extractCollectionEpisodes,
+  extractUrlLines,
   isExpandablePageUrl,
   isWrapperLinkUrl,
   normalizeBulkUrl,
@@ -223,4 +224,67 @@ test("模板与列表来源站不同源时不拼接，仅按站点地址解析�
   const items = parseBulkImportText(raw);
   assert.equal(items.length, 1);
   assert.equal(items[0].url, "https://tv.cctv.com/2026/03/30/VIDE1.shtml");
+});
+
+test("导入方式：剧集列表 HTML 模式支持把包装模板作为独立参数传入", () => {
+  const template =
+    "https://p.dqplayer.top:8899/player/analysis.php?v=https://cdn4.ryplay4.com/20240914/61162_d5e228fa/index.m3u8" +
+    "&next=https://www.iysdq2.com";
+  const html =
+    '<ul class="anthology-list-play size">' +
+    '<li class="box border"><a class="hide cor4" href="/vodplay/63381-1-2.html"><span>第02集</span></a></li>' +
+    '<li class="box border on ecnav-dt"><a class="hide cor4" href="/vodplay/63381-1-1.html"><span>第01集</span></a></li>' +
+    "</ul>";
+  const items = parseBulkImportText(html, "", { template });
+  assert.equal(items.length, 2);
+  assert.equal(items[0].no, 2);
+  assert.equal(
+    items[0].url,
+    "https://p.dqplayer.top:8899/player/analysis.php?v=https://cdn4.ryplay4.com/20240914/61162_d5e228fa/index.m3u8&next=https://www.iysdq2.com/vodplay/63381-1-2.html"
+  );
+  assert.equal(items[0].wrapTemplate, template);
+  assert.equal(items[0].pageUrl, "https://www.iysdq2.com/vodplay/63381-1-2.html");
+  assert.equal(items[1].no, 1);
+
+  // 模板不是合法包装链接时不生效，回退为按站点地址补全相对链接
+  const fallback = parseBulkImportText(html, "https://www.iysdq2.com", {
+    template: "https://example.com/tpl",
+  });
+  assert.equal(fallback.length, 2);
+  assert.equal(fallback[0].url, "https://www.iysdq2.com/vodplay/63381-1-2.html");
+  assert.equal(fallback[0].wrapTemplate, undefined);
+});
+
+test("导入方式：逐行链接模式按行提取（支持相对链接与标题）", () => {
+  const lines = parseBulkImportText(
+    [
+      "/vodplay/179837-1-2.html 第02集",
+      "https://www.iysdq2.com/vodplay/179837-1-1.html 第01集",
+      `<a href="https://www.iysdq2.com/vodplay/179837-1-3.html">第03集</a>`,
+    ].join("\n"),
+    "https://www.iysdq2.com",
+    { linesOnly: true }
+  );
+  assert.equal(lines.length, 3);
+  assert.equal(lines[0].url, "https://www.iysdq2.com/vodplay/179837-1-2.html");
+  assert.equal(lines[0].no, 2);
+  assert.equal(lines[1].url, "https://www.iysdq2.com/vodplay/179837-1-1.html");
+  assert.equal(lines[1].no, 1);
+  assert.equal(lines[2].url, "https://www.iysdq2.com/vodplay/179837-1-3.html");
+  assert.equal(lines[2].no, 3);
+});
+
+test("合集页链接模式：从多行文本中提取链接并去重", () => {
+  const urls = extractUrlLines(
+    [
+      "合集1 https://www.iysdq2.com/vodplay/179837-1-1.html",
+      "重复 https://www.iysdq2.com/vodplay/179837-1-1.html",
+      "https://www.iysdq2.com/vodplay/63381-1-1.html",
+      "没有链接的行",
+    ].join("\n")
+  );
+  assert.deepEqual(urls, [
+    "https://www.iysdq2.com/vodplay/179837-1-1.html",
+    "https://www.iysdq2.com/vodplay/63381-1-1.html",
+  ]);
 });

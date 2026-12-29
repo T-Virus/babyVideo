@@ -34,6 +34,13 @@ export interface ExpandedCollectionPage {
   items: ParsedImportItem[];
 }
 
+export interface ExpandedCollectionPages extends ExpandedCollectionPage {
+  /** 成功展开的页面数 */
+  pages: number;
+  /** 传入的页面数 */
+  total: number;
+}
+
 async function mapLimit<T, R>(
   items: T[],
   limit: number,
@@ -170,5 +177,57 @@ export async function expandCollectionPage(
     collectionTitle: series,
     coverUrl: cover,
     items: items.map((it) => ({ ...it, coverUrl: it.coverUrl || cover })),
+  };
+}
+
+/**
+ * 展开一个或多个合集/播放页链接（合集页链接模式）：逐页展开后合并去重，
+ * 合集标题与封面取第一个成功展开的页面。
+ */
+export async function expandCollectionPages(
+  inputs: string[]
+): Promise<ExpandedCollectionPages> {
+  const urls: string[] = [];
+  for (const raw of inputs) {
+    const url = normalizeBulkUrl(raw);
+    if (!url || urls.includes(url)) continue;
+    urls.push(url);
+    if (urls.length >= 10) break;
+  }
+  if (urls.length === 0) {
+    return { expanded: false, collectionTitle: "", coverUrl: "", items: [], pages: 0, total: 0 };
+  }
+  const results = await mapLimit(urls, 3, async (url) => {
+    try {
+      return await expandCollectionPage(url);
+    } catch {
+      return null;
+    }
+  });
+  const items: ParsedImportItem[] = [];
+  const seen = new Set<string>();
+  let collectionTitle = "";
+  let coverUrl = "";
+  let pages = 0;
+  for (const res of results) {
+    if (!res || !res.expanded || res.items.length === 0) continue;
+    pages += 1;
+    if (!collectionTitle && res.collectionTitle) collectionTitle = res.collectionTitle;
+    if (!coverUrl && res.coverUrl) coverUrl = res.coverUrl;
+    for (const item of res.items) {
+      if (seen.has(item.url)) continue;
+      seen.add(item.url);
+      items.push(item);
+      if (items.length >= BULK_IMPORT_MAX_ITEMS) break;
+    }
+    if (items.length >= BULK_IMPORT_MAX_ITEMS) break;
+  }
+  return {
+    expanded: items.length > 0,
+    collectionTitle,
+    coverUrl,
+    items,
+    pages,
+    total: urls.length,
   };
 }

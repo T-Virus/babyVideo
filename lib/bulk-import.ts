@@ -23,6 +23,16 @@ export interface ParsedImportItem {
 export const BULK_IMPORT_MAX_RAW = 2 * 1024 * 1024;
 export const BULK_IMPORT_MAX_ITEMS = 300;
 
+/** 批量导入方式：合集页自动展开 / 剧集列表 HTML / 逐行链接 */
+export type BulkImportMode = "collection" | "html" | "lines";
+
+export interface BulkParseOptions {
+  /** 单独填写的播放器包装链接模板（HTML 模式与列表内容分开输入） */
+  template?: string;
+  /** 强制按逐行链接解析：不识别 HTML 标签，不套用内嵌模板（模板需通过 options.template 传入） */
+  linesOnly?: boolean;
+}
+
 const CN_DIGITS: Record<string, number> = {
   零: 0, 〇: 0, 一: 1, 二: 2, 两: 2, 三: 3, 四: 4,
   五: 5, 六: 6, 七: 7, 八: 8, 九: 9,
@@ -619,15 +629,39 @@ function extractAnchorItems(html: string, baseUrl = ""): ParsedImportItem[] {
   return items;
 }
 
-/** 纯文本行提取：支持「标题 URL」或逐行 URL（含播放器包装链接） */
+/** 从多行文本中提取每行第一条 http(s) 链接（用于合集页链接模式，去重、保持顺序） */
+export function extractUrlLines(raw: string, max = 10): string[] {
+  const text = unwrapBulkText(raw);
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const line of text.split(/\r?\n/)) {
+    const s = line.trim();
+    if (!s) continue;
+    const m = s.match(/(?:https?:)?\/\/[^\s<>"'，。；、）)]+/i);
+    if (!m) continue;
+    const url = normalizeBulkUrl(m[0]);
+    if (!url || seen.has(url)) continue;
+    seen.add(url);
+    out.push(url);
+    if (out.length >= max) break;
+  }
+  return out;
+}
+
+/** 纯文本行提取：支持「标题 URL」或逐行 URL（含播放器包装链接与相对链接） */
 function extractPlainItems(text: string, baseUrl = ""): ParsedImportItem[] {
   const items: ParsedImportItem[] = [];
   for (const line of text.split(/\r?\n/)) {
     const s = line.trim();
     if (!s) continue;
     const urlMatch = s.match(/(?:https?:)?\/\/[^\s<>"'，。；、）)]+/i);
-    if (!urlMatch) continue;
-    const url = urlMatch[0];
+    let url = urlMatch ? urlMatch[0] : "";
+    if (!url && baseUrl) {
+      // 逐行链接模式支持 /vodplay/... 这类相对链接（需配合站点地址）
+      const rel = s.match(/(?:^|[\s\t|])(\/[^\s<>"'，。；、）)]+)/);
+      if (rel) url = rel[1];
+    }
+    if (!url) continue;
     const explicit = s.replace(url, " ").replace(/[\t|,-]+/g, " ").trim();
     const meta = queryMeta(normalizeBulkUrl(url, baseUrl));
     const titleText = explicit || meta.title || url.split("/").pop() || url;
@@ -638,18 +672,37 @@ function extractPlainItems(text: string, baseUrl = ""): ParsedImportItem[] {
 }
 
 /** 解析粘贴内容，按 URL 去重，保留最先出现的条目；baseUrl 用于补全相对链接 */
-export function parseBulkImportText(raw: string, baseUrl = ""): ParsedImportItem[] {
-  const template = findWrapperTemplate(raw);
+export function parseBulkImportText(
+  raw: string,
+  baseUrl = "",
+  options: BulkParseOptions = {}
+): ParsedImportItem[] {
+  const inlineTemplate = findWrapperTemplate(raw);
+  const explicitRaw = (options.template || "").trim();
+  const explicitTemplate = explicitRaw
+    ? normalizeBulkUrl(explicitRaw) || findWrapperTemplate(explicitRaw)
+    : "";
+  const validExplicit =
+    explicitTemplate && parseWrapperTemplate(explicitTemplate) ? explicitTemplate : "";
+  const template = validExplicit || (options.linesOnly ? "" : inlineTemplate);
   const text = unwrapBulkText(raw);
   if (!text.trim()) return [];
   // 未填站点地址时，可从包装模板的 next 参数推导来源站（如 next=https://www.iysdq2.com）
   const base = baseUrl.trim() || (template ? wrapperTemplateBase(template) : "");
-  const dd = extractDdItems(text, base);
-  const candidates = dd.length > 0 ? dd : extractAnchorItems(text, base);
-  let list = candidates.length > 0 ? candidates : extractPlainItems(text, base);
-  // 粘贴内容同时含包装链接模板与列表：为每条列表链接拼出逐集包装地址
-  if (template && candidates.length > 0) {
-    list = applyWrapperTemplate(list, template, base);
+  let list: ParsedImportItem[];
+  if (options.linesOnly) {
+    list = extractPlainItems(text, base);
+    if (validExplicit && list.length > 0) {
+      list = applyWrapperTemplate(list, validExplicit, base);
+    }
+  } else {
+    const dd = extractDdItems(text, base);
+    const candidates = dd.length > 0 ? dd : extractAnchorItems(text, base);
+    list = candidates.length > 0 ? candidates : extractPlainItems(text, base);
+    // 同时含包装模板与列表：为每条列表链接拼出逐集包装地址
+    if (template && (candidates.length > 0 || validExplicit)) {
+      list = applyWrapperTemplate(list, template, base);
+    }
   }
   const seen = new Set<string>();
   const result: ParsedImportItem[] = [];
