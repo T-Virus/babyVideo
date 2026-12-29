@@ -59,7 +59,10 @@ export async function POST(req: Request) {
   }
   const items = Array.isArray(body.items)
     ? normalizeBulkItems(body.items)
-    : parseBulkImportText(raw);
+    : parseBulkImportText(
+        raw,
+        typeof body.baseUrl === "string" ? body.baseUrl.trim() : ""
+      );
   if (items.length === 0) return fail("未识别到有效视频链接，请检查粘贴内容");
   if (items.length > BULK_IMPORT_MAX_ITEMS) {
     return fail(`单次最多导入 ${BULK_IMPORT_MAX_ITEMS} 条`);

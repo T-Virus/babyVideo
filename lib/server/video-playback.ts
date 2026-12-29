@@ -22,6 +22,26 @@ function originOf(raw: string): string {
   }
 }
 
+/** 播放器包装链接（如 dqplayer `?v=<m3u8>&next=<来源页>`）的来源页 Origin 作 Referer */
+function wrapperRefererOf(raw: string): string {
+  try {
+    const u = new URL(raw);
+    for (const key of ["next", "ref", "referer", "referrer"]) {
+      const value = u.searchParams.get(key) || "";
+      if (/^https?:\/\//i.test(value)) {
+        try {
+          return `${new URL(value).origin}/`;
+        } catch {
+          // ignore
+        }
+      }
+    }
+  } catch {
+    // ignore
+  }
+  return "";
+}
+
 export async function handleEpisodeVideo(req: Request, id: string): Promise<Response> {
   const ep = getEpisode(id);
   if (!ep) return fail("分集不存在", 404);
@@ -39,12 +59,17 @@ export async function handleEpisodeVideo(req: Request, id: string): Promise<Resp
     if (platform && platform !== "generic") {
       return platformReferer(platform, ep.videoUrl || stream);
     }
-    return originOf(ep.videoUrl || "") || originOf(stream);
+    // 包装链接的 next 参数是来源播放页，优先用其 Origin；否则退回包装页 / 流自身 Origin
+    return (
+      wrapperRefererOf(ep.videoUrl || "") ||
+      originOf(ep.videoUrl || "") ||
+      originOf(stream)
+    );
   };
 
   if (kind === "direct" || kind === "hls") {
-    // 平台解析出的 HLS 源保存在 videoStream，videoUrl 保留原始页面链接
-    const stream = kind === "hls" ? ep.videoStream || ep.videoUrl : ep.videoUrl;
+    // 平台/包装链接解析出的源保存在 videoStream，videoUrl 保留原始链接
+    const stream = ep.videoStream || ep.videoUrl;
     return proxyRemote(stream, req, refererFor(stream));
   }
 

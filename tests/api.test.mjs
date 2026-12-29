@@ -865,6 +865,102 @@ test("外链播放：优先复用已保存源并回写缓存，防盗链自动�
   assert.match(dead.json.error, /未能从该网页解析出视频源/);
 });
 
+test("播放器包装链接（analysis.php?v=<m3u8>）：直接取参数内视频源、来源页作 Referer 并可代理播放", async (t) => {
+  let wrapperHits = 0;
+  const referers = [];
+  const upstream = http.createServer((rq, rs) => {
+    const u = new URL(rq.url, "http://local");
+    const p = u.pathname;
+    if (p === "/player/analysis.php" || p === "/player/") {
+      wrapperHits += 1;
+      rs.setHeader("Content-Type", "text/html; charset=utf-8");
+      rs.end("<!doctype html><html><body>player shell</body></html>");
+      return;
+    }
+    if (p === "/wplay/index.m3u8") {
+      referers.push(rq.headers.referer || "");
+      rs.setHeader("Content-Type", "application/vnd.apple.mpegurl");
+      rs.end("#EXTM3U\n#EXT-X-VERSION:3\n#EXTINF:4.000000,\nseg.ts\n#EXT-X-ENDLIST\n");
+      return;
+    }
+    if (p === "/wplay/seg.ts") {
+      referers.push(rq.headers.referer || "");
+      rs.setHeader("Content-Type", "video/mp2t");
+      rs.end("WRAP-TS");
+      return;
+    }
+    rs.statusCode = 404;
+    rs.end("not found");
+  });
+  await new Promise((resolve) => upstream.listen(0, "127.0.0.1", resolve));
+  const up = `http://127.0.0.1:${upstream.address().port}`;
+  t.after(() => new Promise((resolve) => upstream.close(resolve)));
+
+  const tittle = encodeURIComponent("动漫《微观小世界》第01集在线观看");
+  const wrapperUrl =
+    `${up}/player/analysis.php?v=${up}/wplay/index.m3u8` +
+    `&next=https://www.iysdq2.com/vodplay/63381-1-2.html&tittle=${tittle}`;
+
+  const resolved = await req("/api/video/resolve", {
+    method: "POST",
+    headers: adminHeaders(),
+    body: { url: wrapperUrl },
+  });
+  assert.equal(resolved.status, 200, resolved.json.error);
+  assert.equal(resolved.json.data.kind, "hls");
+  assert.equal(resolved.json.data.streamUrl, `${up}/wplay/index.m3u8`);
+  assert.match(resolved.json.data.title, /微观小世界/);
+  assert.equal(wrapperHits, 0, "包装链接应直接取参数内视频源，不再抓播放器页面");
+
+  // 另一常见形态：/player/?url=<m3u8>
+  const resolved2 = await req("/api/video/resolve", {
+    method: "POST",
+    headers: adminHeaders(),
+    body: { url: `${up}/player/?url=${up}/wplay/index.m3u8&tittle=${tittle}` },
+  });
+  assert.equal(resolved2.status, 200, resolved2.json.error);
+  assert.equal(resolved2.json.data.kind, "hls");
+  assert.equal(resolved2.json.data.streamUrl, `${up}/wplay/index.m3u8`);
+
+  const col = await req("/api/collections", {
+    method: "POST",
+    headers: adminHeaders(),
+    body: { title: "包装链接合集", minAge: 0, maxAge: 144, zones: ["启蒙", "探索", "进阶"] },
+  });
+  assert.equal(col.status, 201);
+  const ep = await req("/api/episodes", {
+    method: "POST",
+    headers: adminHeaders(),
+    body: {
+      collectionId: col.json.data.id,
+      title: "第01集",
+      duration: 4,
+      playable: true,
+      videoUrl: resolved.json.data.url,
+      videoKind: resolved.json.data.kind,
+      videoPlatform: resolved.json.data.platform,
+      videoStream: resolved.json.data.streamUrl,
+    },
+  });
+  assert.equal(ep.status, 201);
+  referers.length = 0;
+  const main = await fetch(`${base}/api/video/${ep.json.data.id}`);
+  assert.equal(main.status, 200, await main.clone().text());
+  assert.match(main.headers.get("content-type") || "", /mpegurl/i);
+  const text = await main.text();
+  assert.ok(text.includes("#EXTM3U"));
+  const segLine = text.split(/\r?\n/).find((l) => l.includes("/api/video/stream?"));
+  assert.ok(segLine);
+  const seg = await fetch(base + segLine);
+  assert.equal(seg.status, 200, await seg.clone().text());
+  assert.equal(await seg.text(), "WRAP-TS");
+  assert.ok(referers.length >= 2);
+  assert.ok(
+    referers.every((r) => r === "https://www.iysdq2.com/"),
+    `包装链接应使用 next 来源页作 Referer，实际：${JSON.stringify(referers)}`
+  );
+});
+
 // ---------------- 平台链接识别与纯净内嵌地址 ----------------
 
 test("平台链接识别：B站/YouTube/腾讯/优酷/土豆/抖音生成纯净内嵌地址", async () => {

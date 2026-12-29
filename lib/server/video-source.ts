@@ -934,6 +934,106 @@ function parsePage(html: string, baseUrl: string): ParsedPage {
   return { title, coverUrl, durationSec, directCandidates: direct, embedCandidates: embeds };
 }
 
+// ---------- 播放器包装链接（视频源在查询参数里） ----------
+
+interface WrappedMediaInfo {
+  media: string;
+  title: string;
+  referer: string;
+}
+
+const WRAP_MEDIA_KEYS = new Set([
+  "v", "url", "src", "u", "play", "playurl", "video", "videourl",
+  "m3u8", "file", "source", "target", "link", "stream",
+]);
+
+function isMediaUrlValue(value: string): boolean {
+  if (!/^https?:\/\//i.test(value)) return false;
+  try {
+    const u = new URL(value);
+    return HLS_EXT.test(u.pathname) || MEDIA_EXT.test(u.pathname);
+  } catch {
+    return HLS_EXT.test(value) || MEDIA_EXT.test(value);
+  }
+}
+
+/**
+ * 识别「播放器包装链接」：如 dqplayer 的
+ * `/player/analysis.php?v=<m3u8>&next=<来源页>&tittle=<标题>` 或 `/player/?url=<m3u8>`。
+ * 视频源就在查询参数里，直接提取即可，无需再抓一层播放器页面（JS 渲染页也抓不到）。
+ */
+function extractWrappedMedia(u: URL): WrappedMediaInfo | null {
+  let title = "";
+  let referer = "";
+  const pairs: Array<[string, string]> = [];
+  for (const [rawKey, rawValue] of u.searchParams) {
+    let value = rawValue.trim();
+    // 兼容二次编码的参数值（%253A%252F%252F）
+    if (!/^https?:\/\//i.test(value) && /%3a%2f%2f/i.test(value)) {
+      try {
+        value = decodeURIComponent(value).trim();
+      } catch {
+        // 保留原值
+      }
+    }
+    const key = rawKey.toLowerCase();
+    pairs.push([key, value]);
+    if (!title && (key === "tittle" || key === "title" || key === "name")) {
+      title = decodeEscaped(value)
+        .replace(/<[^>]+>/g, "")
+        .replace(/\s+/g, " ")
+        .trim()
+        .slice(0, 120);
+    }
+    if (!referer && (key === "next" || key === "ref" || key === "referer" || key === "referrer")) {
+      try {
+        const nu = new URL(value);
+        if (nu.protocol === "http:" || nu.protocol === "https:") referer = `${nu.origin}/`;
+      } catch {
+        // ignore
+      }
+    }
+  }
+  let media = "";
+  for (const [key, value] of pairs) {
+    if (WRAP_MEDIA_KEYS.has(key) && isMediaUrlValue(value)) {
+      media = value;
+      break;
+    }
+  }
+  if (!media) {
+    for (const [, value] of pairs) {
+      if (isMediaUrlValue(value)) {
+        media = value;
+        break;
+      }
+    }
+  }
+  // 无扩展名的视频源：仅在链接本身像播放器解析页时，取 v/url/src/u 参数交给通行性校验
+  if (
+    !media &&
+    /(?:^|\/)(?:player|analysis|parse|play)(?:\/|\.php|$)/i.test(u.pathname)
+  ) {
+    for (const [key, value] of pairs) {
+      if ((key === "v" || key === "url" || key === "src" || key === "u") && /^https?:\/\//i.test(value)) {
+        media = value;
+        break;
+      }
+    }
+  }
+  if (!media) return null;
+  return { media, title, referer };
+}
+
+function mediaFileName(url: string): string {
+  try {
+    const raw = new URL(url).pathname.split("/").filter(Boolean).pop() || "";
+    return decodeURIComponent(raw).slice(0, 120);
+  } catch {
+    return "";
+  }
+}
+
 type CandidateCheck =
   | { ok: true; kind: "direct" | "hls" }
   | { ok: false; dead?: boolean };
@@ -1122,6 +1222,41 @@ async function resolveCore(input: string, opts: ResolveOptions = {}): Promise<Re
             ? "HLS 流由服务端代理并改写分片地址，仅输出视频源"
             : "视频直链由服务端代理转发（自动补齐请求头与 Range）",
       };
+    }
+  }
+
+  // 2.5) 播放器包装链接：视频源在查询参数里（dqplayer 等），直接提取并校验，不再抓播放器页面
+  if (!raw) {
+    const wrapped = extractWrappedMedia(u);
+    if (wrapped) {
+      const referer = wrapped.referer || `${u.origin}/`;
+      const fallbackTitle = wrapped.title || mediaFileName(wrapped.media);
+      const check = await inspectMediaCandidate(wrapped.media, referer);
+      if (check.ok) {
+        const isHls = check.kind === "hls";
+        const durationSec =
+          opts.probeDuration === false
+            ? null
+            : await probeRemoteDuration(wrapped.media, referer, isHls);
+        raw = {
+          kind: isHls ? "hls" : "direct",
+          platform: hint.platform,
+          title: fallbackTitle,
+          durationSec,
+          streamUrl: wrapped.media,
+          note: "已从播放器链接参数提取视频源，播放时由服务端代理输出",
+        };
+      } else if (!check.dead && HLS_EXT.test(wrapped.media)) {
+        // 403 / 5xx / 网络受限时保留未校验的 HLS 源，客户端可直连回退
+        raw = {
+          kind: "hls",
+          platform: hint.platform,
+          title: fallbackTitle,
+          durationSec: null,
+          streamUrl: wrapped.media,
+          note: "已从播放器链接参数提取 HLS 视频源（暂未校验连通性），播放时由服务端代理或客户端直连",
+        };
+      }
     }
   }
 

@@ -73,13 +73,25 @@ export function unwrapBulkText(raw: string): string {
   return decodeEntities(text);
 }
 
-/** 规范化 http(s) 地址，支持 // 协议相对写法与 HTML 实体 */
-export function normalizeBulkUrl(raw: string): string {
+/** 规范化 http(s) 地址，支持 // 协议相对写法、HTML 实体与按站点地址补全相对链接 */
+export function normalizeBulkUrl(raw: string, baseUrl = ""): string {
   let s = decodeEntities(String(raw || "")).trim();
   s = s.replace(/^&quot;|&quot;$/g, "").replace(/^["']|["']$/g, "");
   if (!s) return "";
   if (s.startsWith("//")) s = `https:${s}`;
-  if (!/^https?:\/\//i.test(s)) return "";
+  if (!/^https?:\/\//i.test(s)) {
+    // 相对链接（如采集站列表里的 /vodplay/63381-1-2.html）：需要站点地址才能补全
+    if (!baseUrl) return "";
+    try {
+      const base = new URL(baseUrl);
+      if (base.protocol !== "http:" && base.protocol !== "https:") return "";
+      const abs = new URL(s, base);
+      if (abs.protocol !== "http:" && abs.protocol !== "https:") return "";
+      s = abs.toString();
+    } catch {
+      return "";
+    }
+  }
   try {
     const u = new URL(s);
     return u.protocol === "http:" || u.protocol === "https:" ? u.toString() : "";
@@ -106,6 +118,26 @@ export function platformOfUrl(raw: string): string {
     // ignore
   }
   return "";
+}
+
+/**
+ * 播放器包装链接（如 dqplayer 的 `analysis.php?v=<m3u8>&next=...&tittle=动漫《微观小世界》第01集在线观看`）
+ * 的标题参数里带有剧名与集数，作为纯链接行的标题来源。
+ */
+function queryMeta(url: string): { title: string; no: number | null } {
+  try {
+    const u = new URL(url);
+    const raw = (u.searchParams.get("tittle") || u.searchParams.get("title") || "").trim();
+    if (!raw) return { title: "", no: null };
+    const cleaned = stripTags(raw)
+      .replace(/^(?:动漫|动画|电影|电视剧|连续剧|综艺|纪录片|记录片)\s*/, "")
+      .replace(/\s*(?:高清)?(?:在线观看|在线播放|免费观看|完整版)\s*$/, "")
+      .trim();
+    const title = cleaned || stripTags(raw);
+    return { title, no: parseBulkTitle(title).no };
+  } catch {
+    return { title: "", no: null };
+  }
 }
 
 function parseCnNumber(s: string): number | null {
@@ -163,25 +195,36 @@ function tagText(html: string): string {
 function makeItem(
   url: string,
   titleText: string,
-  coverText: string
+  coverText: string,
+  baseUrl = ""
 ): ParsedImportItem | null {
-  const cleanUrl = normalizeBulkUrl(url);
+  const cleanUrl = normalizeBulkUrl(url, baseUrl);
   if (!cleanUrl) return null;
   const parsed = parseBulkTitle(titleText);
-  if (!parsed.fullTitle) return null;
+  const meta = queryMeta(cleanUrl);
+  const metaParsed = meta.title ? parseBulkTitle(meta.title) : null;
+  if (!parsed.fullTitle && !metaParsed) return null;
+  const series = parsed.series || metaParsed?.series || "";
+  const no = parsed.no ?? metaParsed?.no ?? null;
+  const fullTitle = parsed.fullTitle || metaParsed?.fullTitle || titleText;
+  let title = parsed.fullTitle ? parsed.title : metaParsed?.title || fullTitle;
+  // 标题里只有《剧名》与第N集（没有分集名）时用「第N集」作短标题，避免整季几十集同名
+  if (series && no != null && title === fullTitle) {
+    title = `第${String(no).padStart(2, "0")}集`;
+  }
   return {
     url: cleanUrl,
-    title: parsed.title,
-    fullTitle: parsed.fullTitle,
-    series: parsed.series,
-    no: parsed.no,
-    coverUrl: normalizeBulkUrl(coverText),
+    title,
+    fullTitle,
+    series,
+    no,
+    coverUrl: normalizeBulkUrl(coverText, baseUrl),
     platform: platformOfUrl(cleanUrl),
   };
 }
 
 /** 按 <dd> 卡片提取（央视网 list_box / dl 列表的标准结构） */
-function extractDdItems(html: string): ParsedImportItem[] {
+function extractDdItems(html: string, baseUrl = ""): ParsedImportItem[] {
   const items: ParsedImportItem[] = [];
   for (const m of html.matchAll(/<dd\b[^>]*>([\s\S]*?)<\/dd>/gi)) {
     const block = m[1];
@@ -193,14 +236,19 @@ function extractDdItems(html: string): ParsedImportItem[] {
     const textBlock = block.match(/<div\b[^>]*class\s*=\s*["'][^"']*\btext\b[^"']*["'][^>]*>([\s\S]*?)<\/div>/i)?.[1];
     const titleText = titleAttr || tagText(textBlock || "") || tagText(first[2]);
     const img = block.match(/<img\b([^>]*)>/i)?.[1] || "";
-    const item = makeItem(href, titleText, attr(img, "src") || attr(img, "data-src"));
+    const item = makeItem(
+      href,
+      titleText,
+      attr(img, "src") || attr(img, "data-src"),
+      baseUrl
+    );
     if (item) items.push(item);
   }
   return items;
 }
 
 /** 通用 <a> 标签提取，兼容非 <dd> 结构的列表页片段 */
-function extractAnchorItems(html: string): ParsedImportItem[] {
+function extractAnchorItems(html: string, baseUrl = ""): ParsedImportItem[] {
   const items: ParsedImportItem[] = [];
   for (const m of html.matchAll(/<a\b([^>]*)>([\s\S]*?)<\/a>/gi)) {
     const href = attr(m[1], "href");
@@ -208,14 +256,19 @@ function extractAnchorItems(html: string): ParsedImportItem[] {
     const titleText = attr(m[1], "title") || tagText(m[2]);
     const near = html.slice(Math.max(0, m.index - 600), m.index + 800);
     const img = near.match(/<img\b([^>]*)>/i)?.[1] || "";
-    const item = makeItem(href, titleText, attr(img, "src") || attr(img, "data-src"));
+    const item = makeItem(
+      href,
+      titleText,
+      attr(img, "src") || attr(img, "data-src"),
+      baseUrl
+    );
     if (item) items.push(item);
   }
   return items;
 }
 
-/** 纯文本行提取：支持「标题 URL」或逐行 URL */
-function extractPlainItems(text: string): ParsedImportItem[] {
+/** 纯文本行提取：支持「标题 URL」或逐行 URL（含播放器包装链接） */
+function extractPlainItems(text: string, baseUrl = ""): ParsedImportItem[] {
   const items: ParsedImportItem[] = [];
   for (const line of text.split(/\r?\n/)) {
     const s = line.trim();
@@ -223,20 +276,23 @@ function extractPlainItems(text: string): ParsedImportItem[] {
     const urlMatch = s.match(/(?:https?:)?\/\/[^\s<>"'，。；、）)]+/i);
     if (!urlMatch) continue;
     const url = urlMatch[0];
-    const titleText = s.replace(url, " ").replace(/[\t|,-]+/g, " ").trim();
-    const item = makeItem(url, titleText || url.split("/").pop() || url, "");
+    const explicit = s.replace(url, " ").replace(/[\t|,-]+/g, " ").trim();
+    const meta = queryMeta(normalizeBulkUrl(url, baseUrl));
+    const titleText = explicit || meta.title || url.split("/").pop() || url;
+    const item = makeItem(url, titleText, "", baseUrl);
     if (item) items.push(item);
   }
   return items;
 }
 
-/** 解析粘贴内容，按 URL 去重，保留最先出现的条目 */
-export function parseBulkImportText(raw: string): ParsedImportItem[] {
+/** 解析粘贴内容，按 URL 去重，保留最先出现的条目；baseUrl 用于补全相对链接 */
+export function parseBulkImportText(raw: string, baseUrl = ""): ParsedImportItem[] {
   const text = unwrapBulkText(raw);
   if (!text.trim()) return [];
-  const dd = extractDdItems(text);
-  const candidates = dd.length > 0 ? dd : extractAnchorItems(text);
-  const list = candidates.length > 0 ? candidates : extractPlainItems(text);
+  const base = baseUrl.trim();
+  const dd = extractDdItems(text, base);
+  const candidates = dd.length > 0 ? dd : extractAnchorItems(text, base);
+  const list = candidates.length > 0 ? candidates : extractPlainItems(text, base);
   const seen = new Set<string>();
   const result: ParsedImportItem[] = [];
   for (const item of list) {

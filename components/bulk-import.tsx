@@ -62,6 +62,7 @@ export function BulkImportModal({
   );
 
   const [raw, setRaw] = useState("");
+  const [baseUrl, setBaseUrl] = useState("");
   const [items, setItems] = useState<ParsedImportItem[]>([]);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [parseErr, setParseErr] = useState("");
@@ -89,13 +90,15 @@ export function BulkImportModal({
     };
   }, []);
 
-  const doParse = (text = raw) => {
-    const parsed = parseBulkImportText(text);
+  const doParse = (text = raw, base = baseUrl) => {
+    const parsed = parseBulkImportText(text, base);
     setErr("");
     if (parsed.length === 0) {
       setItems([]);
       setSelected(new Set());
-      setParseErr("未识别到有效视频链接，请粘贴包含链接的 HTML 片段（<dd> / <a href>）或逐行链接");
+      setParseErr(
+        "未识别到有效视频链接，请粘贴包含链接的 HTML 片段（<dd> / <a href>）或逐行链接；含 /vodplay/... 这类相对链接时请填写站点地址"
+      );
       return;
     }
     setParseErr("");
@@ -272,7 +275,7 @@ export function BulkImportModal({
       subtitle={
         result
           ? `已写入合集「${result.collection.title}」`
-          : "粘贴 CCTV 等页面的列表 HTML，自动提取链接、标题、集数与封面，一键录入"
+          : "粘贴页面列表 HTML 或逐行视频/播放器链接，自动提取链接、标题、集数与封面，一键录入"
       }
       size="xl"
       onClose={onClose}
@@ -366,12 +369,26 @@ export function BulkImportModal({
               }}
               onPaste={(e) => {
                 const text = e.clipboardData.getData("text");
-                setTimeout(() => doParse(text || raw), 50);
+                setTimeout(() => doParse(text || raw, baseUrl), 50);
               }}
               rows={5}
-              placeholder={'可直接粘贴 @long-text:"<div class..." <long_text_quote><div class="list_box"><dl>...<dd><a href="https://tv.cctv.com/..." title="《布鲁伊1》 第41集 爸爸和妈妈">...</a></dd>...</dl></div></long_text_quote> 这类原文，也支持普通 <a href> 列表或逐行链接'}
+              placeholder={'可直接粘贴 @long-text:"<div class..." <long_text_quote><div class="list_box"><dl>...<dd><a href="https://tv.cctv.com/..." title="《布鲁伊1》 第41集 爸爸和妈妈">...</a></dd>...</dl></div></long_text_quote> 这类原文，也支持普通 <a href> 列表、逐行链接（含 dqplayer 等播放器包装链接）'}
               className={`${fieldCls} !mt-0 font-mono text-[11px] resize-y break-all`}
             />
+            <div className="mt-2.5">
+              <label className="text-[11px] font-bold text-slate-500">
+                站点地址（可选，用于补全 /vodplay/... 这类相对链接）
+              </label>
+              <input
+                value={baseUrl}
+                onChange={(e) => setBaseUrl(e.target.value)}
+                onBlur={(e) => {
+                  if (raw.trim()) doParse(raw, e.target.value);
+                }}
+                placeholder="https://www.iysdq2.com"
+                className={`${fieldCls} !mt-1 font-mono text-[11px]`}
+              />
+            </div>
             <div className="mt-2.5 flex flex-wrap items-center gap-2.5">
               <button
                 type="button"
@@ -382,7 +399,7 @@ export function BulkImportModal({
                 🔍 解析链接
               </button>
               <span className="text-[11px] text-slate-400 flex-1 min-w-[180px]">
-                自动识别链接、标题、第几集、剧名与封面图；粘贴后会自动解析，可在下方微调。
+                自动识别链接、标题、第几集、剧名与封面图；播放器包装链接（如 analysis.php?v=...&tittle=...）会从参数识别剧名与集数；粘贴后会自动解析，可在下方微调。
               </span>
               {parseErr && <span className="text-xs font-bold text-red-500">{parseErr}</span>}
             </div>

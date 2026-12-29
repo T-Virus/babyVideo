@@ -1,6 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { assignBulkImportNumbers } from "../lib/bulk-import.ts";
+import {
+  assignBulkImportNumbers,
+  normalizeBulkUrl,
+  parseBulkImportText,
+} from "../lib/bulk-import.ts";
 
 test("批量导入缺省集数按列表顺序自增", () => {
   const rows = assignBulkImportNumbers([
@@ -43,4 +47,42 @@ test("同批次不会分配重复集数", () => {
   ]);
   assert.deepEqual(rows.map((r) => r.no), [2, 3, 4, 2]);
   assert.equal(new Set(rows.slice(0, 3).map((r) => r.no)).size, 3);
+});
+
+test("播放器包装链接（analysis.php?v=<m3u8>&tittle=...）逐行批量导入时识别剧名与集数", () => {
+  const wrapper = (ep, vid) =>
+    `https://p.dqplayer.top:8899/player/analysis.php?v=https://cdn4.ryplay4.com/20240914/${vid}_d5e228fa/index.m3u8` +
+    `&next=https://www.iysdq2.com/vodplay/63381-1-${ep + 1}.html` +
+    `&tittle=${encodeURIComponent(`动漫《微观小世界》第0${ep}集在线观看`)}`;
+  const text = [wrapper(1, "61162"), wrapper(2, "61164")].join("\n");
+  const items = parseBulkImportText(text);
+  assert.equal(items.length, 2);
+  assert.equal(items[0].url, wrapper(1, "61162"));
+  assert.equal(items[0].series, "微观小世界");
+  assert.equal(items[0].no, 1);
+  assert.equal(items[0].title, "第01集");
+  assert.equal(items[0].fullTitle, "《微观小世界》第01集");
+  assert.equal(items[1].no, 2);
+  assert.equal(items[1].title, "第02集");
+
+  // 带显式集数文字的行仍然以行内文字为准
+  const labeled = parseBulkImportText(`第05集 ${wrapper(5, "61170")}`);
+  assert.equal(labeled[0].no, 5);
+  assert.equal(labeled[0].series, "微观小世界");
+});
+
+test("相对链接按站点地址补全：/vodplay/63381-1-2.html", () => {
+  const html =
+    '<ul class="anthology-list-play size">' +
+    '<li><a class="hide cor4" href="/vodplay/63381-1-2.html"><span>第02集</span></a></li>' +
+    '<li><a class="hide cor4" href="/vodplay/63381-1-1.html"><span>第01集</span></a></li>' +
+    "</ul>";
+  // 未填站点地址时无法补全，不产生条目
+  assert.equal(parseBulkImportText(html).length, 0);
+  const items = parseBulkImportText(html, "https://www.iysdq2.com/");
+  assert.equal(items.length, 2);
+  assert.equal(items[0].url, "https://www.iysdq2.com/vodplay/63381-1-2.html");
+  assert.equal(items[0].no, 2);
+  assert.equal(items[1].url, "https://www.iysdq2.com/vodplay/63381-1-1.html");
+  assert.equal(normalizeBulkUrl("https://www.iysdq2.com/vodplay/1.html"), "https://www.iysdq2.com/vodplay/1.html");
 });
