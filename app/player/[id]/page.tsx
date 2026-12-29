@@ -621,7 +621,7 @@ export default function PlayerPage() {
       onClick={() => isFullscreen && bumpControls()}
       className={
         isFullscreen
-          ? "kid-scroll fixed inset-0 z-50 bg-[#0E141A] flex flex-col select-none"
+          ? "kid-scroll fixed inset-0 z-50 bg-[#0E141A] text-white flex flex-col select-none"
           : "kid-scroll h-[100dvh] overflow-hidden bg-[#141A21] text-white flex flex-col select-none"
       }
     >
@@ -639,18 +639,17 @@ export default function PlayerPage() {
       >
         <Link
           href={`/collection/${collection.id}`}
-          className="k-tip k-tip-bottom w-12 h-12 rounded-[16px] bg-white/15 flex items-center justify-center text-xl hover:bg-white/25 shrink-0"
+          className="k-tip k-tip-bottom w-12 h-12 rounded-[16px] bg-white/20 flex items-center justify-center text-white text-xl hover:bg-white/30 shrink-0"
           data-tip="返回合集"
-          title="返回合集"
           aria-label="返回合集"
         >
           ←
         </Link>
         <div className="flex-1 min-w-0">
-          <div className="text-[13px] text-white/60 truncate font-semibold">
+          <div className="text-[13px] text-white/70 truncate font-semibold">
             {collection.title}
           </div>
-          <h1 className="text-[17px] sm:text-[19px] font-bold truncate">
+          <h1 className="text-[17px] sm:text-[19px] font-bold truncate text-white">
             第 {episode.no} 集 · {episode.title}
           </h1>
         </div>
@@ -659,18 +658,16 @@ export default function PlayerPage() {
             switchOrientation();
             bumpControls();
           }}
-          className="k-tip k-tip-bottom w-12 h-12 rounded-[16px] bg-white/15 hover:bg-white/25 text-xl flex items-center justify-center shrink-0"
+          className="k-tip k-tip-bottom w-12 h-12 rounded-[16px] bg-white/20 hover:bg-white/30 text-white text-xl flex items-center justify-center shrink-0"
           data-tip={orientation === "landscape" ? "当前横屏，点击切换竖屏" : "当前竖屏，点击切换横屏"}
-          title={orientation === "landscape" ? "当前横屏，点击切换竖屏" : "当前竖屏，点击切换横屏"}
           aria-label="切换横屏或竖屏播放"
         >
           {orientation === "landscape" ? "▭" : "▯"}
         </button>
         <button
           onClick={toggleFullscreen}
-          className="k-tip k-tip-bottom w-12 h-12 rounded-[16px] bg-white/15 hover:bg-white/25 text-xl flex items-center justify-center shrink-0"
+          className="k-tip k-tip-bottom w-12 h-12 rounded-[16px] bg-white/20 hover:bg-white/30 text-white text-xl flex items-center justify-center shrink-0"
           data-tip={isFullscreen ? "退出全屏" : "全屏播放"}
-          title={isFullscreen ? "退出全屏" : "全屏播放"}
           aria-label={isFullscreen ? "退出全屏" : "全屏播放"}
         >
           ⛶
@@ -927,7 +924,6 @@ export default function PlayerPage() {
             onClick={togglePlay}
             className="k-tip w-[68px] h-[60px] sm:w-[76px] rounded-[20px] bg-[#4DA8FF] hover:bg-[#2F80ED] text-white text-[26px] flex items-center justify-center shadow-[0_6px_16px_rgba(77,168,255,0.28)] shrink-0"
             data-tip={mediaError ? "重试播放" : playing ? "暂停" : "继续播放"}
-            title={mediaError ? "重试播放" : playing ? "暂停" : "继续播放"}
             aria-label={mediaError ? "重试播放" : playing ? "暂停" : "继续播放"}
           >
             {mediaError ? "↻" : playing ? "⏸" : "▶"}
@@ -936,7 +932,6 @@ export default function PlayerPage() {
             onClick={() => setShowEpisodes(true)}
             className="k-tip w-[60px] h-[60px] rounded-[20px] bg-white/15 hover:bg-white/25 text-white text-[24px] flex items-center justify-center shrink-0"
             data-tip="选集"
-            title="选集"
             aria-label="选集"
           >
             📺
@@ -952,7 +947,6 @@ export default function PlayerPage() {
               autoNext ? "bg-[#4DA8FF]/40 hover:bg-[#4DA8FF]/55" : "bg-white/10 hover:bg-white/20"
             }`}
             data-tip={autoNext ? "自动下一集：开（点击关闭）" : "自动下一集：关（点击开启）"}
-            title={autoNext ? "自动下一集：开（点击关闭）" : "自动下一集：关（点击开启）"}
             aria-pressed={autoNext}
             aria-label="自动下一集开关"
           >
@@ -962,7 +956,6 @@ export default function PlayerPage() {
             onClick={() => showResumeHint(`单次还能看 ${Math.ceil(remainOnceSec / 60)} 分钟 · 今日剩余 ${Math.ceil(remainDailySec / 60)} 分钟`)}
             className="k-tip w-[60px] h-[60px] rounded-[20px] bg-white/15 hover:bg-white/25 text-white text-[24px] flex items-center justify-center shrink-0"
             data-tip={`单次还能看 ${Math.ceil(remainOnceSec / 60)} 分钟 · 今日剩余 ${Math.ceil(remainDailySec / 60)} 分钟`}
-            title="查看剩余观看时长"
             aria-label="查看剩余观看时长"
           >
             ⏱
@@ -971,7 +964,6 @@ export default function PlayerPage() {
             onClick={toggleFullscreen}
             className="k-tip w-[60px] h-[60px] rounded-[20px] bg-white/15 hover:bg-white/25 text-white text-[24px] flex items-center justify-center shrink-0"
             data-tip={isFullscreen ? "退出全屏" : "全屏播放"}
-            title={isFullscreen ? "退出全屏" : "全屏播放"}
             aria-label={isFullscreen ? "退出全屏" : "全屏播放"}
           >
             ⛶

@@ -204,16 +204,21 @@ export struct CollectionView {
           orientation: this.collection.orientation,
           emojiSize: 44,
           radius: 0,
-          fixedHeight: this.cls() === ScreenClass.Compact ? 124 : 154
+          fixedHeight: this.cls() === ScreenClass.Compact ? 140 : 172
         })
       }
       .width(this.collection.orientation === 'portrait' ? 96 : 132)
-      .height(this.cls() === ScreenClass.Compact ? 124 : 154)
+      .height(this.cls() === ScreenClass.Compact ? 140 : 172)
 
       Column() {
         Text(this.collection.title)
           .fontSize(20).fontWeight(FontWeight.Bold).fontColor(COLOR_INK)
           .maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis }).width('100%')
+        Text(this.collection.desc.length > 0 ? this.collection.desc : '适合宝宝的动画合集')
+          .fontSize(this.cls() === ScreenClass.Compact ? 13 : 14)
+          .fontColor(COLOR_SUB)
+          .maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })
+          .width('100%').margin({ top: 4 })
         Column() {
           this.TagChip(
             '共 ' + this.episodes().length.toString() + ' 集' +
@@ -221,7 +226,7 @@ export struct CollectionView {
             COLOR_SUB
           )
         }
-        .margin({ top: 8 })
+        .margin({ top: 6 })
       }
       .alignItems(HorizontalAlign.Start)
       .justifyContent(FlexAlign.Center)

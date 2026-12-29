@@ -170,8 +170,8 @@ export default function CollectionPage() {
           </div>
         </header>
 
-        {/* 紧凑合集信息：封面铺满左侧整块容器，仅保留标题与集数，去掉重复回显 */}
-        <section className="shrink-0 kid-card mt-3 p-0 flex items-stretch min-h-[124px] sm:min-h-[154px] overflow-hidden">
+        {/* 紧凑合集信息：封面铺满左侧整块容器，右侧保留标题、简介与集数 */}
+        <section className="shrink-0 kid-card mt-3 p-0 flex items-stretch min-h-[140px] sm:min-h-[172px] overflow-hidden">
           <div className="shrink-0 w-[128px] sm:w-[176px] self-stretch overflow-hidden">
             <Cover
               spec={collection}
@@ -182,10 +182,13 @@ export default function CollectionPage() {
               emojiSize="text-4xl sm:text-5xl"
             />
           </div>
-          <div className="flex-1 min-w-0 px-3 sm:px-5 py-3 flex flex-col justify-center gap-2">
+          <div className="flex-1 min-w-0 px-3 sm:px-5 py-3 flex flex-col justify-center gap-1.5">
             <h1 className="text-[20px] sm:text-[26px] font-bold leading-tight line-clamp-2">
               {collection.title}
             </h1>
+            <p className="text-[13px] sm:text-[15px] leading-snug text-[#5B6470] line-clamp-2">
+              {collection.desc || "适合宝宝的动画合集"}
+            </p>
             <span
               className="k-tag self-start !text-[13px] !px-2.5"
               style={{ background: "#F4F7FB", color: "#5B6470" }}

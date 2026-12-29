@@ -405,7 +405,7 @@ private fun StatusHeader(
     }
 }
 
-/** 固定尺寸卡片：封面 156dp + 信息 132dp（窄屏 128dp + 124dp），列表内部滚动 */
+/** 固定尺寸卡片：封面 152dp + 信息 88dp（窄屏 132dp + 76dp），列表内部滚动 */
 @Composable
 private fun CollectionCard(
     vm: BabyViewModel,
@@ -416,8 +416,8 @@ private fun CollectionCard(
     onClick: () -> Unit,
 ) {
     val totalSec = episodes.sumOf { it.duration }
-    val coverH = if (compact) 128.dp else 156.dp
-    val bodyH = if (compact) 124.dp else 132.dp
+    val coverH = if (compact) 132.dp else 152.dp
+    val bodyH = if (compact) 76.dp else 88.dp
     Column(
         Modifier
             .fillMaxWidth()
@@ -469,12 +469,12 @@ private fun CollectionCard(
         }
         Column(
             Modifier.fillMaxWidth().height(bodyH).padding(horizontal = 14.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.Center,
+            verticalArrangement = Arrangement.Top,
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Text(
                 c.title,
-                fontSize = 18.sp,
+                fontSize = if (compact) 16.sp else 17.sp,
                 fontWeight = FontWeight.Bold,
                 color = InkColor,
                 maxLines = 2,
@@ -568,8 +568,8 @@ fun CollectionScreen(
                 }
 
                 Column(Modifier.weight(1f).padding(horizontal = 16.dp)) {
-                    // 紧凑合集信息：封面铺满左侧整块容器，仅保留标题与集数，去掉重复回显
-                    val infoH = if (screenClass() == ScreenClass.Compact) 124.dp else 154.dp
+                    // 紧凑合集信息：封面铺满左侧整块容器，右侧保留标题、简介与集数
+                    val infoH = if (screenClass() == ScreenClass.Compact) 140.dp else 172.dp
                     Row(
                         Modifier.fillMaxWidth().height(infoH).kidCard(22.dp),
                         verticalAlignment = Alignment.CenterVertically
@@ -600,7 +600,15 @@ fun CollectionScreen(
                                 maxLines = 2,
                                 overflow = TextOverflow.Ellipsis
                             )
-                            Spacer(Modifier.height(8.dp))
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                c.desc.ifBlank { "适合宝宝的动画合集" },
+                                fontSize = if (screenClass() == ScreenClass.Compact) 13.sp else 14.sp,
+                                color = SubColor,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Spacer(Modifier.height(6.dp))
                             Tag(
                                 "共 ${eps.size} 集" + if (totalSec > 0) " · ${fmtDuration(totalSec)}" else "",
                                 SubColor

@@ -259,7 +259,7 @@ export default function HomePage() {
                       />
                     </div>
                     <div className="kid-tile-body">
-                      <h3 className="text-[18px] sm:text-[20px] font-bold leading-snug text-[#263238] line-clamp-2 text-center">
+                      <h3 className="text-[16px] sm:text-[17px] font-bold leading-snug text-[#263238] line-clamp-2 text-center">
                         {c.title}
                       </h3>
                     </div>

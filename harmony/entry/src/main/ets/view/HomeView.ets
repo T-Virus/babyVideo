@@ -289,21 +289,23 @@ export struct HomeView {
           ? fmtDuration(this.totalDurationOf(c.id)) : '',
         emojiSize: 48,
         radius: 0,
-        fixedHeight: this.cls() === ScreenClass.Compact ? 128 : 156
+        fixedHeight: this.cls() === ScreenClass.Compact ? 132 : 152
       })
 
       Column() {
-        Text(c.title).fontSize(18).fontWeight(FontWeight.Bold).fontColor(COLOR_INK)
+        Text(c.title)
+          .fontSize(this.cls() === ScreenClass.Compact ? 16 : 17)
+          .fontWeight(FontWeight.Bold).fontColor(COLOR_INK)
           .maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })
           .textAlign(TextAlign.Center).width('100%')
       }
       .width('100%')
-      .height(this.cls() === ScreenClass.Compact ? 124 : 132)
-      .justifyContent(FlexAlign.Center)
+      .height(this.cls() === ScreenClass.Compact ? 76 : 88)
+      .justifyContent(FlexAlign.Start)
       .padding({ left: 12, right: 12, top: 10, bottom: 10 })
     }
     .width('100%')
-    .height(this.cls() === ScreenClass.Compact ? 252 : 288)
+    .height(this.cls() === ScreenClass.Compact ? 208 : 240)
     .backgroundColor(COLOR_CARD)
     .borderRadius(24)
     .clip(true)

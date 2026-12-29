@@ -329,13 +329,13 @@ export function ParentPinGate({
                   <label className="block text-[14px] font-semibold text-[#5B6470] mb-2">
                     后台授权密钥
                   </label>
-                  <textarea
-                    rows={2}
+                  <input
+                    type="text"
                     value={adminKey}
                     onChange={(e) => setAdminKey(e.target.value)}
-                    placeholder="粘贴服务端 data/admin-key.txt 中的密钥"
+                    placeholder="粘贴 data/admin-key.txt 中的密钥"
                     autoComplete="off"
-                    className="k-field w-full font-mono text-[13px]"
+                    className="k-field w-full"
                   />
                 </div>
                 <input
