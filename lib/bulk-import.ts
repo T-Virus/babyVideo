@@ -14,6 +14,10 @@ export interface ParsedImportItem {
   no: number | null; // 第几集
   coverUrl: string; // 绝对封面图地址（可为空）
   platform: string; // 平台标识（cctv / bilibili / ...）
+  /** 包装链接模板：粘贴内容同时包含播放器包装链接与剧集列表时，由服务端按每集真实源重建链接 */
+  wrapTemplate?: string;
+  /** 列表项对应的来源页面地址（用于解析该集真实 m3u8） */
+  pageUrl?: string;
 }
 
 export const BULK_IMPORT_MAX_RAW = 2 * 1024 * 1024;
@@ -52,6 +56,20 @@ function stripTags(input: string): string {
   return decodeEntities(input.replace(/<[^>]*>/g, " ")).replace(/\s+/g, " ").trim();
 }
 
+function decodeBulkText(text: string): string {
+  return decodeEntities(
+    String(text || "")
+      .replace(/^@long-text:\s*"?/i, "")
+      .replace(/\\u002[fF]/g, "/")
+      .replace(/\\u0026/gi, "&")
+      .replace(/\\u003[dD]/gi, "=")
+      .replace(/\\u003[cC]/gi, "<")
+      .replace(/\\u003[eE]/gi, ">")
+      .replace(/\\"/g, '"')
+      .replace(/\\\//g, "/")
+  );
+}
+
 /** 把粘贴文本中的转义字符与长文本包裹还原成可读 HTML */
 export function unwrapBulkText(raw: string): string {
   let text = String(raw || "");
@@ -61,16 +79,171 @@ export function unwrapBulkText(raw: string): string {
   if (qStart >= 0 && qEnd > qStart) {
     text = text.slice(qStart + "<long_text_quote>".length, qEnd);
   }
-  text = text
-    .replace(/^@long-text:\s*"?/i, "")
-    .replace(/\\u002[fF]/g, "/")
-    .replace(/\\u0026/gi, "&")
-    .replace(/\\u003[dD]/gi, "=")
-    .replace(/\\u003[cC]/gi, "<")
-    .replace(/\\u003[eE]/gi, ">")
-    .replace(/\\"/g, '"')
-    .replace(/\\\//g, "/");
-  return decodeEntities(text);
+  return decodeBulkText(text);
+}
+
+// ---------- 播放器包装链接模板拼接 ----------
+// 采集站播放器的真实 iframe 地址形如：
+//   https://p.dqplayer.top:8899/player/analysis.php?v=<m3u8>&next=<来源页>&tittle=<标题>
+// 用户常把「缺少 next 路径的模板」与「剧集列表 HTML（/vodplay/63381-1-12.html）」一起粘贴，
+// 这里把列表里每一条相对链接拼到模板的 next 参数上。
+
+const WRAP_MEDIA_KEYS = new Set([
+  "v", "url", "src", "u", "play", "playurl", "video", "videourl",
+  "m3u8", "file", "source", "target", "link", "stream",
+]);
+const WRAP_NEXT_KEYS = new Set(["next", "ref", "referer", "referrer"]);
+const MEDIA_LIKE_RE = /\.(?:m3u8|mp4|m4v|webm|mov|mkv|flv|ts)(?:[?#]|$)/i;
+const TEMPLATE_URL_RE = /(?:https?:)?\/\/[A-Za-z0-9\-._~:/?#@!$&*+,;=%]+/gi;
+
+function isMediaLikeUrl(value: string): boolean {
+  if (!/^https?:\/\//i.test(value)) return false;
+  try {
+    return MEDIA_LIKE_RE.test(new URL(value).pathname);
+  } catch {
+    return MEDIA_LIKE_RE.test(value);
+  }
+}
+
+function parseWrapperTemplate(raw: string): {
+  nextKey: string;
+  next: string;
+  mediaKey: string;
+} | null {
+  try {
+    const u = new URL(raw);
+    if (u.protocol !== "http:" && u.protocol !== "https:") return null;
+    let mediaKey = "";
+    let nextKey = "";
+    let next = "";
+    for (const [k, v] of u.searchParams) {
+      const key = k.toLowerCase();
+      if (!mediaKey && WRAP_MEDIA_KEYS.has(key) && isMediaLikeUrl(v.trim())) {
+        mediaKey = k;
+      }
+      if (!nextKey && WRAP_NEXT_KEYS.has(key)) {
+        nextKey = k;
+        next = v.trim();
+      }
+    }
+    // 必须是「视频源在查询参数里」的播放器包装链接；普通直链/页面链接不算
+    if (!mediaKey) return null;
+    const playerLike = /(?:^|\/)(?:player|analysis|parse|play)(?:\/|\.php|$)/i.test(u.pathname);
+    if (!playerLike && !nextKey) return null;
+    return { mediaKey, nextKey, next };
+  } catch {
+    return null;
+  }
+}
+
+/** 从粘贴内容中找出播放器包装链接模板（分析页 + 查询参数内的视频源） */
+export function findWrapperTemplate(raw: string): string {
+  const text = decodeBulkText(raw);
+  for (const m of text.matchAll(TEMPLATE_URL_RE)) {
+    const candidate = normalizeBulkUrl(m[0]);
+    if (candidate && parseWrapperTemplate(candidate)) return candidate;
+  }
+  return "";
+}
+
+/** 包装模板 next 参数指向的来源站 Origin（用于补全列表里的相对链接） */
+export function wrapperTemplateBase(template: string): string {
+  const info = template ? parseWrapperTemplate(normalizeBulkUrl(template)) : null;
+  if (!info) return "";
+  if (/^https?:\/\//i.test(info.next)) {
+    try {
+      return `${new URL(info.next).origin}/`;
+    } catch {
+      // ignore
+    }
+  }
+  try {
+    return `${new URL(normalizeBulkUrl(template)).origin}/`;
+  } catch {
+    return "";
+  }
+}
+
+function querySafeValue(value: string): string {
+  // 值里带 & / # / 空白会破坏查询串结构时才编码；普通 URL（含 : /）保持站点原始写法
+  return /[&#\s]/.test(value) ? encodeURIComponent(value) : value;
+}
+
+/**
+ * 在包装链接模板上替换参数：
+ * - media：换成该集真实 m3u8/mp4
+ * - next：换成来源页地址（或下一集页面）
+ * - title：仅当模板已有 tittle/title 参数时替换
+ * media / next 未传（undefined）则保持模板原值；传空字符串表示显式清空。
+ */
+export function spliceWrapperUrl(
+  template: string,
+  patch: { media?: string; next?: string; title?: string } = {}
+): string {
+  const tpl = normalizeBulkUrl(template);
+  if (!tpl) return "";
+  const qIndex = tpl.indexOf("?");
+  if (qIndex < 0) return tpl;
+  const hashIndex = tpl.indexOf("#", qIndex);
+  const head = tpl.slice(0, qIndex);
+  const query = tpl.slice(qIndex + 1, hashIndex >= 0 ? hashIndex : tpl.length);
+  const parts = query.split("&").filter(Boolean);
+  let mediaDone = patch.media === undefined;
+  let nextDone = patch.next === undefined;
+  let titleDone = patch.title === undefined;
+  const out = parts.map((part) => {
+    const eq = part.indexOf("=");
+    const rawKey = eq >= 0 ? part.slice(0, eq) : part;
+    let key = rawKey;
+    try {
+      key = decodeURIComponent(rawKey);
+    } catch {
+      // ignore
+    }
+    const lower = key.toLowerCase();
+    if (!mediaDone && WRAP_MEDIA_KEYS.has(lower)) {
+      mediaDone = true;
+      return `${rawKey}=${querySafeValue(patch.media || "")}`;
+    }
+    if (!nextDone && WRAP_NEXT_KEYS.has(lower)) {
+      nextDone = true;
+      return `${rawKey}=${querySafeValue(patch.next || "")}`;
+    }
+    if (!titleDone && (lower === "tittle" || lower === "title")) {
+      titleDone = true;
+      return `${rawKey}=${encodeURIComponent(patch.title || "")}`;
+    }
+    return part;
+  });
+  if (!mediaDone && patch.media) out.push(`v=${querySafeValue(patch.media)}`);
+  if (!nextDone && patch.next) out.push(`next=${querySafeValue(patch.next)}`);
+  return `${head}?${out.join("&")}`;
+}
+
+function applyWrapperTemplate(
+  items: ParsedImportItem[],
+  template: string,
+  base: string
+): ParsedImportItem[] {
+  let siteOrigin = "";
+  try {
+    siteOrigin = new URL(base).origin;
+  } catch {
+    siteOrigin = "";
+  }
+  return items.map((item) => {
+    let pageOrigin = "";
+    try {
+      pageOrigin = new URL(item.url).origin;
+    } catch {
+      pageOrigin = "";
+    }
+    // 只拼接与模板来源站同源的列表条目，避免误伤其它站点的列表
+    if (siteOrigin && pageOrigin !== siteOrigin) return item;
+    const url = spliceWrapperUrl(template, { next: item.url });
+    if (!url || url === item.url) return item;
+    return { ...item, url, pageUrl: item.url, wrapTemplate: template };
+  });
 }
 
 /** 规范化 http(s) 地址，支持 // 协议相对写法、HTML 实体与按站点地址补全相对链接 */
@@ -287,12 +460,18 @@ function extractPlainItems(text: string, baseUrl = ""): ParsedImportItem[] {
 
 /** 解析粘贴内容，按 URL 去重，保留最先出现的条目；baseUrl 用于补全相对链接 */
 export function parseBulkImportText(raw: string, baseUrl = ""): ParsedImportItem[] {
+  const template = findWrapperTemplate(raw);
   const text = unwrapBulkText(raw);
   if (!text.trim()) return [];
-  const base = baseUrl.trim();
+  // 未填站点地址时，可从包装模板的 next 参数推导来源站（如 next=https://www.iysdq2.com）
+  const base = baseUrl.trim() || (template ? wrapperTemplateBase(template) : "");
   const dd = extractDdItems(text, base);
   const candidates = dd.length > 0 ? dd : extractAnchorItems(text, base);
-  const list = candidates.length > 0 ? candidates : extractPlainItems(text, base);
+  let list = candidates.length > 0 ? candidates : extractPlainItems(text, base);
+  // 粘贴内容同时含包装链接模板与列表：为每条列表链接拼出逐集包装地址
+  if (template && candidates.length > 0) {
+    list = applyWrapperTemplate(list, template, base);
+  }
   const seen = new Set<string>();
   const result: ParsedImportItem[] = [];
   for (const item of list) {
@@ -327,6 +506,9 @@ export function normalizeBulkItems(
         ? r.platform
         : platformOfUrl(url);
     seen.add(url);
+    const wrapTemplate =
+      typeof r.wrapTemplate === "string" ? normalizeBulkUrl(r.wrapTemplate) : "";
+    const pageUrl = typeof r.pageUrl === "string" ? normalizeBulkUrl(r.pageUrl) : "";
     result.push({
       url,
       title: title || fullTitle || url.split("/").pop() || url,
@@ -335,6 +517,7 @@ export function normalizeBulkItems(
       no,
       coverUrl,
       platform,
+      ...(wrapTemplate && pageUrl ? { wrapTemplate, pageUrl } : {}),
     });
     if (result.length >= BULK_IMPORT_MAX_ITEMS) break;
   }

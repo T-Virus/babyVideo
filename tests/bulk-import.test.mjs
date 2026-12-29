@@ -86,3 +86,53 @@ test("相对链接按站点地址补全：/vodplay/63381-1-2.html", () => {
   assert.equal(items[1].url, "https://www.iysdq2.com/vodplay/63381-1-1.html");
   assert.equal(normalizeBulkUrl("https://www.iysdq2.com/vodplay/1.html"), "https://www.iysdq2.com/vodplay/1.html");
 });
+
+test("包装链接模板 + 相对链接 HTML 列表：逐条拼进 next 参数，无需填写站点地址", () => {
+  const template =
+    "https://p.dqplayer.top:8899/player/analysis.php?v=https://cdn4.ryplay4.com/20240914/61162_d5e228fa/index.m3u8" +
+    "&next=https://www.iysdq2.com";
+  const raw = [
+    `拆解有问题 ${template} 这部分需要，拼接`,
+    '<ul class="anthology-list-play size">',
+    '<li class="box border"><a class="hide cor4" href="/vodplay/63381-1-2.html"><span>第02集</span></a></li>',
+    '<li class="box border on ecnav-dt"><a class="hide cor4" href="/vodplay/63381-1-1.html"><span>第01集</span></a></li>',
+    "</ul>",
+  ].join("\n");
+  const items = parseBulkImportText(raw);
+  assert.equal(items.length, 2);
+  assert.equal(items[0].no, 2);
+  assert.equal(items[1].no, 1);
+  assert.equal(
+    items[0].url,
+    "https://p.dqplayer.top:8899/player/analysis.php?v=https://cdn4.ryplay4.com/20240914/61162_d5e228fa/index.m3u8&next=https://www.iysdq2.com/vodplay/63381-1-2.html"
+  );
+  assert.equal(items[0].pageUrl, "https://www.iysdq2.com/vodplay/63381-1-2.html");
+  assert.equal(items[0].wrapTemplate, template);
+  assert.equal(
+    items[1].url,
+    "https://p.dqplayer.top:8899/player/analysis.php?v=https://cdn4.ryplay4.com/20240914/61162_d5e228fa/index.m3u8&next=https://www.iysdq2.com/vodplay/63381-1-1.html"
+  );
+});
+
+test("包装模板拼接带二次转义与长文本包裹时同样生效（不依赖站点地址输入）", () => {
+  const raw =
+    '@long-text:"https:\\u002f\\u002fp.dqplayer.top:8899\\u002fplayer\\u002fanalysis.php?v=https:\\u002f\\u002fcdn4.ryplay4.com\\u002f20240914\\u002f61162_d5e228fa\\u002findex.m3u8&next=https:\\u002f\\u002fwww.iysdq2.com"' +
+    '<long_text_quote><ul><li><a href="/vodplay/63381-1-78.html"><span>第78集</span></a></li></ul></long_text_quote>';
+  const items = parseBulkImportText(raw);
+  assert.equal(items.length, 1);
+  assert.equal(items[0].no, 78);
+  assert.equal(
+    items[0].url,
+    "https://p.dqplayer.top:8899/player/analysis.php?v=https://cdn4.ryplay4.com/20240914/61162_d5e228fa/index.m3u8&next=https://www.iysdq2.com/vodplay/63381-1-78.html"
+  );
+  assert.equal(items[0].pageUrl, "https://www.iysdq2.com/vodplay/63381-1-78.html");
+});
+
+test("模板与列表来源站不同源时不拼接，仅按站点地址解析页面链接", () => {
+  const raw =
+    "https://p.dqplayer.top:8899/player/analysis.php?v=https://cdn4.ryplay4.com/20240914/61162_d5e228fa/index.m3u8&next=https://www.iysdq2.com\n" +
+    '<a href="https://tv.cctv.com/2026/03/30/VIDE1.shtml" title="《布鲁伊1》 第1集 测试">x</a>';
+  const items = parseBulkImportText(raw);
+  assert.equal(items.length, 1);
+  assert.equal(items[0].url, "https://tv.cctv.com/2026/03/30/VIDE1.shtml");
+});

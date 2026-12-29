@@ -97,7 +97,7 @@ export function BulkImportModal({
       setItems([]);
       setSelected(new Set());
       setParseErr(
-        "未识别到有效视频链接，请粘贴包含链接的 HTML 片段（<dd> / <a href>）或逐行链接；含 /vodplay/... 这类相对链接时请填写站点地址"
+        "未识别到有效视频链接，请粘贴包含链接的 HTML 片段（<dd> / <a href>）或逐行链接；含 /vodplay/... 这类相对链接时请在开头附上播放器包装链接模板（如 analysis.php?v=<m3u8>&next=https://站点）或填写站点地址"
       );
       return;
     }
@@ -227,6 +227,9 @@ export function BulkImportModal({
           no: i.no,
           coverUrl: i.coverUrl,
           platform: i.platform,
+          ...(i.wrapTemplate && i.pageUrl
+            ? { wrapTemplate: i.wrapTemplate, pageUrl: i.pageUrl }
+            : {}),
         })),
         resolveVideos,
         skipDuplicates,
@@ -372,12 +375,12 @@ export function BulkImportModal({
                 setTimeout(() => doParse(text || raw, baseUrl), 50);
               }}
               rows={5}
-              placeholder={'可直接粘贴 @long-text:"<div class..." <long_text_quote><div class="list_box"><dl>...<dd><a href="https://tv.cctv.com/..." title="《布鲁伊1》 第41集 爸爸和妈妈">...</a></dd>...</dl></div></long_text_quote> 这类原文，也支持普通 <a href> 列表、逐行链接（含 dqplayer 等播放器包装链接）'}
+              placeholder={'可直接粘贴 @long-text:"<div class..." <long_text_quote>... 这类原文；也支持在 HTML 列表前附上播放器包装链接模板（如 https://p.dqplayer.top:8899/player/analysis.php?v=<m3u8>&next=https://www.iysdq2.com），系统会把列表里的 /vodplay/... 相对链接逐条拼进 next 参数；也支持逐行链接'}
               className={`${fieldCls} !mt-0 font-mono text-[11px] resize-y break-all`}
             />
             <div className="mt-2.5">
               <label className="text-[11px] font-bold text-slate-500">
-                站点地址（可选，用于补全 /vodplay/... 这类相对链接）
+                站点地址（可选，用于补全 /vodplay/... 这类相对链接；粘贴了包装链接模板时可自动识别，无需填写）
               </label>
               <input
                 value={baseUrl}
@@ -399,7 +402,7 @@ export function BulkImportModal({
                 🔍 解析链接
               </button>
               <span className="text-[11px] text-slate-400 flex-1 min-w-[180px]">
-                自动识别链接、标题、第几集、剧名与封面图；播放器包装链接（如 analysis.php?v=...&tittle=...）会从参数识别剧名与集数；粘贴后会自动解析，可在下方微调。
+                自动识别链接、标题、第几集、剧名与封面图；粘贴「包装链接模板 + 剧集列表 HTML」时会自动把相对链接拼进 next 参数，导入时逐集解析真实视频源并重建包装链接。
               </span>
               {parseErr && <span className="text-xs font-bold text-red-500">{parseErr}</span>}
             </div>

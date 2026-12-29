@@ -139,6 +139,29 @@ async function startCctvMock() {
       );
       return;
     }
+    if (p === "/hls/ep2/main.m3u8") {
+      rs.setHeader("Content-Type", "application/x-mpegURL");
+      rs.end("#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=460800,RESOLUTION=480x270\n/450/450.m3u8\n");
+      return;
+    }
+    if (p === "/macpage/1.html" || p === "/macpage/2.html") {
+      rs.setHeader("Content-Type", "text/html; charset=utf-8");
+      const player = {
+        flag: "play",
+        encrypt: 0,
+        url:
+          p === "/macpage/1.html"
+            ? `${cctvMockBase}/hls/ep/main.m3u8`
+            : `${cctvMockBase}/hls/ep2/main.m3u8`,
+        link_next: p === "/macpage/1.html" ? "/macpage/2.html" : "",
+        from: "rym3u8",
+      };
+      rs.end(
+        `<!doctype html><html><head><title>macCMS列表页</title></head><body>` +
+          `<script type="text/javascript">var player_aaaa=${JSON.stringify(player)};</script></body></html>`
+      );
+      return;
+    }
     rs.statusCode = 404;
     rs.end("not found");
   });
@@ -1594,6 +1617,61 @@ test("批量导入后台任务：立即返回 jobId，轮询完成并支持 macC
   assert.equal(first.videoKind, "page");
   assert.match(first.videoStream, /\/hls\/ep\/main\.m3u8$/);
   assert.equal(first.duration, 20);
+});
+
+test("包装模板 + 相对链接列表：逐集解析真实源并重建包装链接入库", async () => {
+  const template = `${cctvMockBase}/player/analysis.php?v=${cctvMockBase}/hls/ep/main.m3u8&next=${cctvMockBase}`;
+  const raw = [
+    `${template} 这部分需要，拼接`,
+    '<ul class="anthology-list-play size">',
+    '<li class="box border"><a class="hide cor4" href="/macpage/1.html"><span>第01集</span></a></li>',
+    '<li class="box border"><a class="hide cor4" href="/macpage/2.html"><span>第02集</span></a></li>',
+    "</ul>",
+  ].join("\n");
+  const r = await req("/api/import/bulk", {
+    method: "POST",
+    headers: adminHeaders(),
+    body: {
+      raw,
+      newCollection: {
+        title: "模板拼接测试",
+        cat: ["emotion"],
+        zones: ["启蒙"],
+        minAge: 12,
+        maxAge: 72,
+      },
+      resolveVideos: true,
+    },
+  });
+  assert.equal(r.status, 200);
+  assert.equal(r.json.data.created, 2);
+  assert.equal(r.json.data.failed, 0);
+
+  const list = await req(
+    `/api/episodes?collectionId=${encodeURIComponent(r.json.data.collection.id)}`
+  );
+  assert.equal(list.status, 200);
+  const ep1 = list.json.data.find((e) => e.no === 1);
+  const ep2 = list.json.data.find((e) => e.no === 2);
+  assert.ok(ep1 && ep2);
+  // 每集包装链接的 v 替换为该集真实 m3u8，next 替换为下一集页面
+  assert.equal(
+    ep1.videoUrl,
+    `${cctvMockBase}/player/analysis.php?v=${cctvMockBase}/hls/ep/main.m3u8&next=${cctvMockBase}/macpage/2.html`
+  );
+  assert.equal(ep1.videoStream, `${cctvMockBase}/hls/ep/main.m3u8`);
+  assert.equal(
+    ep2.videoUrl,
+    `${cctvMockBase}/player/analysis.php?v=${cctvMockBase}/hls/ep2/main.m3u8&next=`
+  );
+  assert.equal(ep2.videoStream, `${cctvMockBase}/hls/ep2/main.m3u8`);
+
+  // 包装链接入库后仍可正常代理播放
+  for (const ep of [ep1, ep2]) {
+    const res = await fetch(`${base}/api/video/${ep.id}`);
+    assert.equal(res.status, 200);
+    assert.match(await res.text(), /#EXTM3U/);
+  }
 });
 
 test("后台批量删除：分集与合集级联删除，未授权拒绝", async () => {

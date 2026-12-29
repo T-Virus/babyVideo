@@ -9,6 +9,7 @@ import crypto from "node:crypto";
 import { parseEpisodeInput } from "@/lib/server/api";
 import { createEpisode, getCollection, updateCollection } from "@/lib/server/db";
 import { videoKindLabel, type Collection } from "@/lib/data";
+import { spliceWrapperUrl } from "@/lib/bulk-import";
 import type {
   BulkImportDetail,
   BulkImportJobSnapshot,
@@ -87,20 +88,36 @@ export async function runBulkImport(
   let firstCover = "";
 
   await mapLimit(opts.items, CONCURRENCY, async (item) => {
+    // 包装模板 + 列表拼接的条目：url 是列表项的页面地址，先按页面解析该集真实视频源，
+    // 再按模板重建逐集包装链接（v=该集真实 m3u8、next=下一集页面），避免所有集共用模板里的旧源。
+    const pageUrl = item.pageUrl || "";
+    const resolveTarget = pageUrl || item.url;
     let resolved: ResolvedExternalVideo | null = null;
     if (opts.resolveVideos) {
       try {
-        resolved = await resolveExternalVideo(item.url, { saveCover: true });
+        resolved = await resolveExternalVideo(resolveTarget, { saveCover: true });
       } catch {
         resolved = null;
       }
     }
     const kind = resolved?.kind ?? "page";
     const platform =
-      resolved?.platform || item.platform || detectPlatformFromUrl(item.url);
+      resolved?.platform || item.platform || detectPlatformFromUrl(resolveTarget);
+    let videoUrl = item.url;
+    if (pageUrl) {
+      const canonical =
+        resolved?.streamUrl && item.wrapTemplate
+          ? spliceWrapperUrl(item.wrapTemplate, {
+              media: resolved.streamUrl,
+              next: resolved.linkNext || "",
+              title: item.fullTitle || item.title,
+            })
+          : "";
+      videoUrl = canonical || pageUrl;
+    }
     let cover = resolved?.cover || "";
     if (!cover && item.coverUrl) {
-      cover = await downloadCover(item.coverUrl, platformReferer(platform, item.url));
+      cover = await downloadCover(item.coverUrl, platformReferer(platform, videoUrl));
     }
 
     let detail: BulkImportDetail;
@@ -117,7 +134,7 @@ export async function runBulkImport(
         orientation: opts.collection.orientation ?? "landscape",
         playable: true,
         source: `外链 · ${videoKindLabel(kind, platform)}`,
-        videoUrl: item.url,
+        videoUrl,
         videoKind: kind,
         videoPlatform: platform,
         videoEmbed: resolved?.embedUrl || "",

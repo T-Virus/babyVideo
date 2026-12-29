@@ -27,6 +27,7 @@ export interface ResolvedExternalVideo {
   embedUrl: string; // 纯净内嵌播放器地址
   streamUrl: string; // 解析出的真实视频源（播放时会重新解析的平台链接仅作参考）
   note: string;
+  linkNext: string; // macCMS 播放页的下一集地址（用于包装链接拼接）
 }
 
 export class VideoResolveError extends Error {}
@@ -540,6 +541,7 @@ interface RawResolution {
   embedUrl?: string;
   streamUrl?: string;
   note?: string;
+  linkNext?: string;
 }
 
 async function resolveBilibili(hint: PlatformHint): Promise<RawResolution | null> {
@@ -759,6 +761,7 @@ interface ParsedPage {
   durationSec: number | null;
   directCandidates: string[];
   embedCandidates: string[];
+  linkNext: string;
 }
 
 function htmlAttr(tag: string, name: string): string {
@@ -779,14 +782,14 @@ function parseIsoDuration(raw: string): number | null {
 }
 
 /**
- * 从 macCMS（苹果 CMS）播放页的 `player_aaaa = {...}` 变量中提取未加密的视频地址。
- * 这类站点（大量影视采集站）把 m3u8/mp4 藏在脚本变量里，页面没有 og:video 或 <video>。
+ * 解析 macCMS（苹果 CMS）播放页里的 `player_aaaa = {...}` 脚本变量。
+ * 这类站点（大量影视采集站）把 m3u8/mp4 与下一集链接藏在脚本变量里，页面没有 og:video 或 <video>。
  */
-function extractMacPlayerUrls(html: string): string[] {
+function parseMacPlayerData(html: string): Record<string, unknown> | null {
   const m = html.match(/player_aaaa\s*=\s*\{/i);
-  if (!m || m.index === undefined) return [];
+  if (!m || m.index === undefined) return null;
   const start = html.indexOf("{", m.index);
-  if (start < 0) return [];
+  if (start < 0) return null;
   let depth = 0;
   let inString = false;
   let escaped = false;
@@ -811,18 +814,29 @@ function extractMacPlayerUrls(html: string): string[] {
       }
     }
   }
-  if (end < 0) return [];
+  if (end < 0) return null;
   try {
-    const data = JSON.parse(html.slice(start, end + 1)) as {
-      encrypt?: unknown;
-      url?: unknown;
-    };
-    // encrypt 非 0 时 url 经过站点私有加密，无法直接使用
-    if (Number(data.encrypt ?? 0) !== 0) return [];
-    return typeof data.url === "string" && data.url.trim() ? [data.url.trim()] : [];
+    const data = JSON.parse(html.slice(start, end + 1));
+    return data && typeof data === "object" ? (data as Record<string, unknown>) : null;
   } catch {
-    return [];
+    return null;
   }
+}
+
+function extractMacPlayerUrls(html: string): string[] {
+  const data = parseMacPlayerData(html);
+  if (!data) return [];
+  // encrypt 非 0 时 url 经过站点私有加密，无法直接使用
+  if (Number(data.encrypt ?? 0) !== 0) return [];
+  return typeof data.url === "string" && data.url.trim() ? [data.url.trim()] : [];
+}
+
+/** 播放页脚本中的下一集链接（如 /vodplay/63381-1-13.html），用于重建包装链接的 next 参数 */
+function extractMacPlayerLinkNext(html: string, baseUrl: string): string {
+  const data = parseMacPlayerData(html);
+  if (!data || Number(data.encrypt ?? 0) !== 0) return "";
+  const raw = typeof data.link_next === "string" ? data.link_next.trim() : "";
+  return raw ? absUrl(raw, baseUrl) : "";
 }
 
 function parsePage(html: string, baseUrl: string): ParsedPage {
@@ -931,7 +945,14 @@ function parsePage(html: string, baseUrl: string): ParsedPage {
     if (dataSrc) addEmbed(dataSrc);
   }
 
-  return { title, coverUrl, durationSec, directCandidates: direct, embedCandidates: embeds };
+  return {
+    title,
+    coverUrl,
+    durationSec,
+    directCandidates: direct,
+    embedCandidates: embeds,
+    linkNext: extractMacPlayerLinkNext(html, baseUrl),
+  };
 }
 
 // ---------- 播放器包装链接（视频源在查询参数里） ----------
@@ -1359,6 +1380,7 @@ async function resolveCore(input: string, opts: ResolveOptions = {}): Promise<Re
           embedUrl: firstEmbed(),
           streamUrl: candidate,
           note: "已从网页解析出视频源，播放时由服务端代理输出",
+          linkNext: parsed.linkNext,
         };
         break;
       }
@@ -1372,6 +1394,7 @@ async function resolveCore(input: string, opts: ResolveOptions = {}): Promise<Re
           embedUrl: firstEmbed(),
           streamUrl: unverifiedHls,
           note: "已从网页解析出视频源（暂未校验连通性），播放时尝试服务端代理或客户端直连",
+          linkNext: parsed.linkNext,
         };
       }
       if (!raw) {
@@ -1385,6 +1408,7 @@ async function resolveCore(input: string, opts: ResolveOptions = {}): Promise<Re
             coverUrl: parsed.coverUrl,
             embedUrl: clean,
             note: "未解析出视频直链，使用纯净内嵌播放（仅显示视频画面）",
+            linkNext: parsed.linkNext,
           };
         }
       }
@@ -1422,6 +1446,7 @@ async function resolveCore(input: string, opts: ResolveOptions = {}): Promise<Re
     embedUrl: raw.embedUrl || "",
     streamUrl: raw.streamUrl || "",
     note: raw.note || "",
+    linkNext: raw.linkNext || "",
   };
 }
 
