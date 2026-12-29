@@ -317,6 +317,18 @@ export function isExpandablePageUrl(raw: string): boolean {
   );
 }
 
+/**
+ * 仅解析出一条例目、且该条目本身就是可展开的合集/播放页链接（未套包装模板）时，
+ * 返回该链接用于自动抓取整页剧集列表展开全部分集。
+ * 用于「剧集列表 HTML / 逐行链接」方式下用户直接粘贴一条合集页链接的场景。
+ */
+export function expandablePageFromItems(items: ParsedImportItem[]): string {
+  if (items.length !== 1) return "";
+  const only = items[0];
+  if (only.wrapTemplate || only.pageUrl) return "";
+  return isExpandablePageUrl(only.url) ? only.url : "";
+}
+
 export interface CollectionEpisodeLink {
   url: string; // 分集播放页绝对地址
   title: string; // 列表中的分集标题（如「第01集」）
@@ -494,8 +506,23 @@ export function extractCollectionEpisodes(
   }
   const prefix = playPathPrefix(base);
   const anchors: Array<{ href: string; text: string }> = [];
-  // 多线路页面会有多个剧集列表，取第一个（当前播放线路）
-  const listHtml = playlistContainers(html)[0] || "";
+  // 多线路页面会有多个剧集列表：优先取与入口页同线路（同 /<id>-<sid>- 前缀）的那一组，
+  // 找不到匹配时再取第一组，避免打开第二条线路（如 63381-2-1.html）时误取第一条线路的列表。
+  const containers = playlistContainers(html);
+  let listHtml = "";
+  if (prefix) {
+    for (const src of containers) {
+      const matched = [...src.matchAll(/<a\b([^>]*)>([\s\S]*?)<\/a>/gi)].some((m) => {
+        const abs = normalizeBulkUrl(attr(m[1], "href"), base);
+        return Boolean(abs && abs.startsWith(prefix) && /-\d+\.html?(?:[?#]|$)/i.test(abs));
+      });
+      if (matched) {
+        listHtml = src;
+        break;
+      }
+    }
+  }
+  if (!listHtml) listHtml = containers[0] || "";
   const collect = (src: string) => {
     for (const m of src.matchAll(/<a\b([^>]*)>([\s\S]*?)<\/a>/gi)) {
       const href = attr(m[1], "href");

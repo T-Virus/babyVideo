@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   assignBulkImportNumbers,
   buildWrapperLink,
+  expandablePageFromItems,
   extractCollectionEpisodes,
   extractUrlLines,
   isExpandablePageUrl,
@@ -336,4 +337,62 @@ test("剧集列表 HTML：整页源码只取当前线路分集、忽略导航链
   assert.match(withTpl[0].url, /next=https:\/\/www\.iysdq2\.com\/vodplay\/179837-1-1\.html&/);
   assert.equal(withTpl[0].pageUrl, "https://www.iysdq2.com/vodplay/179837-1-1.html");
   assert.match(withTpl[1].url, /next=https:\/\/www\.iysdq2\.com\/vodplay\/179837-1-2\.html&/);
+});
+
+test("HTML/逐行方式下只粘贴一条合集页链接时识别为可自动展开的合集页", () => {
+  const asHtml = parseBulkImportText("https://www.iysdq2.com/vodplay/63381-1-1.html");
+  assert.equal(asHtml.length, 1);
+  assert.equal(expandablePageFromItems(asHtml), "https://www.iysdq2.com/vodplay/63381-1-1.html");
+
+  const asLines = parseBulkImportText(
+    "微观小世界 https://www.iysdq2.com/vodplay/63381-1-1.html",
+    "",
+    { linesOnly: true }
+  );
+  assert.equal(expandablePageFromItems(asLines), "https://www.iysdq2.com/vodplay/63381-1-1.html");
+
+  // 多条链接 / 包装链接 / 媒体直链不按合集页自动展开
+  const multiple = parseBulkImportText(
+    "https://www.iysdq2.com/vodplay/63381-1-1.html\nhttps://www.iysdq2.com/vodplay/179837-1-1.html"
+  );
+  assert.equal(expandablePageFromItems(multiple), "");
+  const wrapper = parseBulkImportText(
+    "https://p.dqplayer.top:8899/player/analysis.php?v=https://cdn4.ryplay4.com/20240914/61162_d5e228fa/index.m3u8&next=https://www.iysdq2.com/vodplay/63381-1-2.html",
+    "",
+    { linesOnly: true }
+  );
+  assert.equal(expandablePageFromItems(wrapper), "");
+  const direct = parseBulkImportText("https://cdn4.ryplay4.com/20240914/61162_d5e228fa/index.m3u8", "", {
+    linesOnly: true,
+  });
+  assert.equal(expandablePageFromItems(direct), "");
+});
+
+test("合集页展开：多线路页面按入口页的线路前缀选择对应剧集列表", () => {
+  const html = [
+    '<ul class="anthology-list-play size">',
+    '<li><a href="/vodplay/63381-1-2.html">第02集</a></li>',
+    '<li><a href="/vodplay/63381-1-1.html">第01集</a></li>',
+    "</ul>",
+    '<ul class="anthology-list-play size">',
+    '<li><a href="/vodplay/63381-2-3.html">第03集</a></li>',
+    '<li><a href="/vodplay/63381-2-1.html">第01集</a></li>',
+    "</ul>",
+    '<ul class="anthology-list-play size">',
+    '<li><a href="/vodplay/63381-3-1.html">合集</a></li>',
+    "</ul>",
+  ].join("");
+  const line1 = extractCollectionEpisodes(html, "https://www.iysdq2.com/vodplay/63381-1-1.html");
+  assert.deepEqual(line1.map((e) => e.url), [
+    "https://www.iysdq2.com/vodplay/63381-1-1.html",
+    "https://www.iysdq2.com/vodplay/63381-1-2.html",
+  ]);
+  const line2 = extractCollectionEpisodes(html, "https://www.iysdq2.com/vodplay/63381-2-1.html");
+  assert.deepEqual(line2.map((e) => e.url), [
+    "https://www.iysdq2.com/vodplay/63381-2-1.html",
+    "https://www.iysdq2.com/vodplay/63381-2-3.html",
+  ]);
+  // 入口页线路不在页面列表中（无效线路）时不误用其它线路的分集
+  const other = extractCollectionEpisodes(html, "https://www.iysdq2.com/vodplay/63381-9-1.html");
+  assert.equal(other.length, 0);
 });

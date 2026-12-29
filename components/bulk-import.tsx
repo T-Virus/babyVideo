@@ -11,6 +11,7 @@ import {
 } from "@/lib/data";
 import {
   assignBulkImportNumbers,
+  expandablePageFromItems,
   extractUrlLines,
   inferCollectionTitle,
   isExpandablePageUrl,
@@ -239,6 +240,41 @@ export function BulkImportModal({
           : "未识别到有效链接：请每行输入一条链接（播放页 / analysis.php 包装链接 / m3u8、mp4 直链）；相对链接请填写站点地址"
       );
       return;
+    }
+    // 粘贴的是单条合集/播放页链接（HTML 或逐行方式下）：与合集页链接方式一致，直接展开全部分集
+    const expandablePage = expandablePageFromItems(parsed);
+    if (expandablePage) {
+      setParseErr("");
+      setExpanding(true);
+      let expandedItems: ParsedImportItem[] | null = null;
+      let expandedTitle = "";
+      try {
+        const data = await apiRequest<{
+          expanded: boolean;
+          collectionTitle: string;
+          items: ParsedImportItem[];
+        }>("/api/import/expand", apiJson("POST", { urls: [expandablePage] }));
+        if (
+          seq === parseSeqRef.current &&
+          data.expanded &&
+          Array.isArray(data.items) &&
+          data.items.length > 0
+        ) {
+          expandedItems = data.items;
+          expandedTitle = data.collectionTitle || "";
+        }
+      } catch {
+        // 展开失败（非采集站页面等）时按普通单条链接继续预览
+      } finally {
+        if (seq === parseSeqRef.current) setExpanding(false);
+      }
+      if (seq !== parseSeqRef.current) return;
+      if (expandedItems) {
+        setItems(expandedItems);
+        setSelected(new Set(expandedItems.map((i) => i.url)));
+        setNewTitle(expandedTitle || inferCollectionTitle(expandedItems));
+        return;
+      }
     }
     setParseErr("");
     setItems(parsed);
