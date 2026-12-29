@@ -12,6 +12,7 @@ import {
 import {
   assignBulkImportNumbers,
   inferCollectionTitle,
+  isExpandablePageUrl,
   parseBulkImportText,
   type BulkImportJobSnapshot,
   type BulkImportResult,
@@ -78,10 +79,12 @@ export function BulkImportModal({
   const [resolveVideos, setResolveVideos] = useState(true);
   const [skipDuplicates, setSkipDuplicates] = useState(true);
   const [importing, setImporting] = useState(false);
+  const [expanding, setExpanding] = useState(false);
   const [job, setJob] = useState<BulkImportJobSnapshot | null>(null);
   const [err, setErr] = useState("");
   const [result, setResult] = useState<(BulkImportResult & { collection: Collection }) | null>(null);
   const aliveRef = useRef(true);
+  const parseSeqRef = useRef(0);
 
   useEffect(() => {
     aliveRef.current = true;
@@ -90,10 +93,12 @@ export function BulkImportModal({
     };
   }, []);
 
-  const doParse = (text = raw, base = baseUrl) => {
+  const doParse = async (text = raw, base = baseUrl) => {
+    const seq = ++parseSeqRef.current;
     const parsed = parseBulkImportText(text, base);
     setErr("");
     if (parsed.length === 0) {
+      setExpanding(false);
       setItems([]);
       setSelected(new Set());
       setParseErr(
@@ -102,6 +107,36 @@ export function BulkImportModal({
       return;
     }
     setParseErr("");
+    // 单条普通网页链接：可能是采集站合集播放页，自动抓取该页下全部分集并生成逐集包装链接
+    if (parsed.length === 1 && isExpandablePageUrl(parsed[0].url)) {
+      setExpanding(true);
+      let expandedItems: ParsedImportItem[] | null = null;
+      let expandedTitle = "";
+      try {
+        const data = await apiRequest<{
+          expanded: boolean;
+          collectionTitle: string;
+          items: ParsedImportItem[];
+        }>("/api/import/expand", apiJson("POST", { url: parsed[0].url }));
+        if (seq === parseSeqRef.current && data.expanded && Array.isArray(data.items) && data.items.length > 0) {
+          expandedItems = data.items;
+          expandedTitle = data.collectionTitle || "";
+        }
+      } catch {
+        // 不是合集页或站点不可访问：按普通链接继续
+      } finally {
+        if (seq === parseSeqRef.current) setExpanding(false);
+      }
+      if (seq !== parseSeqRef.current) return;
+      if (expandedItems) {
+        setItems(expandedItems);
+        setSelected(new Set(expandedItems.map((i) => i.url)));
+        setNewTitle(expandedTitle || inferCollectionTitle(expandedItems));
+        return;
+      }
+    } else {
+      setExpanding(false);
+    }
     setItems(parsed);
     setSelected(new Set(parsed.map((i) => i.url)));
     setNewTitle(inferCollectionTitle(parsed));
@@ -372,10 +407,12 @@ export function BulkImportModal({
               }}
               onPaste={(e) => {
                 const text = e.clipboardData.getData("text");
-                setTimeout(() => doParse(text || raw, baseUrl), 50);
+                setTimeout(() => {
+                  void doParse(text || raw, baseUrl);
+                }, 50);
               }}
               rows={5}
-              placeholder={'可直接粘贴 @long-text:"<div class..." <long_text_quote>... 这类原文；也支持在 HTML 列表前附上播放器包装链接模板（如 https://p.dqplayer.top:8899/player/analysis.php?v=<m3u8>&next=https://www.iysdq2.com），系统会把列表里的 /vodplay/... 相对链接逐条拼进 next 参数；也支持逐行链接'}
+              placeholder={'可直接粘贴合集播放页链接（如 https://www.iysdq2.com/vodplay/179837-1-1.html），系统会自动采集该页下全部分集并生成逐集 analysis.php 包装链接；也支持 @long-text:"<div class..." <long_text_quote>... 这类原文、包装链接模板 + /vodplay/... 剧集列表、或逐行链接'}
               className={`${fieldCls} !mt-0 font-mono text-[11px] resize-y break-all`}
             />
             <div className="mt-2.5">
@@ -386,7 +423,9 @@ export function BulkImportModal({
                 value={baseUrl}
                 onChange={(e) => setBaseUrl(e.target.value)}
                 onBlur={(e) => {
-                  if (raw.trim()) doParse(raw, e.target.value);
+                  if (raw.trim()) {
+                    void doParse(raw, e.target.value);
+                  }
                 }}
                 placeholder="https://www.iysdq2.com"
                 className={`${fieldCls} !mt-1 font-mono text-[11px]`}
@@ -395,14 +434,16 @@ export function BulkImportModal({
             <div className="mt-2.5 flex flex-wrap items-center gap-2.5">
               <button
                 type="button"
-                onClick={() => doParse()}
-                disabled={!raw.trim()}
+                onClick={() => {
+                  void doParse();
+                }}
+                disabled={!raw.trim() || expanding}
                 className="h-9 px-4 rounded-xl bg-blue-500 text-white text-xs font-bold hover:bg-blue-600 disabled:opacity-50 transition"
               >
-                🔍 解析链接
+                {expanding ? "⏳ 正在采集分集…" : "🔍 解析链接"}
               </button>
               <span className="text-[11px] text-slate-400 flex-1 min-w-[180px]">
-                自动识别链接、标题、第几集、剧名与封面图；粘贴「包装链接模板 + 剧集列表 HTML」时会自动把相对链接拼进 next 参数，导入时逐集解析真实视频源并重建包装链接。
+                自动识别链接、标题、第几集、剧名与封面图；粘贴单条采集站合集/播放页链接时会自动抓取该页下全部分集并生成逐集包装链接；粘贴「包装链接模板 + 剧集列表 HTML」时会自动把相对链接拼进 next 参数。
               </span>
               {parseErr && <span className="text-xs font-bold text-red-500">{parseErr}</span>}
             </div>

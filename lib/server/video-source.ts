@@ -839,6 +839,124 @@ function extractMacPlayerLinkNext(html: string, baseUrl: string): string {
   return raw ? absUrl(raw, baseUrl) : "";
 }
 
+export interface MacPlayerPageInfo {
+  pageUrl: string;
+  title: string; // 清理后的页面标题（如「动漫《数字积木第五季》第01集在线观看」）
+  vodName: string;
+  mediaUrl: string; // 本集真实视频源
+  linkNext: string; // 下一集页面（绝对地址）
+  nid: number | null;
+  sid: number | null;
+  from: string;
+  coverUrl: string;
+}
+
+function cleanMacPageTitle(raw: string): string {
+  let t = decodeEscaped(raw.replace(/<[^>]+>/g, "")).replace(/\s+/g, " ").trim();
+  // 去掉末尾「-站点名」后缀（macCMS 页面标题通常为「…在线观看-影视大全」）
+  t = t.replace(/((?:在线观看|在线播放|免费观看|高清完整版|完整版))\s*[-_|—].*$/, "$1");
+  return t.trim().slice(0, 120);
+}
+
+/** 提取并清理网页 <title>（去掉末尾「-站点名」后缀） */
+export function extractMacPageTitle(html: string): string {
+  const m = html.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
+  return m ? cleanMacPageTitle(m[1]) : "";
+}
+
+/** 解析 macCMS 播放页 HTML 中的本集视频源、下一集链接、标题与封面（纯函数，不发起请求） */
+export function parseMacPlayerPage(html: string, pageUrl: string): MacPlayerPageInfo | null {
+  const data = parseMacPlayerData(html);
+  if (!data) return null;
+  if (Number(data.encrypt ?? 0) !== 0) return null;
+  const page = absUrl(pageUrl, pageUrl) || pageUrl;
+  const rawMedia = typeof data.url === "string" ? decodeEscaped(data.url).trim() : "";
+  const mediaUrl = absUrl(rawMedia, page);
+  if (!mediaUrl) return null;
+  const linkNext =
+    typeof data.link_next === "string" && data.link_next.trim()
+      ? absUrl(data.link_next, page)
+      : "";
+  const vodData =
+    data.vod_data && typeof data.vod_data === "object"
+      ? (data.vod_data as Record<string, unknown>)
+      : {};
+  const vodName =
+    typeof vodData.vod_name === "string" ? decodeEscaped(vodData.vod_name).trim() : "";
+  const title = extractMacPageTitle(html);
+  let coverUrl = "";
+  for (const m of html.matchAll(/<meta\b[^>]*>/gi)) {
+    const tag = m[0];
+    const key = (htmlAttr(tag, "property") || htmlAttr(tag, "name")).toLowerCase();
+    if (key === "og:image") {
+      coverUrl = absUrl(htmlAttr(tag, "content"), page);
+      if (coverUrl) break;
+    }
+  }
+  if (!coverUrl) {
+    const img = html.match(/<img\b[^>]*\bdata-src\s*=\s*["']([^"']+)["']/i);
+    if (img) {
+      const c = absUrl(img[1], page);
+      if (c && /\.(?:jpe?g|png|webp|gif)(?:[?#]|$)/i.test(c)) coverUrl = c;
+    }
+  }
+  const nidRaw = Number(data.nid);
+  const sidRaw = Number(data.sid);
+  return {
+    pageUrl: page,
+    title,
+    vodName,
+    mediaUrl,
+    linkNext,
+    nid: Number.isInteger(nidRaw) && nidRaw > 0 ? nidRaw : null,
+    sid: Number.isInteger(sidRaw) && sidRaw > 0 ? sidRaw : null,
+    from: typeof data.from === "string" ? data.from : "",
+    coverUrl,
+  };
+}
+
+/** 抓取外站 HTML 文档（限制大小与超时，带桌面 UA 与来源站 Referer） */
+export async function fetchHtmlDocument(
+  rawUrl: string,
+  timeoutMs = 10000
+): Promise<{ html: string; url: string } | null> {
+  const url = absUrl(rawUrl, rawUrl);
+  if (!url) return null;
+  let origin = "";
+  try {
+    origin = `${new URL(url).origin}/`;
+  } catch {
+    origin = "";
+  }
+  let res: Response;
+  try {
+    res = await fetchWithTimeout(
+      url,
+      { headers: baseHeaders(origin ? { Referer: origin } : {}) },
+      timeoutMs
+    );
+  } catch {
+    return null;
+  }
+  if (!res.ok) {
+    await res.body?.cancel().catch(() => {});
+    return null;
+  }
+  const ct = (res.headers.get("content-type") || "").toLowerCase();
+  if (
+    ct &&
+    !ct.includes("text/html") &&
+    !ct.includes("application/xhtml") &&
+    !ct.includes("text/plain")
+  ) {
+    await res.body?.cancel().catch(() => {});
+    return null;
+  }
+  const buf = await readLimited(res, MAX_HTML_BYTES);
+  if (buf.length === 0) return null;
+  return { html: buf.toString("utf8"), url: res.url || url };
+}
+
 function parsePage(html: string, baseUrl: string): ParsedPage {
   const metas = new Map<string, string>();
   for (const m of html.matchAll(/<meta\b[^>]*>/gi)) {

@@ -258,6 +258,145 @@ export function spliceWrapperUrl(
   return `${head}?${out.join("&")}`;
 }
 
+/** 默认的第三方播放器包装地址（采集站 iframe 使用的 dqplayer 解析页） */
+export const DEFAULT_WRAPPER_PLAYER_URL =
+  "https://p.dqplayer.top:8899/player/analysis.php";
+
+/** 由单集真实视频源拼出播放器包装链接（v=<m3u8>&next=<下一集页面>&tittle=<标题>） */
+export function buildWrapperLink(opts: {
+  media: string;
+  next?: string;
+  title?: string;
+  player?: string;
+}): string {
+  const player = normalizeBulkUrl(opts.player || DEFAULT_WRAPPER_PLAYER_URL);
+  const media = normalizeBulkUrl(opts.media);
+  if (!player || !media) return "";
+  const parts = [`v=${querySafeValue(media)}`];
+  const next = normalizeBulkUrl(opts.next || "");
+  if (next) parts.push(`next=${querySafeValue(next)}`);
+  if (opts.title && opts.title.trim()) {
+    parts.push(`tittle=${encodeURIComponent(opts.title.trim())}`);
+  }
+  return `${player}?${parts.join("&")}`;
+}
+
+/** 是否已是播放器包装链接（视频源在查询参数里） */
+export function isWrapperLinkUrl(raw: string): boolean {
+  return Boolean(parseWrapperTemplate(normalizeBulkUrl(raw)));
+}
+
+/**
+ * 哪类单条链接可作为「合集/播放页」自动展开成全部分集：
+ * http(s) 网页链接、不是包装链接、不是已知平台单页（央视/B站等已有专用解析）、不是媒体直链或静态资源。
+ */
+export function isExpandablePageUrl(raw: string): boolean {
+  const url = normalizeBulkUrl(raw);
+  if (!url) return false;
+  if (parseWrapperTemplate(url)) return false;
+  if (platformOfUrl(url)) return false;
+  let u: URL;
+  try {
+    u = new URL(url);
+  } catch {
+    return false;
+  }
+  if (MEDIA_LIKE_RE.test(u.pathname)) return false;
+  return !/\.(?:js|css|png|jpg|jpeg|gif|webp|svg|zip|rar|7z|pdf|json|xml|txt)(?:[?#]|$)/i.test(
+    u.pathname
+  );
+}
+
+export interface CollectionEpisodeLink {
+  url: string; // 分集播放页绝对地址
+  title: string; // 列表中的分集标题（如「第01集」）
+  no: number | null;
+}
+
+/** 播放页路径的集数前缀：/vodplay/179837-1-2.html → https://站/vodplay/179837-1- */
+function playPathPrefix(rawUrl: string): string {
+  try {
+    const u = new URL(rawUrl);
+    // 仅识别「/<id>-<sid>-<nid>.html」形态的播放页，避免把普通路径误当前缀
+    if (!/-\d+\.html?$/i.test(u.pathname)) return "";
+    return `${u.origin}${u.pathname.replace(/\d+\.html?$/i, "")}`;
+  } catch {
+    return "";
+  }
+}
+
+/**
+ * 从合集播放页 HTML 中提取该页下所有分集页面链接：
+ * 优先取 macCMS 播放列表容器 `<ul class="anthology-list-play...">` 内的链接；
+ * 找不到容器时回退为整页中与入口页同前缀（/vodplay/179837-1-N.html）的链接。
+ * 入口页是播放页时只保留同一线路（同 id-sid 前缀），避免把另一播放线路的分集也并进来；
+ * 结果与入口页同源、按集数升序去重。
+ */
+export function extractCollectionEpisodes(
+  html: string,
+  pageUrl: string
+): CollectionEpisodeLink[] {
+  const base = normalizeBulkUrl(pageUrl);
+  if (!base || !html) return [];
+  let baseOrigin = "";
+  try {
+    baseOrigin = new URL(base).origin;
+  } catch {
+    return [];
+  }
+  const prefix = playPathPrefix(base);
+  const anchors: Array<{ href: string; text: string }> = [];
+  let listHtml = "";
+  for (const m of html.matchAll(
+    /<ul\b[^>]*class\s*=\s*["'][^"']*(?:anthology|playlist|play-list)[^"']*["'][^>]*>([\s\S]*?)<\/ul>/gi
+  )) {
+    // 多线路页面会有多个剧集列表，取第一个（当前播放线路）
+    if (!listHtml) listHtml = m[1];
+  }
+  const collect = (src: string) => {
+    for (const m of src.matchAll(/<a\b([^>]*)>([\s\S]*?)<\/a>/gi)) {
+      const href = attr(m[1], "href");
+      if (!href) continue;
+      anchors.push({ href, text: tagText(m[2]) });
+    }
+  };
+  if (listHtml) collect(listHtml);
+  if (anchors.length === 0 && prefix) {
+    for (const m of html.matchAll(/<a\b([^>]*)>([\s\S]*?)<\/a>/gi)) {
+      const href = attr(m[1], "href");
+      if (!href) continue;
+      const abs = normalizeBulkUrl(href, base);
+      if (!abs) continue;
+      if (abs.startsWith(prefix) && /-\d+\.html?(?:[?#]|$)/i.test(abs)) {
+        anchors.push({ href, text: tagText(m[2]) });
+      }
+    }
+  }
+  const seen = new Set<string>();
+  const out: CollectionEpisodeLink[] = [];
+  anchors.forEach((a) => {
+    const url = normalizeBulkUrl(a.href, base);
+    if (!url || seen.has(url)) return;
+    if (prefix && !url.startsWith(prefix)) return;
+    try {
+      if (new URL(url).origin !== baseOrigin) return;
+      if (MEDIA_LIKE_RE.test(new URL(url).pathname)) return;
+    } catch {
+      return;
+    }
+    seen.add(url);
+    const parsed = parseBulkTitle(a.text);
+    out.push({ url, title: a.text || "", no: parsed.no ?? null });
+  });
+  out.sort((x, y) => {
+    if (x.no != null && y.no != null) return x.no - y.no;
+    if (x.no != null) return -1;
+    if (y.no != null) return 1;
+    return 0;
+  });
+  return out.slice(0, BULK_IMPORT_MAX_ITEMS);
+}
+
 function applyWrapperTemplate(
   items: ParsedImportItem[],
   template: string,

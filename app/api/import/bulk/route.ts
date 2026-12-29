@@ -15,10 +15,13 @@ import {
   BULK_IMPORT_MAX_ITEMS,
   BULK_IMPORT_MAX_RAW,
   inferCollectionTitle,
+  isExpandablePageUrl,
   normalizeBulkItems,
   parseBulkImportText,
   type BulkImportDetail,
+  type ParsedImportItem,
 } from "@/lib/bulk-import";
+import { expandCollectionPage } from "@/lib/server/collection-import";
 import {
   createBulkImportJob,
   getBulkImportJob,
@@ -57,12 +60,21 @@ export async function POST(req: Request) {
   if (raw.length > BULK_IMPORT_MAX_RAW) {
     return fail(`粘贴内容过大（上限 ${Math.round(BULK_IMPORT_MAX_RAW / 1024 / 1024)}MB）`);
   }
-  const items = Array.isArray(body.items)
+  let items: ParsedImportItem[] = Array.isArray(body.items)
     ? normalizeBulkItems(body.items)
     : parseBulkImportText(
         raw,
         typeof body.baseUrl === "string" ? body.baseUrl.trim() : ""
       );
+  // 粘贴单条合集/播放页链接（如采集站 /vodplay/179837-1-1.html）：自动展开该页下全部分集
+  if (!Array.isArray(body.items) && items.length === 1 && isExpandablePageUrl(items[0].url)) {
+    try {
+      const expanded = await expandCollectionPage(items[0].url);
+      if (expanded.expanded && expanded.items.length > 0) items = expanded.items;
+    } catch {
+      // 展开失败时保持原单条解析
+    }
+  }
   if (items.length === 0) return fail("未识别到有效视频链接，请检查粘贴内容");
   if (items.length > BULK_IMPORT_MAX_ITEMS) {
     return fail(`单次最多导入 ${BULK_IMPORT_MAX_ITEMS} 条`);

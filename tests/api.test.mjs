@@ -162,6 +162,41 @@ async function startCctvMock() {
       );
       return;
     }
+    if (p === "/maccoll/1.html") {
+      rs.setHeader("Content-Type", "text/html; charset=utf-8");
+      rs.end(
+        `<!doctype html><html><head><title>动漫《测试合集》第01集在线观看-测试站</title></head><body>` +
+          '<ul class="anthology-list-play size">' +
+          '<li class="box border"><a class="hide cor4" href="/maccoll/1-2.html"><span>第02集</span></a></li>' +
+          '<li class="box border"><a class="hide cor4" href="/maccoll/1-1.html"><span>第01集</span></a></li>' +
+          "</ul></body></html>"
+      );
+      return;
+    }
+    if (p === "/maccoll/1-1.html" || p === "/maccoll/1-2.html") {
+      rs.setHeader("Content-Type", "text/html; charset=utf-8");
+      const ep = p === "/maccoll/1-1.html" ? 1 : 2;
+      const player = {
+        flag: "play",
+        encrypt: 0,
+        url:
+          ep === 1
+            ? `${cctvMockBase}/hls/ep/main.m3u8`
+            : `${cctvMockBase}/hls/ep2/main.m3u8`,
+        link: `/maccoll/1-${ep}.html`,
+        link_next: ep === 1 ? "/maccoll/1-2.html" : "",
+        nid: ep,
+        sid: 1,
+        id: 9001,
+        from: "dyttm3u8",
+        vod_data: { vod_name: "测试合集" },
+      };
+      rs.end(
+        `<!doctype html><html><head><title>动漫《测试合集》第0${ep}集在线观看-测试站</title></head><body>` +
+          `<script type="text/javascript">var player_aaaa=${JSON.stringify(player)};</script></body></html>`
+      );
+      return;
+    }
     rs.statusCode = 404;
     rs.end("not found");
   });
@@ -1720,6 +1755,76 @@ test("多条包装链接共用同一 v 值（只改了 next）：按各条 next 
     ep2.videoUrl,
     `${cctvMockBase}/player/analysis.php?v=${cctvMockBase}/hls/ep2/main.m3u8&next=${cctvMockBase}/macpage/2.html&t=dupv`
   );
+  for (const ep of [ep1, ep2]) {
+    const res = await fetch(`${base}/api/video/${ep.id}`);
+    assert.equal(res.status, 200);
+    assert.match(await res.text(), /#EXTM3U/);
+  }
+});
+
+test("采集站合集页链接：自动采集该页全部分集并生成逐集包装链接导入", async () => {
+  const unauth = await req("/api/import/expand", {
+    method: "POST",
+    body: { url: `${cctvMockBase}/maccoll/1.html` },
+  });
+  assert.equal(unauth.status, 401);
+
+  const expand = await req("/api/import/expand", {
+    method: "POST",
+    headers: adminHeaders(),
+    body: { url: `${cctvMockBase}/maccoll/1.html` },
+  });
+  assert.equal(expand.status, 200);
+  assert.equal(expand.json.data.expanded, true);
+  assert.equal(expand.json.data.collectionTitle, "测试合集");
+  const items = expand.json.data.items;
+  assert.equal(items.length, 2);
+  assert.equal(items[0].no, 1);
+  assert.equal(items[0].title, "第01集");
+  assert.equal(items[0].series, "测试合集");
+  assert.equal(
+    items[0].url,
+    `https://p.dqplayer.top:8899/player/analysis.php?v=${cctvMockBase}/hls/ep/main.m3u8` +
+      `&next=${cctvMockBase}/maccoll/1-2.html` +
+      `&tittle=${encodeURIComponent("动漫《测试合集》第01集在线观看")}`
+  );
+  assert.equal(items[1].no, 2);
+  assert.equal(
+    items[1].url,
+    `https://p.dqplayer.top:8899/player/analysis.php?v=${cctvMockBase}/hls/ep2/main.m3u8` +
+      `&next=${cctvMockBase}/maccoll/1-2.html` +
+      `&tittle=${encodeURIComponent("动漫《测试合集》第02集在线观看")}`
+  );
+
+  // 直接粘贴合集页链接调用批量导入：自动展开并逐集入库
+  const r = await req("/api/import/bulk", {
+    method: "POST",
+    headers: adminHeaders(),
+    body: {
+      raw: `${cctvMockBase}/maccoll/1.html`,
+      newCollection: {
+        title: "合集页采集测试",
+        cat: ["emotion"],
+        zones: ["启蒙"],
+        minAge: 12,
+        maxAge: 72,
+      },
+      resolveVideos: true,
+    },
+  });
+  assert.equal(r.status, 200);
+  assert.equal(r.json.data.created, 2);
+  assert.equal(r.json.data.failed, 0);
+
+  const list = await req(
+    `/api/episodes?collectionId=${encodeURIComponent(r.json.data.collection.id)}`
+  );
+  assert.equal(list.status, 200);
+  const ep1 = list.json.data.find((e) => e.no === 1);
+  const ep2 = list.json.data.find((e) => e.no === 2);
+  assert.ok(ep1 && ep2);
+  assert.equal(ep1.videoStream, `${cctvMockBase}/hls/ep/main.m3u8`);
+  assert.equal(ep2.videoStream, `${cctvMockBase}/hls/ep2/main.m3u8`);
   for (const ep of [ep1, ep2]) {
     const res = await fetch(`${base}/api/video/${ep.id}`);
     assert.equal(res.status, 200);

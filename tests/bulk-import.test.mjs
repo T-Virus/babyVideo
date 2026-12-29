@@ -2,6 +2,10 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   assignBulkImportNumbers,
+  buildWrapperLink,
+  extractCollectionEpisodes,
+  isExpandablePageUrl,
+  isWrapperLinkUrl,
   normalizeBulkUrl,
   parseBulkImportText,
 } from "../lib/bulk-import.ts";
@@ -160,6 +164,56 @@ test("多条包装链接共用同一个 v 值（只有 next 不同）时标记�
   const single = parseBulkImportText(link(1));
   assert.equal(single.length, 1);
   assert.equal(single[0].pageUrl, undefined);
+});
+
+test("采集站合集页 HTML 提取全部分集链接并按集数升序去重", () => {
+  const html =
+    '<ul class="anthology-list-play size">' +
+    '<li class="box border"><a class="hide cor4" href="/vodplay/179837-1-2.html"><span>第02集</span></a></li>' +
+    '<li class="box border"><a class="hide cor4" href="/vodplay/179837-1-1.html"><span>第01集</span></a></li>' +
+    "</ul>" +
+    // 另一条播放线路（sid=2）的剧集列表不应混入
+    '<ul class="anthology-list-play size">' +
+    '<li class="box border"><a class="hide cor4" href="/vodplay/179837-2-1.html"><span>第01集</span></a></li>' +
+    "</ul>" +
+    '<a href="/vodplay/999-1-1.html">其他合集</a>';
+  const eps = extractCollectionEpisodes(
+    html,
+    "https://www.iysdq2.com/vodplay/179837-1-1.html"
+  );
+  assert.equal(eps.length, 2);
+  assert.equal(eps[0].url, "https://www.iysdq2.com/vodplay/179837-1-1.html");
+  assert.equal(eps[0].no, 1);
+  assert.equal(eps[0].title, "第01集");
+  assert.equal(eps[1].url, "https://www.iysdq2.com/vodplay/179837-1-2.html");
+  assert.equal(eps[1].no, 2);
+
+  // 没有列表容器时，回退提取与入口页同前缀的播放页链接
+  const fallback = extractCollectionEpisodes(
+    '<a href="/vodplay/179837-1-3.html">第03集</a><a href="/other/x.html">无关链接</a>',
+    "https://www.iysdq2.com/vodplay/179837-1-1.html"
+  );
+  assert.equal(fallback.length, 1);
+  assert.equal(fallback[0].url, "https://www.iysdq2.com/vodplay/179837-1-3.html");
+});
+
+test("单集包装链接生成与可自动展开的单条页面判断", () => {
+  const link = buildWrapperLink({
+    media: "https://vip.dytt-network.com/20261112/42850_52169182/index.m3u8",
+    next: "https://www.iysdq2.com/vodplay/179837-1-2.html",
+    title: "动漫《数字积木第五季》第01集在线观看",
+  });
+  assert.equal(
+    link,
+    "https://p.dqplayer.top:8899/player/analysis.php?v=https://vip.dytt-network.com/20261112/42850_52169182/index.m3u8" +
+      "&next=https://www.iysdq2.com/vodplay/179837-1-2.html&tittle=" +
+      encodeURIComponent("动漫《数字积木第五季》第01集在线观看")
+  );
+  assert.equal(isWrapperLinkUrl(link), true);
+  assert.equal(isExpandablePageUrl("https://www.iysdq2.com/vodplay/179837-1-1.html"), true);
+  assert.equal(isExpandablePageUrl(link), false);
+  assert.equal(isExpandablePageUrl("https://tv.cctv.com/2026/03/30/VIDE1.shtml"), false);
+  assert.equal(isExpandablePageUrl("https://cdn.example.com/a/index.m3u8"), false);
 });
 
 test("模板与列表来源站不同源时不拼接，仅按站点地址解析页面链接", () => {
