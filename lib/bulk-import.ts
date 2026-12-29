@@ -335,6 +335,144 @@ function playPathPrefix(rawUrl: string): string {
   }
 }
 
+/** 剧集列表容器（macCMS 播放页/采集站列表）：<ul class="anthology-list-play ..."> */
+function playlistContainers(html: string): string[] {
+  const out: string[] = [];
+  for (const m of html.matchAll(
+    /<ul\b[^>]*class\s*=\s*["'][^"']*(?:anthology|playlist|play-list)[^"']*["'][^>]*>([\s\S]*?)<\/ul>/gi
+  )) {
+    out.push(m[1]);
+  }
+  return out;
+}
+
+function metaContent(html: string, key: string): string {
+  const target = key.toLowerCase();
+  for (const m of html.matchAll(/<meta\b[^>]*>/gi)) {
+    const tag = m[0];
+    const k = (attr(tag, "property") || attr(tag, "name")).toLowerCase();
+    if (k === target) return attr(tag, "content");
+  }
+  return "";
+}
+
+interface HtmlPageMeta {
+  title: string;
+  series: string;
+  coverUrl: string;
+  baseUrl: string;
+}
+
+/** 从整页 HTML 提取标题/剧名/封面，并尽量推断站点地址（canonical / og:url / 站内绝对链接） */
+function htmlPageMeta(html: string): HtmlPageMeta {
+  const rawTitle =
+    metaContent(html, "og:title") ||
+    html.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1] ||
+    "";
+  const title = stripTags(rawTitle);
+  const series = title ? parseBulkTitle(title).series : "";
+  let baseUrl = "";
+  const canonicalTag =
+    html.match(/<link\b[^>]*rel\s*=\s*["'][^"']*canonical[^"']*["'][^>]*>/i)?.[0] || "";
+  const pageRef =
+    normalizeBulkUrl(canonicalTag ? attr(canonicalTag, "href") : "") ||
+    normalizeBulkUrl(metaContent(html, "og:url"));
+  if (pageRef) {
+    try {
+      baseUrl = `${new URL(pageRef).origin}/`;
+    } catch {
+      baseUrl = "";
+    }
+  }
+  if (!baseUrl) {
+    for (const m of html.matchAll(
+      /<a\b[^>]*href\s*=\s*["'](https?:\/\/[^"']+)["'][^>]*>/gi
+    )) {
+      const u = normalizeBulkUrl(m[1]);
+      if (!u) continue;
+      try {
+        const pu = new URL(u);
+        if (pu.pathname.length <= 1) continue;
+        if (
+          /\.(?:js|css|png|jpe?g|gif|webp|svg|ico|woff2?|ttf|mp4|m3u8)(?:[?#]|$)/i.test(
+            pu.pathname
+          )
+        ) {
+          continue;
+        }
+        baseUrl = `${pu.origin}/`;
+        break;
+      } catch {
+        // ignore
+      }
+    }
+  }
+  if (!baseUrl) {
+    // 页面其他位置（如分享链接 <span>）出现的站内绝对页面地址
+    for (const m of html.matchAll(/https?:\/\/[A-Za-z0-9\-._~:/?#@!$&*+,;=%]+/g)) {
+      const u = normalizeBulkUrl(m[0]);
+      if (!u) continue;
+      try {
+        const pu = new URL(u);
+        if (pu.pathname.length <= 1) continue;
+        if (
+          /\.(?:js|css|png|jpe?g|gif|webp|svg|ico|woff2?|ttf|mp4|m3u8)(?:[?#]|$)/i.test(
+            pu.pathname
+          )
+        ) {
+          continue;
+        }
+        baseUrl = `${pu.origin}/`;
+        break;
+      } catch {
+        // ignore
+      }
+    }
+  }
+  return {
+    title,
+    series,
+    coverUrl: normalizeBulkUrl(metaContent(html, "og:image"), baseUrl),
+    baseUrl,
+  };
+}
+
+/**
+ * 从剧集列表 HTML 提取单条播放线路的分集条目（macCMS 播放页通常有 CJK/E 线两组列表，
+ * 只取第一组，避免两倍重复）；忽略页面上的导航、推荐等其他链接，并按集数升序排列。
+ */
+function extractPlaylistItems(html: string, baseUrl: string): ParsedImportItem[] {
+  const meta = htmlPageMeta(html);
+  const out: ParsedImportItem[] = [];
+  const seen = new Set<string>();
+  for (const src of playlistContainers(html)) {
+    const anchors = [...src.matchAll(/<a\b([^>]*)>([\s\S]*?)<\/a>/gi)];
+    if (anchors.length === 0) continue;
+    for (const m of anchors) {
+      const href = attr(m[1], "href");
+      if (!href) continue;
+      const url = normalizeBulkUrl(href, baseUrl);
+      if (!url || seen.has(url)) continue;
+      const item = makeItem(href, tagText(m[2]), meta.coverUrl, baseUrl);
+      if (!item) continue;
+      seen.add(url);
+      out.push({
+        ...item,
+        series: item.series || meta.series,
+        coverUrl: item.coverUrl || meta.coverUrl,
+      });
+    }
+    break;
+  }
+  out.sort((x, y) => {
+    if (x.no != null && y.no != null) return x.no - y.no;
+    if (x.no != null) return -1;
+    if (y.no != null) return 1;
+    return 0;
+  });
+  return out;
+}
+
 /**
  * 从合集播放页 HTML 中提取该页下所有分集页面链接：
  * 优先取 macCMS 播放列表容器 `<ul class="anthology-list-play...">` 内的链接；
@@ -356,13 +494,8 @@ export function extractCollectionEpisodes(
   }
   const prefix = playPathPrefix(base);
   const anchors: Array<{ href: string; text: string }> = [];
-  let listHtml = "";
-  for (const m of html.matchAll(
-    /<ul\b[^>]*class\s*=\s*["'][^"']*(?:anthology|playlist|play-list)[^"']*["'][^>]*>([\s\S]*?)<\/ul>/gi
-  )) {
-    // 多线路页面会有多个剧集列表，取第一个（当前播放线路）
-    if (!listHtml) listHtml = m[1];
-  }
+  // 多线路页面会有多个剧集列表，取第一个（当前播放线路）
+  const listHtml = playlistContainers(html)[0] || "";
   const collect = (src: string) => {
     for (const m of src.matchAll(/<a\b([^>]*)>([\s\S]*?)<\/a>/gi)) {
       const href = attr(m[1], "href");
@@ -687,8 +820,12 @@ export function parseBulkImportText(
   const template = validExplicit || (options.linesOnly ? "" : inlineTemplate);
   const text = unwrapBulkText(raw);
   if (!text.trim()) return [];
-  // 未填站点地址时，可从包装模板的 next 参数推导来源站（如 next=https://www.iysdq2.com）
-  const base = baseUrl.trim() || (template ? wrapperTemplateBase(template) : "");
+  // 站点地址优先级：手动填写 → 包装模板 next 推导 → 整页 HTML 的 canonical/og:url/站内链接
+  const htmlMeta = htmlPageMeta(text);
+  const base =
+    baseUrl.trim() ||
+    (template ? wrapperTemplateBase(template) : "") ||
+    htmlMeta.baseUrl;
   let list: ParsedImportItem[];
   if (options.linesOnly) {
     list = extractPlainItems(text, base);
@@ -696,12 +833,38 @@ export function parseBulkImportText(
       list = applyWrapperTemplate(list, validExplicit, base);
     }
   } else {
-    const dd = extractDdItems(text, base);
-    const candidates = dd.length > 0 ? dd : extractAnchorItems(text, base);
-    list = candidates.length > 0 ? candidates : extractPlainItems(text, base);
+    // 剧集列表容器（anthology-list-play 等）优先：只取当前线路的分集，忽略页面导航/推荐链接
+    const hasPlaylist = playlistContainers(text).length > 0;
+    const playlist = hasPlaylist ? extractPlaylistItems(text, base) : [];
+    const dd = hasPlaylist ? [] : extractDdItems(text, base);
+    const candidates =
+      playlist.length > 0
+        ? playlist
+        : dd.length > 0
+        ? dd
+        : hasPlaylist
+        ? []
+        : extractAnchorItems(text, base);
+    list =
+      candidates.length > 0
+        ? candidates
+        : hasPlaylist
+        ? []
+        : extractPlainItems(text, base);
     // 同时含包装模板与列表：为每条列表链接拼出逐集包装地址
     if (template && (candidates.length > 0 || validExplicit)) {
       list = applyWrapperTemplate(list, template, base);
+    }
+    // 列表本身没有剧名时，从页面 <title> 或模板 tittle 补全剧名/封面
+    const tplMeta = template ? queryMeta(template) : { title: "", no: null };
+    const fallbackSeries =
+      htmlMeta.series || (tplMeta.title ? parseBulkTitle(tplMeta.title).series : "");
+    if (fallbackSeries || htmlMeta.coverUrl) {
+      list = list.map((it) => ({
+        ...it,
+        series: it.series || fallbackSeries,
+        coverUrl: it.coverUrl || htmlMeta.coverUrl,
+      }));
     }
   }
   const seen = new Set<string>();

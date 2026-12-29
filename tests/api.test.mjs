@@ -1924,6 +1924,117 @@ test("批量导入按导入方式解析：逐行链接模式与剧集列表 HTML
   assert.match(empty.json.error, /合集/);
 });
 
+test("逐集回源解析预览：/api/import/expand 传入列表条目逐集重建真实视频源包装链接", async () => {
+  const headers = { ...adminHeaders(), "X-Forwarded-For": "127.0.0.9" };
+
+  // 列表 HTML 解析出的播放页地址：逐集抓取页面得到各自 m3u8、下一集与标题
+  const pages = await req("/api/import/expand", {
+    method: "POST",
+    headers,
+    body: {
+      items: [
+        {
+          url: `${cctvMockBase}/maccoll/1-1.html`,
+          title: "第01集",
+          fullTitle: "第01集",
+          series: "",
+          no: 1,
+          coverUrl: "",
+          platform: "",
+        },
+        {
+          url: `${cctvMockBase}/maccoll/1-2.html`,
+          title: "第02集",
+          fullTitle: "第02集",
+          series: "",
+          no: 2,
+          coverUrl: "",
+          platform: "",
+        },
+      ],
+    },
+  });
+  assert.equal(pages.status, 200);
+  assert.equal(pages.json.data.expanded, true);
+  assert.equal(pages.json.data.items.length, 2);
+  const p1 = pages.json.data.items[0];
+  const p2 = pages.json.data.items[1];
+  assert.equal(p1.no, 1);
+  assert.equal(p1.title, "第01集");
+  assert.equal(p1.series, "测试合集");
+  assert.equal(
+    p1.url,
+    `https://p.dqplayer.top:8899/player/analysis.php?v=${cctvMockBase}/hls/ep/main.m3u8` +
+      `&next=${cctvMockBase}/maccoll/1-2.html` +
+      `&tittle=${encodeURIComponent("动漫《测试合集》第01集在线观看")}`
+  );
+  assert.equal(p2.no, 2);
+  assert.equal(
+    p2.url,
+    `https://p.dqplayer.top:8899/player/analysis.php?v=${cctvMockBase}/hls/ep2/main.m3u8` +
+      `&next=${cctvMockBase}/maccoll/1-2.html` +
+      `&tittle=${encodeURIComponent("动漫《测试合集》第02集在线观看")}`
+  );
+
+  // 列表按包装模板拼过 next（v 仍是模板固定源）：按模板重建为每集真实源
+  const template = `${cctvMockBase}/player/analysis.php?v=${cctvMockBase}/hls/ep/main.m3u8&next=${cctvMockBase}`;
+  const spliced = await req("/api/import/expand", {
+    method: "POST",
+    headers,
+    body: {
+      template,
+      items: [
+        {
+          url: `${cctvMockBase}/player/analysis.php?v=${cctvMockBase}/hls/ep/main.m3u8&next=${cctvMockBase}/maccoll/1-1.html`,
+          title: "第01集",
+          fullTitle: "第01集",
+          series: "测试合集",
+          no: 1,
+          coverUrl: "",
+          platform: "",
+          wrapTemplate: template,
+          pageUrl: `${cctvMockBase}/maccoll/1-1.html`,
+        },
+      ],
+    },
+  });
+  assert.equal(spliced.status, 200);
+  assert.equal(spliced.json.data.expanded, true);
+  assert.equal(
+    spliced.json.data.items[0].url,
+    `${cctvMockBase}/player/analysis.php?v=${cctvMockBase}/hls/ep/main.m3u8&next=${cctvMockBase}/maccoll/1-2.html`
+  );
+  assert.equal(spliced.json.data.items[0].series, "测试合集");
+
+  // 都不是可回源播放页时保持原条目（不误改普通直链/平台链接）
+  const unchanged = await req("/api/import/expand", {
+    method: "POST",
+    headers,
+    body: {
+      items: [
+        {
+          url: `${cctvMockBase}/hls/ep/main.m3u8`,
+          title: "直链",
+          fullTitle: "直链",
+          series: "",
+          no: 1,
+          coverUrl: "",
+          platform: "",
+        },
+      ],
+    },
+  });
+  assert.equal(unchanged.status, 200);
+  assert.equal(unchanged.json.data.expanded, false);
+  assert.equal(unchanged.json.data.items[0].url, `${cctvMockBase}/hls/ep/main.m3u8`);
+  const unauth = await req("/api/import/expand", {
+    method: "POST",
+    headers: { "X-Forwarded-For": "127.0.0.9" },
+    body: { items: [{ url: `${cctvMockBase}/maccoll/1-1.html` }] },
+  });
+  assert.equal(unauth.status, 401);
+});
+
 test("后台批量删除：分集与合集级联删除，未授权拒绝", async () => {
   const unauth = await req("/api/admin/batch-delete", {
     method: "POST",

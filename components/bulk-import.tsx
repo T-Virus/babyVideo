@@ -13,6 +13,7 @@ import {
   assignBulkImportNumbers,
   extractUrlLines,
   inferCollectionTitle,
+  isExpandablePageUrl,
   parseBulkImportText,
   type BulkImportJobSnapshot,
   type BulkImportMode,
@@ -52,9 +53,9 @@ const MODES: Array<{ id: BulkImportMode; emoji: string; label: string; desc: str
 const MODE_HINTS: Record<BulkImportMode, string> = {
   collection:
     "解析时会实际访问采集站：先抓取合集页剧集列表，再逐集读取真实视频源并生成 analysis.php 包装链接，耗时取决于集数。",
-  html: "从 HTML 中提取链接、标题、集数、剧名与封面图；填写包装链接模板时会把列表里的相对链接逐条拼进模板，导入时再逐集回源解析真实视频源。",
+  html: "从 HTML 中提取剧集列表（只取当前线路，忽略导航/推荐链接）；可另填包装链接模板与站点地址，解析后逐集回源生成每集真实的分析页链接。",
   lines:
-    "从每行中提取链接与标题；同一 v 参数的包装链接会按各自的 next 页面回源解析，避免所有分集都指向同一集。",
+    "从每行中提取链接与标题；播放页链接或共用 v 参数的包装链接会逐集回源解析，生成每集自己的真实视频源链接。",
 };
 
 type BulkImportStart = {
@@ -114,6 +115,7 @@ export function BulkImportModal({
   const [skipDuplicates, setSkipDuplicates] = useState(true);
   const [importing, setImporting] = useState(false);
   const [expanding, setExpanding] = useState(false);
+  const [resolving, setResolving] = useState(false);
   const [job, setJob] = useState<BulkImportJobSnapshot | null>(null);
   const [err, setErr] = useState("");
   const [result, setResult] = useState<(BulkImportResult & { collection: Collection }) | null>(null);
@@ -144,6 +146,7 @@ export function BulkImportModal({
     setSelected(new Set());
     setParseErr("");
     setExpanding(false);
+    setResolving(false);
     setErr("");
   };
 
@@ -241,6 +244,45 @@ export function BulkImportModal({
     setItems(parsed);
     setSelected(new Set(parsed.map((i) => i.url)));
     setNewTitle(inferCollectionTitle(parsed));
+
+    // 列表里是播放页地址（或已按共用模板拼过 next）：逐集回源解析，预览直接展示每集真实包装链接
+    if (parsed.some((i) => i.pageUrl || isExpandablePageUrl(i.url))) {
+      setResolving(true);
+      try {
+        const data = await apiRequest<{ expanded?: boolean; items?: ParsedImportItem[] }>(
+          "/api/import/expand",
+          apiJson("POST", {
+            items: parsed.map((i) => ({
+              url: i.url,
+              title: i.title,
+              fullTitle: i.fullTitle,
+              series: i.series,
+              no: i.no,
+              coverUrl: i.coverUrl,
+              platform: i.platform,
+              ...(i.wrapTemplate && i.pageUrl
+                ? { wrapTemplate: i.wrapTemplate, pageUrl: i.pageUrl }
+                : {}),
+            })),
+            template: tpl,
+          })
+        );
+        if (
+          seq === parseSeqRef.current &&
+          data.expanded &&
+          Array.isArray(data.items) &&
+          data.items.length > 0
+        ) {
+          setItems(data.items);
+          setSelected(new Set(data.items.map((i) => i.url)));
+          setNewTitle(inferCollectionTitle(data.items));
+        }
+      } catch {
+        // 逐集回源失败时保留列表解析结果，导入时仍会按页面逐个解析
+      } finally {
+        if (seq === parseSeqRef.current) setResolving(false);
+      }
+    }
   };
 
   const chosen = items.filter((i) => selected.has(i.url));
@@ -672,10 +714,16 @@ export function BulkImportModal({
                 onClick={() => {
                   void doParse();
                 }}
-                disabled={!activeText.trim() || expanding}
+                disabled={!activeText.trim() || expanding || resolving}
                 className="h-9 px-4 rounded-xl bg-blue-500 text-white text-xs font-bold hover:bg-blue-600 disabled:opacity-50 transition"
               >
-                {expanding ? "⏳ 正在采集分集…" : mode === "collection" ? "🔍 采集分集" : "🔍 解析链接"}
+                {expanding
+                  ? "⏳ 正在采集分集…"
+                  : resolving
+                  ? "⏳ 正在逐集解析真实源…"
+                  : mode === "collection"
+                  ? "🔍 采集分集"
+                  : "🔍 解析链接"}
               </button>
               <span className="text-[11px] text-slate-400 flex-1 min-w-[180px]">
                 {MODE_HINTS[mode]}

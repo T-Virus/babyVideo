@@ -16,6 +16,7 @@ import {
   normalizeBulkUrl,
   parseBulkTitle,
   platformOfUrl,
+  spliceWrapperUrl,
   type ParsedImportItem,
 } from "@/lib/bulk-import";
 import {
@@ -230,4 +231,59 @@ export async function expandCollectionPages(
     pages,
     total: urls.length,
   };
+}
+
+/**
+ * 逐集回源解析预览条目：列表 HTML / 逐行链接解析出的分集还是播放页地址，
+ * 或已按模板拼过 next 但 v 仍是模板里的固定源时，并发抓取每集页面，
+ * 用该集真实 m3u8、下一集页面与页面标题重建包装链接，使预览与最终导入一致。
+ * 已是正常包装链接/直链、或页面不是 macCMS 播放页时保留原条目。
+ */
+export async function resolveEpisodeItems(
+  input: ParsedImportItem[],
+  template = ""
+): Promise<{ items: ParsedImportItem[]; resolved: number; total: number }> {
+  const list = input.slice(0, BULK_IMPORT_MAX_ITEMS);
+  const tpl = normalizeBulkUrl(template);
+  let resolved = 0;
+  const items = await mapLimit(list, EXPAND_CONCURRENCY, async (item) => {
+    const pageUrl =
+      item.pageUrl || (isExpandablePageUrl(item.url) ? item.url : "");
+    if (!pageUrl) return item;
+    const doc = await fetchHtmlDocument(pageUrl, 8000);
+    const info = doc
+      ? parseMacPlayerPage(doc.html, normalizeBulkUrl(doc.url) || pageUrl)
+      : null;
+    if (!info?.mediaUrl) return item;
+    resolved += 1;
+    const no = item.no ?? info.nid ?? null;
+    const epTitle =
+      item.title && parseBulkTitle(item.title).no != null
+        ? item.title
+        : no
+        ? padNo(no)
+        : item.title;
+    const fullTitle = info.title || item.fullTitle || epTitle || item.title;
+    const series =
+      item.series || info.vodName || parseBulkTitle(info.title).series || "";
+    const next = info.linkNext || pageUrl;
+    const media = info.mediaUrl;
+    const title = info.title || fullTitle;
+    // 有模板时按模板重建（保留模板里的播放器地址与额外参数），否则生成标准 dqplayer 链接
+    const wrapper = tpl
+      ? spliceWrapperUrl(tpl, { media, next, title })
+      : buildWrapperLink({ media, next, title });
+    const url = wrapper || item.url;
+    return {
+      ...item,
+      url,
+      title: epTitle || item.title,
+      fullTitle,
+      series,
+      no,
+      coverUrl: item.coverUrl || info.coverUrl,
+      platform: platformOfUrl(url),
+    };
+  });
+  return { items, resolved, total: list.length };
 }

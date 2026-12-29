@@ -86,9 +86,11 @@ test("相对链接按站点地址补全：/vodplay/63381-1-2.html", () => {
   assert.equal(parseBulkImportText(html).length, 0);
   const items = parseBulkImportText(html, "https://www.iysdq2.com/");
   assert.equal(items.length, 2);
-  assert.equal(items[0].url, "https://www.iysdq2.com/vodplay/63381-1-2.html");
-  assert.equal(items[0].no, 2);
-  assert.equal(items[1].url, "https://www.iysdq2.com/vodplay/63381-1-1.html");
+  // 剧集列表按集数升序排列
+  assert.equal(items[0].url, "https://www.iysdq2.com/vodplay/63381-1-1.html");
+  assert.equal(items[0].no, 1);
+  assert.equal(items[1].url, "https://www.iysdq2.com/vodplay/63381-1-2.html");
+  assert.equal(items[1].no, 2);
   assert.equal(normalizeBulkUrl("https://www.iysdq2.com/vodplay/1.html"), "https://www.iysdq2.com/vodplay/1.html");
 });
 
@@ -105,17 +107,18 @@ test("包装链接模板 + 相对链接 HTML 列表：逐条拼进 next 参数�
   ].join("\n");
   const items = parseBulkImportText(raw);
   assert.equal(items.length, 2);
-  assert.equal(items[0].no, 2);
-  assert.equal(items[1].no, 1);
+  // 按集数升序：第01集在前
+  assert.equal(items[0].no, 1);
+  assert.equal(items[1].no, 2);
   assert.equal(
     items[0].url,
-    "https://p.dqplayer.top:8899/player/analysis.php?v=https://cdn4.ryplay4.com/20240914/61162_d5e228fa/index.m3u8&next=https://www.iysdq2.com/vodplay/63381-1-2.html"
+    "https://p.dqplayer.top:8899/player/analysis.php?v=https://cdn4.ryplay4.com/20240914/61162_d5e228fa/index.m3u8&next=https://www.iysdq2.com/vodplay/63381-1-1.html"
   );
-  assert.equal(items[0].pageUrl, "https://www.iysdq2.com/vodplay/63381-1-2.html");
+  assert.equal(items[0].pageUrl, "https://www.iysdq2.com/vodplay/63381-1-1.html");
   assert.equal(items[0].wrapTemplate, template);
   assert.equal(
     items[1].url,
-    "https://p.dqplayer.top:8899/player/analysis.php?v=https://cdn4.ryplay4.com/20240914/61162_d5e228fa/index.m3u8&next=https://www.iysdq2.com/vodplay/63381-1-1.html"
+    "https://p.dqplayer.top:8899/player/analysis.php?v=https://cdn4.ryplay4.com/20240914/61162_d5e228fa/index.m3u8&next=https://www.iysdq2.com/vodplay/63381-1-2.html"
   );
 });
 
@@ -144,11 +147,12 @@ test("多条包装链接共用同一个 v 值（只有 next 不同）时标记�
     "</ul>";
   const items = parseBulkImportText(html);
   assert.equal(items.length, 2);
-  assert.equal(items[0].no, 2);
-  assert.equal(items[0].wrapTemplate, link(2));
-  assert.equal(items[0].pageUrl, "https://www.iysdq2.com/vodplay/63381-1-2.html");
-  assert.equal(items[1].wrapTemplate, link(1));
-  assert.equal(items[1].pageUrl, "https://www.iysdq2.com/vodplay/63381-1-1.html");
+  assert.equal(items[0].no, 1);
+  assert.equal(items[0].wrapTemplate, link(1));
+  assert.equal(items[0].pageUrl, "https://www.iysdq2.com/vodplay/63381-1-1.html");
+  assert.equal(items[1].no, 2);
+  assert.equal(items[1].wrapTemplate, link(2));
+  assert.equal(items[1].pageUrl, "https://www.iysdq2.com/vodplay/63381-1-2.html");
 
   // v 各不相同（正常逐集链接）不触发页面回源
   const distinct = parseBulkImportText(
@@ -237,21 +241,21 @@ test("导入方式：剧集列表 HTML 模式支持把包装模板作为独立�
     "</ul>";
   const items = parseBulkImportText(html, "", { template });
   assert.equal(items.length, 2);
-  assert.equal(items[0].no, 2);
+  assert.equal(items[0].no, 1);
   assert.equal(
     items[0].url,
-    "https://p.dqplayer.top:8899/player/analysis.php?v=https://cdn4.ryplay4.com/20240914/61162_d5e228fa/index.m3u8&next=https://www.iysdq2.com/vodplay/63381-1-2.html"
+    "https://p.dqplayer.top:8899/player/analysis.php?v=https://cdn4.ryplay4.com/20240914/61162_d5e228fa/index.m3u8&next=https://www.iysdq2.com/vodplay/63381-1-1.html"
   );
   assert.equal(items[0].wrapTemplate, template);
-  assert.equal(items[0].pageUrl, "https://www.iysdq2.com/vodplay/63381-1-2.html");
-  assert.equal(items[1].no, 1);
+  assert.equal(items[0].pageUrl, "https://www.iysdq2.com/vodplay/63381-1-1.html");
+  assert.equal(items[1].no, 2);
 
   // 模板不是合法包装链接时不生效，回退为按站点地址补全相对链接
   const fallback = parseBulkImportText(html, "https://www.iysdq2.com", {
     template: "https://example.com/tpl",
   });
   assert.equal(fallback.length, 2);
-  assert.equal(fallback[0].url, "https://www.iysdq2.com/vodplay/63381-1-2.html");
+  assert.equal(fallback[0].url, "https://www.iysdq2.com/vodplay/63381-1-1.html");
   assert.equal(fallback[0].wrapTemplate, undefined);
 });
 
@@ -287,4 +291,49 @@ test("合集页链接模式：从多行文本中提取链接并去重", () => {
     "https://www.iysdq2.com/vodplay/179837-1-1.html",
     "https://www.iysdq2.com/vodplay/63381-1-1.html",
   ]);
+});
+
+test("剧集列表 HTML：整页源码只取当前线路分集、忽略导航链接并自动推断站点地址/剧名", () => {
+  const template =
+    "https://p.dqplayer.top:8899/player/analysis.php?v=https://vip.dytt-network.com/20261112/42850_52169182/index.m3u8" +
+    "&next=https://www.iysdq2.com";
+  const page = [
+    "<!doctype html><html><head>",
+    "<title>动漫《数字积木第五季》第01集在线观看-影视大全</title>",
+    "</head><body>",
+    '<a href="/user/login.html">登录账号</a>',
+    '<a href="/voddetail/179837.html">数字积木第五季</a>',
+    '<span class="share-url">https://www.iysdq2.com/voddetail/179837.html</span>',
+    // 第一条线路（CJK24）：2 集，列表倒序
+    '<ul class="anthology-list-play size">',
+    '<li class="box border"><a class="hide cor4" href="/vodplay/179837-1-2.html"><span>第02集</span></a></li>',
+    '<li class="box border"><a class="hide cor4" href="/vodplay/179837-1-1.html"><span>第01集</span></a></li>',
+    "</ul>",
+    // 第二条线路（E线24）：不应混入
+    '<ul class="anthology-list-play size">',
+    '<li class="box border"><a class="hide cor4" href="/vodplay/179837-2-2.html"><span>第02集</span></a></li>',
+    '<li class="box border"><a class="hide cor4" href="/vodplay/179837-2-1.html"><span>第01集</span></a></li>',
+    "</ul>",
+    "</body></html>",
+  ].join("");
+
+  // 不填站点地址也不填模板：从整页源码推断站点地址，只得到当前线路 2 集并升序，不含导航链接
+  const plain = parseBulkImportText(page);
+  assert.equal(plain.length, 2);
+  assert.equal(plain[0].no, 1);
+  assert.equal(plain[0].url, "https://www.iysdq2.com/vodplay/179837-1-1.html");
+  assert.equal(plain[0].series, "数字积木第五季");
+  assert.equal(plain[1].no, 2);
+  assert.equal(plain[1].url, "https://www.iysdq2.com/vodplay/179837-1-2.html");
+
+  // 填包装模板：逐集拼接 next，剧名从模板 tittle 补全
+  const withTpl = parseBulkImportText(page, "", {
+    template: template + `&tittle=${encodeURIComponent("动漫《数字积木第五季》第01集在线观看")}`,
+  });
+  assert.equal(withTpl.length, 2);
+  assert.equal(withTpl[0].no, 1);
+  assert.equal(withTpl[0].series, "数字积木第五季");
+  assert.match(withTpl[0].url, /next=https:\/\/www\.iysdq2\.com\/vodplay\/179837-1-1\.html&/);
+  assert.equal(withTpl[0].pageUrl, "https://www.iysdq2.com/vodplay/179837-1-1.html");
+  assert.match(withTpl[1].url, /next=https:\/\/www\.iysdq2\.com\/vodplay\/179837-1-2\.html&/);
 });
