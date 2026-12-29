@@ -7,6 +7,7 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.babyvideo.app.data.Age
+import com.babyvideo.app.data.AppUpdateInfo
 import com.babyvideo.app.data.BabyApi
 import com.babyvideo.app.data.BootstrapData
 import com.babyvideo.app.data.CollectionItem
@@ -72,6 +73,11 @@ class BabyViewModel(app: Application) : AndroidViewModel(app) {
     var parentPinConfigured by mutableStateOf(true)
         private set
 
+    /** 检测到的新版本（null 表示无需更新或已忽略） */
+    var updateInfo by mutableStateOf<AppUpdateInfo?>(null)
+        private set
+    private var updateChecked = false
+
     val settings: SettingsProfile? get() = data?.settings
     val age: Age get() = data?.settings?.age ?: Age(0, 0)
     val zone: String get() = data?.settings?.zone ?: "启蒙"
@@ -111,6 +117,33 @@ class BabyViewModel(app: Application) : AndroidViewModel(app) {
         dailyLimitSec = s.dailyLimitSec
         onceLimitSec = s.onceLimitSec
         dailyLocked = s.dailyLocked
+        checkForUpdate()
+    }
+
+    /** 在线检查更新：启动加载完成后静默检查一次，失败不打扰使用 */
+    fun checkForUpdate() {
+        if (updateChecked || data == null) return
+        updateChecked = true
+        viewModelScope.launch {
+            try {
+                val res = withContext(Dispatchers.IO) {
+                    api.checkUpdate("android", BuildConfig.VERSION_CODE)
+                }
+                if (res.hasUpdate && res.downloadUrl.isNotBlank()) {
+                    updateInfo = res
+                }
+            } catch (_: Exception) {
+                // 网络异常或服务端未发布安装包：保持静默
+            }
+        }
+    }
+
+    /** 忽略可选更新；强制更新不允许关闭 */
+    fun dismissUpdate() {
+        val u = updateInfo
+        if (u != null && !u.forceUpdate) {
+            updateInfo = null
+        }
     }
 
     private fun applyProfile(s: SettingsProfile) {

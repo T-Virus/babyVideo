@@ -1,6 +1,10 @@
-import { common } from '@kit.AbilityKit';
+import { common, Want, bundleManager, wantConstant } from '@kit.AbilityKit';
 import { window } from '@kit.ArkUI';
+import { BusinessError, request } from '@kit.BasicServicesKit';
+import { fileIo, fileUri, hash } from '@kit.CoreFileKit';
 import {
+  AppLatestRelease,
+  AppUpdateInfo,
   BootstrapData,
   CollectionItem,
   EpisodeItem,
@@ -27,6 +31,7 @@ import { CollectionView } from '../view/CollectionView';
 import { PlayerView } from '../view/PlayerView';
 import { SettingsView } from '../view/SettingsView';
 import { EndView } from '../view/EndView';
+import { UpdateView } from '../view/UpdateView';
 import { COLOR_BG, COLOR_PRIMARY, COLOR_PRIMARY_SOFT, COLOR_SUB } from '../common/Theme';
 
 // 单页容器：管理启动、页面切换、会话用量与设置同步
@@ -51,6 +56,14 @@ struct Index {
   @State collectionId: string = '';
   @State episodeId: string = '';
   @State endType: string = 'done';
+
+  // 在线更新状态
+  @State updateInfo: AppUpdateInfo | null = null;
+  @State updateDownloading: boolean = false;
+  @State updateProgress: number = 0;
+  @State updateError: string = '';
+  @State updateStatus: string = '';
+  private updateChecked: boolean = false;
 
   private usageQueue: Promise<void> = Promise.resolve();
   private win?: window.Window;
@@ -135,6 +148,209 @@ struct Index {
     this.dailyUsedSec = data.settings.dailyUsedSec;
     this.dailyLocked = data.settings.dailyLocked;
     this.remainDailySec = data.settings.remainDailySec;
+    this.checkUpdate();
+  }
+
+  // ---------- 在线更新 ----------
+
+  private currentVersionCode(): number {
+    try {
+      const info = bundleManager.getBundleInfoForSelfSync(
+        bundleManager.BundleFlag.GET_BUNDLE_INFO_WITH_APPLICATION
+      );
+      return info.versionCode;
+    } catch (e) {
+      return 0;
+    }
+  }
+
+  private async checkUpdate(): Promise<void> {
+    if (this.updateChecked) {
+      return;
+    }
+    this.updateChecked = true;
+    const base: string = this.serverBase;
+    if (base.length === 0) {
+      return;
+    }
+    try {
+      const res: AppUpdateInfo = await BabyApi.checkUpdate(base, 'harmony', this.currentVersionCode());
+      if (res.hasUpdate && res.latest !== null && res.latest.downloadUrl.length > 0) {
+        this.updateProgress = 0;
+        this.updateError = '';
+        this.updateStatus = '';
+        this.updateInfo = res;
+      }
+    } catch (e) {
+      // 未发布安装包或网络异常时静默忽略，不影响正常使用
+    }
+  }
+
+  private latestRelease(): AppLatestRelease | null {
+    const info = this.updateInfo;
+    if (info === null) {
+      return null;
+    }
+    return info.latest;
+  }
+
+  private updHasDialog(): boolean {
+    return this.updateInfo !== null && this.latestRelease() !== null;
+  }
+
+  private updVersionName(): string {
+    const l = this.latestRelease();
+    return l === null ? '' : l.versionName;
+  }
+
+  private updVersionCode(): number {
+    const l = this.latestRelease();
+    return l === null ? 0 : l.versionCode;
+  }
+
+  private updNotes(): string {
+    const l = this.latestRelease();
+    return l === null ? '' : l.notes;
+  }
+
+  private updSizeText(): string {
+    const l = this.latestRelease();
+    if (l === null || l.size <= 0) {
+      return '';
+    }
+    return (l.size / 1024 / 1024).toFixed(1) + ' MB';
+  }
+
+  private updForceUpdate(): boolean {
+    const info = this.updateInfo;
+    return info !== null && info.forceUpdate;
+  }
+
+  private updHasStore(): boolean {
+    const l = this.latestRelease();
+    return l !== null && l.storeUrl.length > 0;
+  }
+
+  private resolveUrl(path: string): string {
+    if (path.startsWith('http://') || path.startsWith('https://')) {
+      return path;
+    }
+    const base: string = this.serverBase.replace(/\/+$/, '');
+    return base + (path.startsWith('/') ? path : '/' + path);
+  }
+
+  private dismissUpdate(): void {
+    if (this.updateInfo !== null && !this.updateInfo.forceUpdate && !this.updateDownloading) {
+      this.updateInfo = null;
+      this.updateProgress = 0;
+      this.updateError = '';
+      this.updateStatus = '';
+    }
+  }
+
+  private onUpdatePrimary(): void {
+    const l = this.latestRelease();
+    if (l === null || this.updateDownloading) {
+      return;
+    }
+    if (l.storeUrl.length > 0) {
+      this.openStore(l.storeUrl);
+      return;
+    }
+    this.downloadAndInstall();
+  }
+
+  private openStore(url: string): void {
+    const ctx: common.UIAbilityContext = getContext(this) as common.UIAbilityContext;
+    const want: Want = { uri: url };
+    ctx.startAbility(want).then(() => {
+      this.updateError = '';
+      this.updateStatus = '已打开应用市场，请在其中完成更新';
+    }).catch((err: BusinessError) => {
+      this.updateError = '无法打开应用市场链接，请尝试直接下载安装包更新';
+    });
+  }
+
+  private async downloadAndInstall(): Promise<void> {
+    const l = this.latestRelease();
+    if (l === null || this.updateDownloading) {
+      return;
+    }
+    const ctx: common.UIAbilityContext = getContext(this) as common.UIAbilityContext;
+    const dir: string = ctx.filesDir + '/updates';
+    const filePath: string = dir + '/babyvideo-' + l.versionCode.toString() + '.hap';
+    this.updateDownloading = true;
+    this.updateProgress = 0;
+    this.updateError = '';
+    this.updateStatus = '';
+    try {
+      if (!fileIo.accessSync(dir)) {
+        fileIo.mkdirSync(dir, true);
+      }
+      if (fileIo.accessSync(filePath)) {
+        fileIo.unlinkSync(filePath);
+      }
+      const config: request.DownloadConfig = {
+        url: this.resolveUrl(l.downloadUrl),
+        filePath: filePath,
+        title: '宝宝动画新版本 ' + l.versionName,
+        description: '正在下载更新安装包',
+        enableMetered: true,
+        enableRoaming: true
+      };
+      const task: request.DownloadTask = await request.downloadFile(ctx, config);
+      const finished: boolean = await new Promise<boolean>((resolve: (ok: boolean) => void) => {
+        task.on('progress', (receivedSize: number, totalSize: number) => {
+          if (totalSize > 0) {
+            const p: number = Math.floor(receivedSize * 100 / totalSize);
+            this.updateProgress = p > 100 ? 100 : p;
+          }
+        });
+        task.on('complete', () => {
+          this.updateProgress = 100;
+          resolve(true);
+        });
+        task.on('fail', (err: number) => {
+          resolve(false);
+        });
+      });
+      if (!finished) {
+        this.updateError = '下载失败，请检查网络后重试';
+        return;
+      }
+      if (l.sha256.length > 0) {
+        const digest: string = await hash.hash(filePath, 'sha256');
+        if (digest.toLowerCase() !== l.sha256.toLowerCase()) {
+          this.updateError = '安装包校验失败，请重试';
+          return;
+        }
+      }
+      this.updateProgress = 100;
+      await this.installPackage(filePath);
+    } catch (e) {
+      const err = e as Error;
+      this.updateError = err.message !== undefined && err.message.length > 0 ? err.message : '更新失败，请稍后重试';
+    } finally {
+      this.updateDownloading = false;
+    }
+  }
+
+  /** 尝试拉起系统安装器；受系统安全策略限制失败时给出明确提示 */
+  private async installPackage(path: string): Promise<void> {
+    const ctx: common.UIAbilityContext = getContext(this) as common.UIAbilityContext;
+    try {
+      const uri: string = fileUri.getUriFromPath(path);
+      const want: Want = {
+        action: 'ohos.want.action.viewData',
+        uri: uri,
+        type: 'application/vnd.harmony.hap',
+        flags: wantConstant.Flags.FLAG_AUTH_READ_URI_PERMISSION
+      };
+      await ctx.startAbility(want);
+      this.updateStatus = '安装包已下载完成，已拉起系统安装界面，请按提示完成更新';
+    } catch (e) {
+      this.updateStatus = '安装包已下载完成。受鸿蒙系统安全策略限制，如未自动进入安装界面，请通过应用市场或管理员提供的安装方式完成更新。';
+    }
   }
 
   // ---------- 首次设置：保存服务端地址与生日 ----------
@@ -534,6 +750,30 @@ struct Index {
           onEnd: (type: string): void => {
             this.endType = type;
             this.page = 'end';
+          }
+        })
+      }
+
+      if (this.updHasDialog()) {
+        UpdateView({
+          versionName: this.updVersionName(),
+          versionCode: this.updVersionCode(),
+          notes: this.updNotes(),
+          sizeText: this.updSizeText(),
+          forceUpdate: this.updForceUpdate(),
+          hasStore: this.updHasStore(),
+          downloading: this.updateDownloading,
+          progress: this.updateProgress,
+          errorMsg: this.updateError,
+          statusMsg: this.updateStatus,
+          onUpdate: (): void => {
+            this.onUpdatePrimary();
+          },
+          onDownload: (): void => {
+            this.downloadAndInstall();
+          },
+          onDismiss: (): void => {
+            this.dismissUpdate();
           }
         })
       }

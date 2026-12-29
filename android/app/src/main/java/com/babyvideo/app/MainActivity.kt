@@ -23,6 +23,7 @@ import com.babyvideo.app.ui.LoadingScreen
 import com.babyvideo.app.ui.PlayerScreen
 import com.babyvideo.app.ui.SettingsScreen
 import com.babyvideo.app.ui.SetupScreen
+import com.babyvideo.app.ui.UpdateDialog
 
 sealed interface Screen {
     data object Home : Screen
@@ -61,7 +62,10 @@ fun AppRoot(vm: BabyViewModel) {
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
         val obs = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) vm.refreshIfDayChanged()
+            if (event == Lifecycle.Event.ON_RESUME) {
+                vm.refreshIfDayChanged()
+                vm.checkForUpdate()
+            }
         }
         lifecycleOwner.lifecycle.addObserver(obs)
         onDispose { lifecycleOwner.lifecycle.removeObserver(obs) }
@@ -107,6 +111,11 @@ fun AppRoot(vm: BabyViewModel) {
                 }
 
                 is Screen.End -> EndScreen(vm, s.type, onHome = { screen = Screen.Home })
+            }
+            // 检测到新版本时弹出更新窗口（强制更新不可关闭）
+            val update = vm.updateInfo
+            if (update != null) {
+                UpdateDialog(vm, update)
             }
         }
     }

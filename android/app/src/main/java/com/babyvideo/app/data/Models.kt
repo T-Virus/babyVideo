@@ -99,6 +99,21 @@ data class UsageResult(
     val remainDailySec: Int,
 )
 
+/** 在线更新检查结果（来自 /api/app/version） */
+data class AppUpdateInfo(
+    val platform: String,
+    val hasUpdate: Boolean,
+    val forceUpdate: Boolean,
+    val currentVersionCode: Int,
+    val versionName: String,
+    val versionCode: Int,
+    val notes: String,
+    val size: Long,
+    val sha256: String,
+    val downloadUrl: String,
+    val storeUrl: String,
+)
+
 // ---------- 解析 ----------
 
 private fun JSONObject.str(key: String, fallback: String = ""): String =
@@ -216,3 +231,20 @@ fun parseUsage(data: JSONObject): UsageResult = UsageResult(
     dailyLocked = data.optBoolean("dailyLocked", false),
     remainDailySec = data.optInt("remainDailySec", 0),
 )
+
+fun parseUpdate(data: JSONObject): AppUpdateInfo {
+    val latest = if (data.isNull("latest")) null else data.optJSONObject("latest")
+    return AppUpdateInfo(
+        platform = data.str("platform", "android"),
+        hasUpdate = data.optBoolean("hasUpdate", false),
+        forceUpdate = data.optBoolean("forceUpdate", false),
+        currentVersionCode = data.optInt("currentVersionCode", 0),
+        versionName = latest?.str("versionName") ?: "",
+        versionCode = latest?.optInt("versionCode", 0) ?: 0,
+        notes = latest?.str("notes") ?: "",
+        size = latest?.optLong("size", 0L) ?: 0L,
+        sha256 = latest?.str("sha256") ?: "",
+        downloadUrl = latest?.str("downloadUrl") ?: "",
+        storeUrl = latest?.str("storeUrl") ?: "",
+    )
+}

@@ -17,6 +17,11 @@ android/.idea/
 android/**/build/
 *.iml
 
+# 发布签名密钥与口令（勿入库，泄露将导致无法安全更新）
+android/keystore.properties
+android/keystore/
+dist/
+
 # HarmonyOS 原生工程
 harmony/.hvigor/
 harmony/oh_modules/

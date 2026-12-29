@@ -7,6 +7,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { Collection, Episode } from "@/lib/data";
+import type { AppPlatform, AppRelease, AppReleaseStorage } from "@/lib/app-release";
 
 export const DEFAULT_BIRTHDAY = "2023-06-01";
 export const DEFAULT_DEVICE_ID = "default";
@@ -45,6 +46,27 @@ interface CollectionRow {
   sort_order: number;
   created_at: number;
   updated_at: number;
+}
+
+interface AppReleaseRow {
+  id: string;
+  platform: string;
+  version_name: string;
+  version_code: number;
+  notes: string;
+  storage: string;
+  file_name: string;
+  file_path: string;
+  external_url: string;
+  size: number;
+  sha256: string;
+  force_update: number;
+  published: number;
+  download_count: number;
+  store_url: string;
+  created_at: number;
+  updated_at: number;
+  published_at: number;
 }
 
 interface EpisodeRow {
@@ -153,6 +175,28 @@ function openDb(): DatabaseSync {
     );
     CREATE INDEX IF NOT EXISTS idx_episodes_collection ON episodes(collection_id, no);
     CREATE INDEX IF NOT EXISTS idx_daily_usage_day ON daily_usage(day_key);
+    CREATE TABLE IF NOT EXISTS app_releases (
+      id TEXT PRIMARY KEY,
+      platform TEXT NOT NULL,
+      version_name TEXT NOT NULL,
+      version_code INTEGER NOT NULL,
+      notes TEXT NOT NULL DEFAULT '',
+      storage TEXT NOT NULL DEFAULT 'local',
+      file_name TEXT NOT NULL DEFAULT '',
+      file_path TEXT NOT NULL DEFAULT '',
+      external_url TEXT NOT NULL DEFAULT '',
+      size INTEGER NOT NULL DEFAULT 0,
+      sha256 TEXT NOT NULL DEFAULT '',
+      force_update INTEGER NOT NULL DEFAULT 0,
+      published INTEGER NOT NULL DEFAULT 1,
+      download_count INTEGER NOT NULL DEFAULT 0,
+      store_url TEXT NOT NULL DEFAULT '',
+      created_at INTEGER NOT NULL,
+      updated_at INTEGER NOT NULL,
+      published_at INTEGER NOT NULL DEFAULT 0
+    );
+    CREATE INDEX IF NOT EXISTS idx_app_releases_platform
+      ON app_releases(platform, published, version_code);
   `);
   // 渐进迁移：为旧库补上外链视频字段（SQLite 无 ADD COLUMN IF NOT EXISTS）
   const epCols = db.prepare("PRAGMA table_info(episodes)").all() as unknown as { name: string }[];
@@ -514,4 +558,184 @@ export function resetDailyUsage(
   getDb()
     .prepare("DELETE FROM daily_usage WHERE device_id = ? AND day_key = ?")
     .run(deviceId, dayKey);
+}
+
+// ---------- 应用安装包发布（Android APK / HarmonyOS HAP） ----------
+
+/** 服务端内部使用：额外带出本地存储相对路径（不对外暴露） */
+export interface AppReleaseRecord extends AppRelease {
+  filePath: string;
+}
+
+export interface CreateAppReleaseInput {
+  platform: AppPlatform;
+  versionName: string;
+  versionCode: number;
+  notes: string;
+  storage: AppReleaseStorage;
+  fileName: string;
+  filePath: string;
+  externalUrl: string;
+  size: number;
+  sha256: string;
+  forceUpdate: boolean;
+  published: boolean;
+  storeUrl: string;
+}
+
+function releaseDownloadUrl(platform: string, storage: string, externalUrl: string, id: string): string {
+  if (storage === "url" && externalUrl) return externalUrl;
+  return `/api/app/download/${platform}?releaseId=${encodeURIComponent(id)}`;
+}
+
+function rowToAppRelease(r: AppReleaseRow): AppReleaseRecord {
+  return {
+    id: r.id,
+    platform: (r.platform === "harmony" ? "harmony" : "android") as AppPlatform,
+    versionName: r.version_name,
+    versionCode: r.version_code,
+    notes: r.notes,
+    storage: (r.storage === "url" ? "url" : "local") as AppReleaseStorage,
+    fileName: r.file_name,
+    filePath: r.file_path,
+    size: r.size,
+    sha256: r.sha256,
+    forceUpdate: Boolean(r.force_update),
+    published: Boolean(r.published),
+    downloadCount: r.download_count,
+    storeUrl: r.store_url,
+    downloadUrl: releaseDownloadUrl(r.platform, r.storage, r.external_url, r.id),
+    createdAt: r.created_at,
+    updatedAt: r.updated_at,
+    publishedAt: r.published_at,
+  };
+}
+
+export function listAppReleases(platform?: AppPlatform): AppReleaseRecord[] {
+  const db = getDb();
+  const rows = (
+    platform
+      ? db
+          .prepare(
+            "SELECT * FROM app_releases WHERE platform = ? ORDER BY version_code DESC, created_at DESC"
+          )
+          .all(platform)
+      : db
+          .prepare(
+            "SELECT * FROM app_releases ORDER BY CASE platform WHEN 'android' THEN 0 ELSE 1 END, version_code DESC, created_at DESC"
+          )
+          .all()
+  ) as unknown as AppReleaseRow[];
+  return rows.map(rowToAppRelease);
+}
+
+export function getAppRelease(id: string): AppReleaseRecord | null {
+  const row = getDb().prepare("SELECT * FROM app_releases WHERE id = ?").get(id) as
+    | unknown as AppReleaseRow
+    | undefined;
+  return row ? rowToAppRelease(row) : null;
+}
+
+export function findAppReleaseByVersion(
+  platform: AppPlatform,
+  versionCode: number
+): AppReleaseRecord | null {
+  const row = getDb()
+    .prepare("SELECT * FROM app_releases WHERE platform = ? AND version_code = ? LIMIT 1")
+    .get(platform, versionCode) as unknown as AppReleaseRow | undefined;
+  return row ? rowToAppRelease(row) : null;
+}
+
+/** 每端「最新已发布版本」= 已发布中 versionCode 最大者 */
+export function getLatestAppRelease(platform: AppPlatform): AppReleaseRecord | null {
+  const row = getDb()
+    .prepare(
+      "SELECT * FROM app_releases WHERE platform = ? AND published = 1 ORDER BY version_code DESC, created_at DESC LIMIT 1"
+    )
+    .get(platform) as unknown as AppReleaseRow | undefined;
+  return row ? rowToAppRelease(row) : null;
+}
+
+export function createAppRelease(input: CreateAppReleaseInput): AppReleaseRecord {
+  const db = getDb();
+  const id = uid("app");
+  const now = Date.now();
+  db.prepare(`
+    INSERT INTO app_releases (
+      id, platform, version_name, version_code, notes, storage, file_name, file_path,
+      external_url, size, sha256, force_update, published, download_count, store_url,
+      created_at, updated_at, published_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?)
+  `).run(
+    id,
+    input.platform,
+    input.versionName,
+    input.versionCode,
+    input.notes,
+    input.storage,
+    input.fileName,
+    input.filePath,
+    input.externalUrl,
+    input.size,
+    input.sha256,
+    input.forceUpdate ? 1 : 0,
+    input.published ? 1 : 0,
+    input.storeUrl,
+    now,
+    now,
+    input.published ? now : 0
+  );
+  return getAppRelease(id)!;
+}
+
+export interface UpdateAppReleasePatch {
+  versionName?: string;
+  notes?: string;
+  forceUpdate?: boolean;
+  published?: boolean;
+  storeUrl?: string;
+}
+
+export function updateAppRelease(
+  id: string,
+  patch: UpdateAppReleasePatch
+): AppReleaseRecord | null {
+  const current = getAppRelease(id);
+  if (!current) return null;
+  const now = Date.now();
+  const next = { ...current, ...patch };
+  let publishedAt = current.publishedAt;
+  if (patch.published === true && !current.published) publishedAt = now;
+  if (patch.published === false) publishedAt = 0;
+  getDb()
+    .prepare(`
+      UPDATE app_releases SET
+        version_name = ?, notes = ?, force_update = ?, published = ?, store_url = ?,
+        published_at = ?, updated_at = ?
+      WHERE id = ?
+    `)
+    .run(
+      next.versionName,
+      next.notes,
+      next.forceUpdate ? 1 : 0,
+      next.published ? 1 : 0,
+      next.storeUrl,
+      publishedAt,
+      now,
+      id
+    );
+  return getAppRelease(id);
+}
+
+export function deleteAppRelease(id: string): AppReleaseRecord | null {
+  const current = getAppRelease(id);
+  if (!current) return null;
+  getDb().prepare("DELETE FROM app_releases WHERE id = ?").run(id);
+  return current;
+}
+
+export function incrementAppDownloadCount(id: string): void {
+  getDb()
+    .prepare("UPDATE app_releases SET download_count = download_count + 1 WHERE id = ?")
+    .run(id);
 }

@@ -22,6 +22,7 @@ import { SelectMenu } from "@/components/select-menu";
 import { AdminGate, ParentPinPanel } from "@/components/admin-gate";
 import { ParentPinGate } from "@/components/parent-pin-gate";
 import { VideoPreviewModal } from "@/components/video-preview";
+import { AppReleasePanel } from "@/components/app-releases";
 import { Modal } from "@/components/modal";
 import { useParentAuth } from "@/lib/parent-auth";
 
@@ -89,6 +90,7 @@ function AdminConsole() {
   const [showBulkImport, setShowBulkImport] = useState(false);
 
   const [activeCat, setActiveCat] = useState<string>("all");
+  const [view, setView] = useState<"content" | "apps">("content");
   const [tab, setTab] = useState<"collections" | "episodes">("collections");
   const [q, setQ] = useState("");
   const [collectionFilter, setCollectionFilter] = useState<string>("all");
@@ -371,7 +373,41 @@ function AdminConsole() {
           </div>
         </div>
 
+        {/* 顶部视图切换：内容管理 / 应用下载与在线更新 */}
+        <div className="flex items-center bg-slate-100/90 p-1 rounded-xl shrink-0 ml-1 sm:ml-3">
+          <button
+            type="button"
+            onClick={() => setView("content")}
+            className={`h-8 px-2.5 sm:px-3 rounded-lg text-[11px] sm:text-xs font-bold transition whitespace-nowrap ${
+              view === "content"
+                ? "bg-white text-orange-500 shadow-sm"
+                : "text-slate-500 hover:text-slate-700"
+            }`}
+          >
+            🎬 内容管理
+          </button>
+          <button
+            type="button"
+            onClick={() => setView("apps")}
+            className={`h-8 px-2.5 sm:px-3 rounded-lg text-[11px] sm:text-xs font-bold transition whitespace-nowrap ${
+              view === "apps"
+                ? "bg-white text-blue-500 shadow-sm"
+                : "text-slate-500 hover:text-slate-700"
+            }`}
+          >
+            📱 应用下载
+          </button>
+        </div>
+
         <div className="ml-auto flex items-center gap-1.5 sm:gap-2 shrink-0">
+          <Link
+            href="/download"
+            target="_blank"
+            className="h-9 px-2.5 sm:px-3 rounded-xl border border-slate-200 text-[11px] sm:text-xs font-bold text-slate-500 hover:bg-slate-50 transition inline-flex items-center whitespace-nowrap"
+            title="打开公开下载页"
+          >
+            📲 下载页
+          </Link>
           <Link
             href="/"
             className="h-9 px-2.5 sm:px-3 rounded-xl border border-slate-200 text-[11px] sm:text-xs font-bold text-slate-500 hover:bg-slate-50 transition inline-flex items-center whitespace-nowrap"
@@ -401,6 +437,9 @@ function AdminConsole() {
       </header>
 
       {/* 主体：窄屏横向分类 chips + 内容全宽；桌面左侧分类固定 + 右侧内容自适应高度、内部滚动 */}
+      {view === "apps" ? (
+        <AppReleasePanel />
+      ) : (
       <div className="flex-1 min-h-0 flex flex-col lg:flex-row gap-3 sm:gap-4 px-3 sm:px-5 py-3 sm:py-4 overflow-hidden">
         {/* 分类筛选：窄屏横向滚动 chips，桌面固定列 */}
         <aside className="shrink-0 lg:w-52 lg:overflow-y-auto [&::-webkit-scrollbar]:hidden">
@@ -1307,6 +1346,7 @@ function AdminConsole() {
             </div>
           </section>
       </div>
+      )}
 
       {showParentPin && <ParentPinPanel onClose={() => setShowParentPin(false)} />}
 

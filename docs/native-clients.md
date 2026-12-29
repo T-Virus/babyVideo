@@ -45,6 +45,11 @@ npm run start        # http://localhost:3000
 | `/api/video/[id]/index.m3u8` | GET | 同 `/api/video/[id]` | HLS 后缀别名（响应完全一致），供依赖 `.m3u8` 后缀识别 HLS 的播放器（HarmonyOS Video、Safari）使用 |
 | `/api/video/stream` | GET | `u`（base64url 目标）、`r`（Referer）、`s`（HMAC 签名） | 仅代理已解析 / HLS 派生的签名地址，未签名或伪造签名返回 403 |
 | `/api/media/[...path]` | GET | 支持 `Range`（206） | 封面 / 视频流 |
+| `/api/app/version` | GET | `platform=android\|harmony`、`versionCode`（客户端当前整数版本号，可省略） | 在线更新检查：`{ platform, currentVersionCode, hasUpdate, forceUpdate, latest: { id, versionName, versionCode, notes, forceUpdate, size, sha256, fileName, publishedAt, downloadUrl, storeUrl } \| null, checkedAt }`；`latest` 为该端**已发布**中 `versionCode` 最大者，未发布任何版本时 `hasUpdate=false`、`latest=null` |
+| `/api/app/releases` | GET | — | 公开下载页汇总：`{ android, harmony }`，分别为两端当前最新已发布版本（含 `downloadUrl`），未发布为 `null` |
+| `/api/app/download/[platform]` | GET / HEAD | `platform=android\|harmony`；可选 `releaseId` 指定历史版本（未发布版本仅后台授权可下载）；支持 `Range`（206） | 下载最新 / 指定安装包：`Content-Disposition: attachment`（`babyvideo-<platform>-v<versionName>.<ext>`）、APK 类型 `application/vnd.android.package-archive`、HAP 为 `application/octet-stream`；外链发布返回 302 跳转；GET 累计下载次数 |
+| `/api/admin/app-releases` | GET / POST（需后台令牌） | POST multipart：`platform`、`versionName`、`versionCode`、`notes`、`forceUpdate`、`published`、可选 `storeUrl`；`source=upload` + `file`（安卓 `.apk`，鸿蒙 `.hap`/`.app`）或 `source=url` + `url`（外链分发）；也接受同字段 JSON 外链发布 | 发布记录列表 / 新建发布（201）；同平台 `versionCode` 重复返回 409，服务端自动计算 `size` 与 `sha256` 并落盘到 `data/uploads/apps/<platform>/` |
+| `/api/admin/app-releases/[id]` | GET / PATCH / POST / DELETE（需后台令牌） | PATCH / POST `{ versionName?, notes?, forceUpdate?, published?, storeUrl? }` | 修改发布状态（上线/下线）、强制更新、说明与应用市场链接；DELETE 删除记录并清理本地安装包文件 |
 
 ### 原生端兼容约定
 
@@ -64,6 +69,7 @@ npm run start        # http://localhost:3000
 
 ### 后台管理端交互约定
 
+- **应用下载与在线更新入口**：`/admin` 顶部新增「🎬 内容管理 / 📱 应用下载」视图切换，右侧「📲 下载页」打开公开下载页 `/download`。应用下载视图为安卓端 / 鸿蒙端各提供一张下载卡片（最新版本号、体积、更新说明、下载次数、下载链接、更新检测接口、一键复制链接、直接下载最新版、上传新版本）以及「发布记录」表（复制指定版本链接、下载、上线/下线、强制更新切换、删除）。上传新版本弹窗支持「上传安装包文件」或「使用外链下载地址」两种来源、版本名称（`versionName`）、版本号（`versionCode`，自动预填现有最大值 +1）、更新说明、应用市场链接（鸿蒙端可选，填写后客户端优先跳转应用市场更新）、强制更新与立即发布选项，并带上传进度。公开下载页 `/download` 展示两端最新已发布版本与安装说明（无需登录）。
 - **统一弹窗**：所有弹窗/抽屉（新建/编辑合集、新建/编辑分集、批量导入、删除确认、多尺寸预览、家长中心密码、儿童端选集）统一由 `components/modal.tsx` 通过 Portal 渲染，不会因点击遮罩空白处或按 Esc 自动取消，仅支持弹窗内按钮（✕ / 取消 / 完成 / 确认）关闭；下拉选择列表 `components/select-menu.tsx` 同样仅按钮关闭，滚动/缩放时跟随触发元素重新定位并按视口空间自动上翻，避免溢出。
 - **列表分页与批量删除**：合集管理与分集列表支持 10/20/50/100 条每页切换、页码跳转与跨页勾选；批量删除走 `/api/admin/batch-delete` 单事务接口，删除确认会提示合集级联影响的分集数。
 - **批量导入与序号**：后台「📥 批量导入」顶部用 **radio 选择导入方式**，按方式切换输入参数：**① 合集页链接**：输入一条或多条采集站合集/播放页链接（每行一条，最多 10 条），解析时逐页展开该页下同线路全部分集，逐集读取真实 m3u8、下一集页面与页面标题并生成 `analysis.php` 包装链接进入预览（对应 `/api/import/expand` 的 `url`/`urls`/`raw` 与 `/api/import/bulk` 的 `mode: "collection"`）；**② 剧集列表 HTML**：粘贴 `@long-text:"..." <long_text_quote>...</long_text_quote>` 包裹的 CCTV 等页面 HTML 或采集站 `<ul>` 列表，可另填「播放器包装链接模板」与「站点地址」；**③ 逐行链接**：每行一条播放页 / `analysis.php` 包装链接 / m3u8、mp4 直链（可在链接前写标题），可填「站点地址」补全 `/vodplay/...` 相对链接。每种方式输入内容各自保留，切换 radio 时清空上一方式的预览结果。预览并编辑链接、标题、集数、封面后一键录入。dqplayer 等**播放器包装链接**可从 `tittle` 参数识别剧名与集数（如 `动漫《微观小世界》第01集在线观看` → 剧名「微观小世界」、第 1 集，标题「第01集」）。**包装模板 + 列表拼接**：HTML 模式中把「播放器包装链接模板」（如 `https://p.dqplayer.top:8899/player/analysis.php?v=<m3u8>&next=https://www.iysdq2.com`）填入模板输入框（也兼容与 HTML 一起粘贴），解析器自动以模板 `next` 的来源站为基准补全相对链接，并把每条列表链接拼进模板 `next` 参数（无需再填站点地址）；导入解析时逐集访问页面 `player_aaaa` 取得该集真实 m3u8 与 `link_next`，将最终保存的 `videoUrl` 重建为逐集包装链接（`v=该集真实 m3u8`、`next=下一集页面`），避免所有分集共用模板里的旧源；解析失败时回退保存页面链接。**多集共用同一 `v` 的包装链接**（浏览器里复制到的 `analysis.php?v=<同一集m3u8>&next=<各分集页面>`，只有 `next` 不同）解析器会自动识别为「模板残留的当前集源」，改为按每条 `next` 页面逐集回源解析真实 m3u8 并重建包装链接（`link_next` 为空时 `next` 回退为当前集页面），避免整批分集都播同一集；每条 `v` 各不相同时保持原样直接使用。明确集数保留原值，缺省集数按列表顺序自增（导入已有合集时接续该合集已有最大集数），同批次不重复。
@@ -79,15 +85,17 @@ android/
   app/src/main/java/com/babyvideo/app/
     MainActivity.kt            导航（Home / Collection / Player / Settings / End）+ 返回栈
     BabyViewModel.kt           启动加载、闸门、用量串行上报、设置保存
-    data/Models.kt             接口数据模型与 JSON 解析
-    data/BabyApi.kt            HttpURLConnection 客户端（X-Admin-Token / X-Parent-Token）
+    data/Models.kt             接口数据模型与 JSON 解析（含在线更新 AppUpdateInfo）
+    data/BabyApi.kt            HttpURLConnection 客户端（X-Admin-Token / X-Parent-Token、/api/app/version）
     data/Core.kt               服务端 lib/core.ts 的规则镜像
     data/Prefs.kt              服务端地址（默认 http://10.0.2.2:3000）、授权令牌与本机观看记录
     data/WatchProgress.kt      三端统一的本机观看进度与自动连播偏好
     data/Categories.kt         分类定义
+    UpdateInstaller.kt         在线更新：下载 APK 到 cacheDir/updates、校验 SHA-256、FileProvider 拉起系统安装器
     ui/Theme.kt / Components.kt
     ui/Screens.kt              Setup / Home / Collection / Settings / End
     ui/PlayerScreen.kt         闸门 → ExoPlayer 真实播放 / 模拟播放 → 计时与结束页
+    ui/UpdateDialog.kt         新版本更新弹窗（可选 / 强制更新、下载进度、安装引导）
   app/src/test/java/.../CoreTest.kt
 ```
 
@@ -98,6 +106,7 @@ android/
 - 合集详情：紧凑封面/简介/标签 + 本机「继续观看」主操作卡 + 紧凑可滚动分集列表（上次看到 / 已看完标记）。
 - 播放页：`/api/gate/evaluate` 判定（检查中 / 失败重试 / 不可见 / 每日锁 / 单次锁）；真实视频用 Media3 `ExoPlayer`（自动起播、缓冲、失败重试、切后台暂停、屏幕常亮）；演示数据模拟播放；按 `currentTime` 真实推进计时（暂停 / 缓冲 / 跳转不计），退出时结算尾数；支持拖动进度条、断点续播与自动下一集；到点 / 最后一集播完跳结束页。
 - 设置页（家长中心）：先凭访问密码解锁（首次可直接设置、解锁后可修改）；解锁后修改生日/时长仍需后台授权密钥；含生日、每日时长（5~60 分）、单次时长（按分区上限过滤）、只看慢节奏、服务端地址切换。
+- 在线更新：启动加载完成后自动请求 `/api/app/version?platform=android&versionCode=<BuildConfig.VERSION_CODE>`，有新版本时弹出更新窗口展示版本号、体积与更新说明；点击「立即更新」下载 APK 到应用缓存（`cacheDir/updates`），按服务端返回的 SHA-256 校验后通过 FileProvider 拉起系统安装器；未授予「安装未知应用」权限时自动跳转系统授权页，返回后重试即可。`forceUpdate=true` 的版本弹窗不可关闭，只能更新；普通版本可点「稍后再说」。Manifest 已声明 `REQUEST_INSTALL_PACKAGES` 与 FileProvider（`${applicationId}.fileprovider`），`build.gradle.kts` 已开启 `buildConfig` 以读取当前版本号。
 - 用量上报经 `Mutex` 串行化，响应以「服务端回执 + 仍在队列中的本地增量」校正，防止并发乱序回退。
 
 ### 构建
@@ -105,9 +114,28 @@ android/
 ```bash
 cd android
 # 需设置 JAVA_HOME（JDK 17+）与 ANDROID_HOME（Android SDK，已装 platform 35）
+# Debug 调试包
 gradle :app:testDebugUnitTest :app:assembleDebug
 # 产物：app/build/outputs/apk/debug/app-debug.apk
+# 正式发布包（读取 android/keystore.properties 自动签名）
+gradle :app:testDebugUnitTest :app:assembleRelease
+# 产物：app/build/outputs/apk/release/app-release.apk
 ```
+
+**发布签名**：`android/keystore.properties`（`storeFile=keystore/babyvideo-release.jks`、`storePassword`、`keyAlias`、`keyPassword`）与 `android/keystore/` 均已加入 `.gitignore`，不随仓库提交；两者需与安装包一并妥善备份。后续版本**必须使用同一密钥签名**，否则已安装用户无法覆盖升级（安卓系统会以签名不一致拒绝安装）。若缺少 `keystore.properties`，`assembleRelease` 会产出未签名包，正式分发前请先生成密钥：
+
+```bash
+keytool -genkeypair -keystore android/keystore/babyvideo-release.jks -alias babyvideo \
+  -keyalg RSA -keysize 2048 -validity 10000
+```
+
+```bash
+# 校验签名
+$ANDROID_HOME/build-tools/35.0.0/apksigner verify --verbose --print-certs \
+  android/app/build/outputs/apk/release/app-release.apk
+```
+
+打包产物统一复制到 `dist/`（已忽略，不入库）：`dist/babyvideo-android-v0.1.0.apk`（Release 签名，versionCode=1 / versionName=0.1.0），可上传到后台「应用下载 → 安卓端 → 上传新版本」作为首次发布。
 
 ### 运行
 
@@ -117,7 +145,7 @@ gradle :app:testDebugUnitTest :app:assembleDebug
 
 ### 安装包与平板适配
 
-- 安装包：`android/app/build/outputs/apk/debug/app-debug.apk`（Debug 签名，可直接侧载到平板/手机；构建产物不入库，执行 `gradle :app:assembleDebug` 可重新生成）。
+- 安装包：`android/app/build/outputs/apk/release/app-release.apk`（Release 签名，可直接侧载到平板/手机）；`dist/babyvideo-android-v0.1.0.apk` 为本次发布副本。构建产物与签名材料不入库；Debug 包 `app/build/outputs/apk/debug/app-debug.apk` 与 Release 签名不同，已装 Debug 包的设备需先卸载再装 Release 包。
 - 首次启动若连不上默认 `http://10.0.2.2:3000`（仅模拟器指向宿主机），在引导页把「服务端地址」改为 `http://<服务器公网 IP 或域名>`，填宝宝生日后保存即可。
 - 平板 / 横屏布局：内容区最大 1040dp 居中；宽度 ≥900dp 时首页合集自动 3 列、合集详情封面限高 280dp；播放页按可用区域等比缩放画面（`BoxWithConstraints` 计算宽高），横屏 / 竖屏下均不会遮挡顶栏与底部控制条。
 - 验证环境：2560×1600、320dpi（1280×800dp）平板模拟器，横屏与竖屏均验证了首页、合集详情、模拟播放计时与设置页。
@@ -135,9 +163,9 @@ harmony/
   entry/src/main/module.json5              INTERNET 权限、EntryAbility
   entry/src/main/ets/
     entryability/EntryAbility.ets
-    common/Models.ets                      与接口一致的数据模型
+    common/Models.ets                      与接口一致的数据模型（含在线更新 AppUpdateInfo）
     common/Core.ets                        规则镜像（年龄/分区/钳制/可见性/可播判定）
-    common/Api.ets                         http 客户端（POST 别名、X-Admin-Token / X-Parent-Token）
+    common/Api.ets                         http 客户端（POST 别名、X-Admin-Token / X-Parent-Token、/api/app/version）
     common/Prefs.ets                       preferences 保存地址、授权令牌与本机观看记录
     common/WatchProgress.ets               三端统一的本机观看进度与自动连播偏好
     common/Categories.ets
@@ -145,6 +173,7 @@ harmony/
     view/SetupView.ets / HomeView.ets / CollectionView.ets
     view/PlayerView.ets                    闸门 → Video 组件 / 模拟播放 → 计时与结束页
     view/SettingsView.ets / EndView.ets
+    view/UpdateView.ets                    在线更新弹窗（可选 / 强制更新、下载进度、应用市场跳转）
 ```
 
 ### 使用
@@ -180,8 +209,10 @@ node <...>/@ohos/hvigor/bin/hvigor.js --no-daemon --mode module -p product=defau
 
 - 播放页舞台通过 `onAreaChange` 测量可用区域，按 16:9 / 9:16 等比缩放画面并居中，避免横屏 / 平板下溢出顶栏与底部控制条；顶栏与控制区最大宽度 1040vp 居中。
 - 安装包：本仓库仅能产出未签名 HAP（见上方 `assembleHap` 产物，OpenHarmony 公共 SDK 编译），不能直接安装到 HarmonyOS 平板；需用 DevEco Studio 打开工程、配置华为开发者账号自动签名后运行到平板或生成已签名 `.hap` / `.app`。仓库不提交任何构建产物与签名材料。
+- 发布模式打包：在临时副本中执行 `hvigor.js --no-daemon --mode module -p product=default -p buildMode=release assembleHap`，生成 `entry/build/default/outputs/default/entry-default-unsigned.hap`（`buildMode=release`、`debug=false`、versionName 0.1.0 / versionCode 1000000，约 442 KB），已复制为 `dist/babyvideo-harmony-v0.1.0-unsigned.hap`。该包为 OpenHarmony 公共 SDK 编译产物（`deviceTypes` 临时改为 `default`、`compileSdkType=OpenHarmony`），**未签名且不含华为签名，无法直接安装到 HarmonyOS 设备，也不能作为后台「鸿蒙端」在线更新包分发**；正式分发请在装有 DevEco Studio 与华为开发者账号的机器上打开 `harmony/`，配置自动签名后执行 Build → Build Hap(s)/APP(s)，再把签名后的 `.hap`（或 `.app`）上传到后台发布记录，并建议同时填写应用市场链接。
 - 真实播放使用 ArkUI 内置 `Video` 组件，通过 `onUpdate` 的时间回调做增量计时，`VideoController.setCurrentTime` 支持进度拖动与断点续播；播放完成自动下一集、错误重试保留断点位置、单次 / 每日到点跳结束页与 Android 对齐；服务端代理与直连均失败回退到纯净内嵌时切换为每秒模拟计时，观看时长仍正常累计并受上限约束。
 - 已通过 ArkTS 编译与 HAP 打包，但尚未在真机 / 模拟器上运行验证交互与播放；在 DevEco 中打开后如遇 HarmonyOS SDK 专有差异（`phone` 设备画像、HMS Kit、签名配置）按 IDE 提示处理即可。
 - API 12 下 Network Kit 默认允许明文 HTTP，开发期无需额外 `network_config.json`；若后续升级到默认禁止明文的系统版本（API 18+ / 20+ 策略收紧），需在 `resources/base/profile/network_config.json` 中开启 `cleartextTrafficPermitted` 并配置信任锚。
 - 尚未实现：屏幕常亮、后台自动暂停、完整横竖屏全屏切换，可参照 Android 端逐项补齐。
 - 家长中心访问密码与后台授权密钥已在引导页、设置页接入，与 Android/Web 共用同一套鉴权和 `shared/rule-vectors.tsv` 规则向量；宝宝端所有进入家长设置的入口均需访问密码解锁。
+- 在线更新：启动加载完成后自动读取自身 `versionCode`（`bundleManager.getBundleInfoForSelfSync`）并请求 `/api/app/version?platform=harmony&versionCode=...`，有新版本时弹出更新弹窗展示版本号、体积与更新说明；强制更新不可跳过重试。若管理员在发布记录中填写了「应用市场链接（`storeUrl`）」，点击「前往应用市场更新」直接拉起应用市场详情页（官方合规更新路径）；未填写时通过 `@ohos.request.downloadFile` 将 HAP 下载到应用沙箱 `filesDir/updates/babyvideo-<versionCode>.hap`，用 `@ohos.file.hash` 校验 SHA-256 后尝试通过 `ohos.want.action.viewData` + `application/vnd.harmony.hap` 拉起系统安装界面；若系统未提供对应安装入口，则在弹窗中提示安装包已下载完成并引导通过应用市场或管理员提供的安装方式完成更新。**注意**：HarmonyOS NEXT 系统安全策略禁止普通应用静默安装 HAP，应用内无法保证拉起系统安装器；正式分发请优先配置应用市场链接（`storeUrl`），或由用户用 `hdc install` 安装签名后的 HAP。仓库内仍保持未签名 HAP 的离线编译校验方式（见上方命令行编译校验）。

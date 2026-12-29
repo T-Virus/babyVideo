@@ -99,6 +99,31 @@ export interface UsageResult {
   remainDailySec: number;
 }
 
+// ---------- 在线更新（/api/app/version） ----------
+
+export interface AppLatestRelease {
+  id: string;
+  versionName: string;
+  versionCode: number;
+  notes: string;
+  forceUpdate: boolean;
+  size: number;
+  sha256: string;
+  fileName: string;
+  publishedAt: number;
+  downloadUrl: string;
+  storeUrl: string;
+}
+
+export interface AppUpdateInfo {
+  platform: string;
+  currentVersionCode: number | null;
+  hasUpdate: boolean;
+  forceUpdate: boolean;
+  latest: AppLatestRelease | null;
+  checkedAt: number;
+}
+
 // ---------- 请求体 ----------
 
 export interface GateRequest {

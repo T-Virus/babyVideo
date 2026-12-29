@@ -4,6 +4,7 @@ import org.json.JSONObject
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
+import java.net.URLEncoder
 
 /** 服务端业务错误（响应体 error 字段或网络不可达） */
 class ApiException(message: String) : Exception(message)
@@ -106,6 +107,12 @@ class BabyApi(
         if (resetLimits == true) body.put("resetLimits", true)
         // 使用 POST 别名：HttpURLConnection 不支持 PATCH 方法
         return parseSettings(request("/api/settings", "POST", body))
+    }
+
+    /** 在线更新检查：/api/app/version?platform=android&versionCode=<当前版本号> */
+    fun checkUpdate(platform: String, versionCode: Int): AppUpdateInfo {
+        val p = URLEncoder.encode(platform, "UTF-8")
+        return parseUpdate(request("/api/app/version?platform=$p&versionCode=$versionCode", "GET"))
     }
 
 }

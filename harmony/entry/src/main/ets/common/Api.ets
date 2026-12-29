@@ -1,5 +1,6 @@
 import { http } from '@kit.NetworkKit';
 import {
+  AppUpdateInfo,
   BootstrapData,
   BootstrapEnvelope,
   ErrorEnvelope,
@@ -48,6 +49,12 @@ export interface ParentAuthStatus {
 interface ParentAuthStatusEnvelope {
   ok: boolean;
   data?: ParentAuthStatus;
+  error?: string;
+}
+
+interface UpdateEnvelope {
+  ok: boolean;
+  data?: AppUpdateInfo;
   error?: string;
 }
 
@@ -232,6 +239,17 @@ export class BabyApi {
     const env: SettingsEnvelope = JSON.parse(text) as SettingsEnvelope;
     if (!env.ok || env.data === undefined) {
       throw new ApiError(env.error ?? '设置保存响应异常');
+    }
+    return env.data;
+  }
+
+  /** 在线更新检查：/api/app/version?platform=harmony&versionCode=<当前版本号> */
+  static async checkUpdate(base: string, platform: string, versionCode: number): Promise<AppUpdateInfo> {
+    const url: string = base + '/api/app/version?platform=' + platform + '&versionCode=' + versionCode.toString();
+    const text: string = await send(url, http.RequestMethod.GET, '');
+    const env: UpdateEnvelope = JSON.parse(text) as UpdateEnvelope;
+    if (!env.ok || env.data === undefined) {
+      throw new ApiError(env.error ?? '检查更新响应异常');
     }
     return env.data;
   }
