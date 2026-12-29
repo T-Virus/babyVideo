@@ -34,10 +34,14 @@ class BabyViewModel(app: Application) : AndroidViewModel(app) {
         private set
     private var parentTokenState by mutableStateOf(prefs.parentToken)
         private set
+    // 注意：BabyApi 会在 Dispatchers.IO 的后台线程调用这些 lambda，
+    // 不能读取 Compose 的 mutableStateOf（后台线程读快照状态会抛
+    // "Reading a state that was created after the snapshot was taken..."）。
+    // SharedPreferences 线程安全，直接读 prefs；界面响应性仍由上面的 State 负责。
     private val api = BabyApi(
         { prefs.serverBase },
-        { adminTokenState },
-        { parentTokenState },
+        { prefs.adminToken },
+        { prefs.parentToken },
     )
     private val usageMutex = Mutex()
 

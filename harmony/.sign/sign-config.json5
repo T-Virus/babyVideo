@@ -1,0 +1,17 @@
+{
+  "signingConfigs": [
+    {
+      "name": "default",
+      "type": "HarmonyOS",
+      "material": {
+        "certpath": "C:\\Users\\LW\\.ohos\\config\\default_harmony_EWQKSGWm8m5lk19xP2b92iFbGo2X1j5gwxe74ulE6i4=.cer",
+        "keyAlias": "debugKey",
+        "keyPassword": "0000001B3A2BAB981EDC7FC08168767EB5976B2D2E029C97EFABFEFF306E1065CBC704A214FB0C42DAE9E2",
+        "profile": "C:\\Users\\LW\\.ohos\\config\\default_harmony_EWQKSGWm8m5lk19xP2b92iFbGo2X1j5gwxe74ulE6i4=.p7b",
+        "signAlg": "SHA256withECDSA",
+        "storeFile": "C:\\Users\\LW\\.ohos\\config\\default_harmony_EWQKSGWm8m5lk19xP2b92iFbGo2X1j5gwxe74ulE6i4=.p12",
+        "storePassword": "0000001BF06B00FAB75A13112F7DBC00F2CDFDB96AFA62E1BCC4E4A10BCEDDB42D9E9EF8E387EC1C20AD95"
+      }
+    }
+  ]
+}

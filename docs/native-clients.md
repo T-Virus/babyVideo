@@ -135,7 +135,7 @@ $ANDROID_HOME/build-tools/35.0.0/apksigner verify --verbose --print-certs \
   android/app/build/outputs/apk/release/app-release.apk
 ```
 
-打包产物统一复制到 `dist/`（已忽略，不入库）：`dist/babyvideo-android-v0.1.0.apk`（Release 签名，versionCode=1 / versionName=0.1.0），可上传到后台「应用下载 → 安卓端 → 上传新版本」作为首次发布。
+打包产物统一复制到 `dist/`（已忽略，不入库）：`dist/babyvideo-android-v0.1.1.apk`（Release 签名，versionCode=2 / versionName=0.1.1），可上传到后台「应用下载 → 安卓端 → 上传新版本」作为首次发布或在线更新包。
 
 ### 运行
 
@@ -145,7 +145,8 @@ $ANDROID_HOME/build-tools/35.0.0/apksigner verify --verbose --print-certs \
 
 ### 安装包与平板适配
 
-- 安装包：`android/app/build/outputs/apk/release/app-release.apk`（Release 签名，可直接侧载到平板/手机）；`dist/babyvideo-android-v0.1.0.apk` 为本次发布副本。构建产物与签名材料不入库；Debug 包 `app/build/outputs/apk/debug/app-debug.apk` 与 Release 签名不同，已装 Debug 包的设备需先卸载再装 Release 包。
+- 安装包：`android/app/build/outputs/apk/release/app-release.apk`（Release 签名，可直接侧载到平板/手机）；`dist/babyvideo-android-v0.1.1.apk` 为本次发布副本。构建产物与签名材料不入库；Debug 包 `app/build/outputs/apk/debug/app-debug.apk` 与 Release 签名不同，已装 Debug 包的设备需先卸载再装 Release 包。
+- 0.1.1 修复：`BabyApi` 的令牌/地址读取改走 `SharedPreferences`（`prefs.adminToken` / `prefs.parentToken`），不再在 `Dispatchers.IO` 后台线程读取 Compose `mutableStateOf`（会抛 `Reading a state that was created after the snapshot was taken...`，导致每次启动 `bootstrap` 失败、退回设置页重复输入服务端地址/生日/授权密钥）。Compose 状态仅用于界面展示。
 - 首次启动若连不上默认 `http://10.0.2.2:3000`（仅模拟器指向宿主机），在引导页把「服务端地址」改为 `http://<服务器公网 IP 或域名>`，填宝宝生日后保存即可。
 - 平板 / 横屏布局：内容区最大 1040dp 居中；宽度 ≥900dp 时首页合集自动 3 列、合集详情封面限高 280dp；播放页按可用区域等比缩放画面（`BoxWithConstraints` 计算宽高），横屏 / 竖屏下均不会遮挡顶栏与底部控制条。
 - 验证环境：2560×1600、320dpi（1280×800dp）平板模拟器，横屏与竖屏均验证了首页、合集详情、模拟播放计时与设置页。
@@ -208,8 +209,9 @@ node <...>/@ohos/hvigor/bin/hvigor.js --no-daemon --mode module -p product=defau
 ### 说明与待办
 
 - 播放页舞台通过 `onAreaChange` 测量可用区域，按 16:9 / 9:16 等比缩放画面并居中，避免横屏 / 平板下溢出顶栏与底部控制条；顶栏与控制区最大宽度 1040vp 居中。
-- 安装包：本仓库仅能产出未签名 HAP（见上方 `assembleHap` 产物，OpenHarmony 公共 SDK 编译），不能直接安装到 HarmonyOS 平板；需用 DevEco Studio 打开工程、配置华为开发者账号自动签名后运行到平板或生成已签名 `.hap` / `.app`。仓库不提交任何构建产物与签名材料。
-- 发布模式打包：在临时副本中执行 `hvigor.js --no-daemon --mode module -p product=default -p buildMode=release assembleHap`，生成 `entry/build/default/outputs/default/entry-default-unsigned.hap`（`buildMode=release`、`debug=false`、versionName 0.1.0 / versionCode 1000000，约 442 KB），已复制为 `dist/babyvideo-harmony-v0.1.0-unsigned.hap`。该包为 OpenHarmony 公共 SDK 编译产物（`deviceTypes` 临时改为 `default`、`compileSdkType=OpenHarmony`），**未签名且不含华为签名，无法直接安装到 HarmonyOS 设备，也不能作为后台「鸿蒙端」在线更新包分发**；正式分发请在装有 DevEco Studio 与华为开发者账号的机器上打开 `harmony/`，配置自动签名后执行 Build → Build Hap(s)/APP(s)，再把签名后的 `.hap`（或 `.app`）上传到后台发布记录，并建议同时填写应用市场链接。
+- 安装包：已改用本机 DevEco Studio 26 + HarmonyOS SDK（API 26）构建。调试签名经 File → Project Structure → Signing Configs 勾选 Automatically generate signature 生成（材料在 `~/.ohos/config/`，`material/` 为其加密缓存，均不入库），DevEco Build 产出 `entry-default-signed.hap`；`dist/babyvideo-harmony-v0.1.0-signed.hap` 为本次发布副本（`hap-sign-tool verify-app` 校验通过，证书链 Huawei CBG Root CA G2 → Developer Relations CA G2，profile type=debug）。仓库不提交任何构建产物与签名材料。
+- 命令行构建（不签名，仅编译校验）：`hvigorw.bat --no-daemon --mode module -p product=default -p buildMode=release assembleHap`（`DEVECO_SDK_HOME` 指向 DevEco/命令行工具自带 SDK）。签名产物请一律在 DevEco Studio 内 Build 生成。
+- **调试签名限制**：自动生成的调试证书/Profile 有效期约 14 天（本次至 2027-01-12），到期需在 DevEco 重新生成签名并重新构建；调试 Profile 绑定设备 UDID（当前仅含本机模拟器），换设备安装需在 DevEco 连接该设备/模拟器重新生成 Profile 或在 AGC 添加 UDID。正式分发（不限设备、长期有效）需在 AGC 申请发布证书与 Profile 或上架应用市场。在线更新覆盖安装要求新旧包签名一致。
 - 真实播放使用 ArkUI 内置 `Video` 组件，通过 `onUpdate` 的时间回调做增量计时，`VideoController.setCurrentTime` 支持进度拖动与断点续播；播放完成自动下一集、错误重试保留断点位置、单次 / 每日到点跳结束页与 Android 对齐；服务端代理与直连均失败回退到纯净内嵌时切换为每秒模拟计时，观看时长仍正常累计并受上限约束。
 - 已通过 ArkTS 编译与 HAP 打包，但尚未在真机 / 模拟器上运行验证交互与播放；在 DevEco 中打开后如遇 HarmonyOS SDK 专有差异（`phone` 设备画像、HMS Kit、签名配置）按 IDE 提示处理即可。
 - API 12 下 Network Kit 默认允许明文 HTTP，开发期无需额外 `network_config.json`；若后续升级到默认禁止明文的系统版本（API 18+ / 20+ 策略收紧），需在 `resources/base/profile/network_config.json` 中开启 `cleartextTrafficPermitted` 并配置信任锚。
