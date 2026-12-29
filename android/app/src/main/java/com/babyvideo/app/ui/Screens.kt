@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -415,7 +416,6 @@ private fun CollectionCard(
     onClick: () -> Unit,
 ) {
     val totalSec = episodes.sumOf { it.duration }
-    val catName = c.cat.firstOrNull()?.let { cid -> CATEGORIES.firstOrNull { it.id == cid }?.name }
     val coverH = if (compact) 128.dp else 156.dp
     val bodyH = if (compact) 124.dp else 132.dp
     Column(
@@ -467,32 +467,20 @@ private fun CollectionCard(
                 }
             }
         }
-        Column(Modifier.fillMaxWidth().height(bodyH).padding(horizontal = 14.dp, vertical = 10.dp)) {
+        Column(
+            Modifier.fillMaxWidth().height(bodyH).padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.Center,
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
             Text(
                 c.title,
-                fontSize = 17.sp,
-                fontWeight = FontWeight.SemiBold,
+                fontSize = 18.sp,
+                fontWeight = FontWeight.Bold,
                 color = InkColor,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center
             )
-            Spacer(Modifier.height(3.dp))
-            Text(
-                c.desc.ifBlank { "适合宝宝的动画合集" },
-                fontSize = 13.sp,
-                color = SubColor,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Spacer(Modifier.weight(1f))
-            Row(
-                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                if (catName != null) Tag(catName, BrandBlueDeep)
-                c.zones.forEach { z -> Tag(z, zoneColor(z)) }
-                if (c.pace != "正常") Tag(c.pace, Color(0xFF8A5A00))
-            }
         }
     }
 }
@@ -580,12 +568,13 @@ fun CollectionScreen(
                 }
 
                 Column(Modifier.weight(1f).padding(horizontal = 16.dp)) {
-                    // 紧凑合集信息：封面 + 标题 + 单行简介 + 标签，不再占用整屏
+                    // 紧凑合集信息：封面铺满左侧整块容器，仅保留标题与集数，去掉重复回显
+                    val infoH = if (screenClass() == ScreenClass.Compact) 124.dp else 154.dp
                     Row(
-                        Modifier.fillMaxWidth().kidCard(22.dp).padding(10.dp),
+                        Modifier.fillMaxWidth().height(infoH).kidCard(22.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Box(Modifier.width(if (c.orientation == "portrait") 54.dp else 104.dp)) {
+                        Box(Modifier.width(if (c.orientation == "portrait") 96.dp else 132.dp).fillMaxHeight()) {
                             CoverImage(
                                 vm = vm,
                                 cover = c.cover,
@@ -594,42 +583,28 @@ fun CollectionScreen(
                                 to = c.to,
                                 orientation = c.orientation,
                                 modifier = Modifier.fillMaxWidth(),
-                                emojiSp = 28,
-                                radius = 14.dp,
+                                emojiSp = 44,
+                                radius = 0.dp,
+                                fixedHeight = infoH,
                             )
                         }
-                        Spacer(Modifier.width(12.dp))
-                        Column(Modifier.weight(1f)) {
+                        Column(
+                            Modifier.weight(1f).fillMaxHeight().padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalArrangement = Arrangement.Center,
+                        ) {
                             Text(
                                 c.title,
                                 fontSize = 20.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = InkColor,
-                                maxLines = 1,
+                                maxLines = 2,
                                 overflow = TextOverflow.Ellipsis
                             )
-                            Text(
-                                c.desc.ifBlank { "适合宝宝的动画合集" },
-                                fontSize = 14.sp,
-                                color = SubColor,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                            Spacer(Modifier.height(8.dp))
+                            Tag(
+                                "共 ${eps.size} 集" + if (totalSec > 0) " · ${fmtDuration(totalSec)}" else "",
+                                SubColor
                             )
-                            Spacer(Modifier.height(6.dp))
-                            Row(
-                                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                c.cat.forEach { cid ->
-                                    CATEGORIES.firstOrNull { it.id == cid }?.let { Tag(it.name, BrandBlueDeep) }
-                                }
-                                c.zones.forEach { z -> Tag("${z}档", zoneColor(z)) }
-                                if (c.pace != "正常") Tag("${c.pace}节奏", Color(0xFF8A5A00))
-                                Tag(
-                                    "共 ${eps.size} 集" + if (totalSec > 0) " · ${fmtDuration(totalSec)}" else "",
-                                    SubColor
-                                )
-                            }
                         }
                     }
 

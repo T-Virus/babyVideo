@@ -202,46 +202,34 @@ export struct CollectionView {
           from: this.collection.from,
           to: this.collection.to,
           orientation: this.collection.orientation,
-          emojiSize: 28,
-          radius: 14
+          emojiSize: 44,
+          radius: 0,
+          fixedHeight: this.cls() === ScreenClass.Compact ? 124 : 154
         })
       }
-      .width(this.collection.orientation === 'portrait' ? 54 : 104)
+      .width(this.collection.orientation === 'portrait' ? 96 : 132)
+      .height(this.cls() === ScreenClass.Compact ? 124 : 154)
 
       Column() {
         Text(this.collection.title)
           .fontSize(20).fontWeight(FontWeight.Bold).fontColor(COLOR_INK)
-          .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).width('100%')
-        Text(this.collection.desc.length > 0 ? this.collection.desc : '适合宝宝的动画合集')
-          .fontSize(14).fontColor(COLOR_SUB).lineHeight(20)
-          .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
-          .width('100%').margin({ top: 3 })
-        Scroll() {
-          Row({ space: 6 }) {
-            ForEach(this.catNames(), (name: string) => {
-              this.TagChip(name, COLOR_PRIMARY_DEEP)
-            }, (name: string) => name)
-            ForEach(this.collection.zones, (z: string) => {
-              this.TagChip(z + '档', zoneColor(z))
-            }, (z: string) => z)
-            if (this.collection.pace !== '正常') {
-              this.TagChip(this.collection.pace + '节奏', '#8A5A00')
-            }
-            this.TagChip(
-              '共 ' + this.episodes().length.toString() + ' 集' +
-                (this.totalSec() > 0 ? ' · ' + fmtDuration(this.totalSec()) : ''),
-              COLOR_SUB
-            )
-          }
+          .maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis }).width('100%')
+        Column() {
+          this.TagChip(
+            '共 ' + this.episodes().length.toString() + ' 集' +
+              (this.totalSec() > 0 ? ' · ' + fmtDuration(this.totalSec()) : ''),
+            COLOR_SUB
+          )
         }
-        .scrollable(ScrollDirection.Horizontal)
-        .scrollBar(BarState.Off)
-        .width('100%').margin({ top: 6 })
+        .margin({ top: 8 })
       }
-      .alignItems(HorizontalAlign.Start).layoutWeight(1).margin({ left: 12 })
+      .alignItems(HorizontalAlign.Start)
+      .justifyContent(FlexAlign.Center)
+      .layoutWeight(1).margin({ left: 12 })
     }
-    .width('100%').padding(10)
-    .backgroundColor(COLOR_CARD).borderRadius(22)
+    .width('100%')
+    .height(this.cls() === ScreenClass.Compact ? 124 : 154)
+    .backgroundColor(COLOR_CARD).borderRadius(22).clip(true)
     .alignItems(VerticalAlign.Center)
     .shadow({ radius: 12, color: '#0F263238', offsetX: 0, offsetY: 4 })
   }

@@ -48,7 +48,7 @@ export default function PlayerPage() {
   const [playing, setPlaying] = useState(true);
   const [sec, setSec] = useState(0);
   const [nativeFs, setNativeFs] = useState(false);
-  const [cssFs, setCssFs] = useState(false);
+  const [cssFs, setCssFs] = useState(true);
   const [controlsVisible, setControlsVisible] = useState(true);
   const [showEpisodes, setShowEpisodes] = useState(false);
   const [orientation, setOrientation] = useState<Orientation>("landscape");
@@ -441,6 +441,15 @@ export default function PlayerPage() {
     else enterFullscreen();
   }, [isFullscreen, enterFullscreen, exitFullscreen]);
 
+  // 进入播放页默认即全屏：原生全屏被浏览器策略拒绝时，保持沉浸铺满视口的 CSS 全屏
+  const enteredFsRef = useRef(false);
+  useEffect(() => {
+    if (enteredFsRef.current) return;
+    enteredFsRef.current = true;
+    setCssFs(true);
+    void enterFullscreen();
+  }, [enterFullscreen]);
+
   // 模拟播放（内置演示数据）：仅前台播放态且闸门放行时每秒累计观看时长
   // 用 secRef 读取最新进度，避免将 sec 纳入依赖导致每秒重建定时器
   useEffect(() => {
@@ -608,11 +617,12 @@ export default function PlayerPage() {
     <div
       ref={containerRef}
       onMouseMove={() => isFullscreen && bumpControls()}
+      onTouchStart={() => isFullscreen && bumpControls()}
       onClick={() => isFullscreen && bumpControls()}
       className={
         isFullscreen
-          ? "fixed inset-0 z-50 bg-[#0E141A] flex flex-col select-none"
-          : "h-[100dvh] overflow-hidden bg-[#141A21] text-white flex flex-col select-none"
+          ? "kid-scroll fixed inset-0 z-50 bg-[#0E141A] flex flex-col select-none"
+          : "kid-scroll h-[100dvh] overflow-hidden bg-[#141A21] text-white flex flex-col select-none"
       }
     >
       {/* 顶部栏：全屏时悬浮渐变 */}
@@ -629,7 +639,8 @@ export default function PlayerPage() {
       >
         <Link
           href={`/collection/${collection.id}`}
-          className="w-12 h-12 rounded-[16px] bg-white/15 flex items-center justify-center text-xl hover:bg-white/25 shrink-0"
+          className="k-tip k-tip-bottom w-12 h-12 rounded-[16px] bg-white/15 flex items-center justify-center text-xl hover:bg-white/25 shrink-0"
+          data-tip="返回合集"
           title="返回合集"
           aria-label="返回合集"
         >
@@ -643,34 +654,26 @@ export default function PlayerPage() {
             第 {episode.no} 集 · {episode.title}
           </h1>
         </div>
-        <span className="hidden md:inline-flex k-tag items-center bg-white/10 text-white/80 shrink-0">
-          {zone}档
-        </span>
         <button
           onClick={() => {
             switchOrientation();
             bumpControls();
           }}
-          className="h-12 px-3 rounded-[16px] bg-white/15 hover:bg-white/25 text-[14px] sm:text-[15px] font-semibold flex items-center gap-1 shrink-0"
-          title={`当前${orientation === "landscape" ? "横屏" : "竖屏"}播放，点击切换 (R)`}
+          className="k-tip k-tip-bottom w-12 h-12 rounded-[16px] bg-white/15 hover:bg-white/25 text-xl flex items-center justify-center shrink-0"
+          data-tip={orientation === "landscape" ? "当前横屏，点击切换竖屏" : "当前竖屏，点击切换横屏"}
+          title={orientation === "landscape" ? "当前横屏，点击切换竖屏" : "当前竖屏，点击切换横屏"}
           aria-label="切换横屏或竖屏播放"
         >
-          <span className="text-base leading-none">
-            {orientation === "landscape" ? "▭" : "▯"}
-          </span>
-          <span className="hidden sm:inline">
-            {orientation === "landscape" ? "横屏" : "竖屏"}
-          </span>
+          {orientation === "landscape" ? "▭" : "▯"}
         </button>
         <button
           onClick={toggleFullscreen}
-          className="h-12 px-3 rounded-[16px] bg-white/15 hover:bg-white/25 text-[14px] sm:text-[15px] font-semibold flex items-center gap-1 shrink-0"
-          title={isFullscreen ? "退出全屏 (F)" : "全屏播放 (F)"}
+          className="k-tip k-tip-bottom w-12 h-12 rounded-[16px] bg-white/15 hover:bg-white/25 text-xl flex items-center justify-center shrink-0"
+          data-tip={isFullscreen ? "退出全屏" : "全屏播放"}
+          title={isFullscreen ? "退出全屏" : "全屏播放"}
+          aria-label={isFullscreen ? "退出全屏" : "全屏播放"}
         >
-          <span className="text-base leading-none">⛶</span>
-          <span className="hidden sm:inline">
-            {isFullscreen ? "退出全屏" : "全屏"}
-          </span>
+          ⛶
         </button>
       </div>
 
@@ -864,8 +867,8 @@ export default function PlayerPage() {
         }}
       >
         <div className={isFullscreen ? "" : "rounded-[24px] bg-[#1E2730] px-3 sm:px-5 py-3 sm:py-4"}>
-        <div className="flex items-center gap-3 text-[14px] sm:text-[15px] text-white/85 font-semibold">
-          <span className="shrink-0 tabular-nums">{fmtDuration(sec)}</span>
+        {/* 纯图标进度条：不展示时间数字，小朋友只需看进度 */}
+        <div className="flex items-center gap-3">
           {canSeek ? (
             <input
               type="range"
@@ -909,43 +912,35 @@ export default function PlayerPage() {
               }}
             />
           ) : (
-            <div className="flex-1 h-2 sm:h-2.5 rounded-full bg-white/20 overflow-hidden">
+            <div className="flex-1 h-2.5 sm:h-3 rounded-full bg-white/20 overflow-hidden">
               <div
                 className="h-full bg-[#4DA8FF] rounded-full transition-all"
                 style={{ width: `${pct}%` }}
               />
             </div>
           )}
-          <span className="shrink-0 tabular-nums">{fmtDuration(duration)}</span>
         </div>
 
-        <div className="flex items-center gap-3 mt-2 sm:mt-3">
+        {/* 全图标控制栏：悬停/聚焦显示提示，无文字按钮 */}
+        <div className="flex items-center justify-center gap-3 sm:gap-4 mt-2 sm:mt-3">
           <button
             onClick={togglePlay}
-            className="k-btn k-btn-primary flex-1 !min-h-[60px] !text-[19px]"
+            className="k-tip w-[68px] h-[60px] sm:w-[76px] rounded-[20px] bg-[#4DA8FF] hover:bg-[#2F80ED] text-white text-[26px] flex items-center justify-center shadow-[0_6px_16px_rgba(77,168,255,0.28)] shrink-0"
+            data-tip={mediaError ? "重试播放" : playing ? "暂停" : "继续播放"}
+            title={mediaError ? "重试播放" : playing ? "暂停" : "继续播放"}
+            aria-label={mediaError ? "重试播放" : playing ? "暂停" : "继续播放"}
           >
-            {mediaError
-              ? "↻ 重试播放"
-              : playing
-              ? "⏸ 暂停"
-              : "▶ 继续播放"}
+            {mediaError ? "↻" : playing ? "⏸" : "▶"}
           </button>
           <button
             onClick={() => setShowEpisodes(true)}
-            className="k-btn !min-h-[60px] !px-5 !rounded-[20px] bg-white/15 hover:bg-white/25 !text-white !text-[16px]"
+            className="k-tip w-[60px] h-[60px] rounded-[20px] bg-white/15 hover:bg-white/25 text-white text-[24px] flex items-center justify-center shrink-0"
+            data-tip="选集"
             title="选集"
+            aria-label="选集"
           >
-            📺 <span className="hidden sm:inline">选集</span>
+            📺
           </button>
-          <button
-            onClick={toggleFullscreen}
-            className="k-btn !min-h-[60px] !px-5 !rounded-[20px] bg-white/15 hover:bg-white/25 !text-white !text-[16px]"
-          >
-            ⛶ <span className="hidden sm:inline">{isFullscreen ? "退出" : "全屏"}</span>
-          </button>
-        </div>
-
-        <div className="flex flex-wrap gap-2 mt-3 sm:mt-4 text-[14px] font-semibold">
           <button
             onClick={() => {
               const v = !autoNext;
@@ -953,20 +948,34 @@ export default function PlayerPage() {
               setAutoNext(v);
               bumpControls();
             }}
-            className={`px-3 py-1.5 rounded-[12px] transition-colors ${
-              autoNext ? "bg-[#4DA8FF]/25 text-[#BFE2FF]" : "bg-white/10"
+            className={`k-tip w-[60px] h-[60px] rounded-[20px] text-white text-[24px] flex items-center justify-center shrink-0 transition-colors ${
+              autoNext ? "bg-[#4DA8FF]/40 hover:bg-[#4DA8FF]/55" : "bg-white/10 hover:bg-white/20"
             }`}
+            data-tip={autoNext ? "自动下一集：开（点击关闭）" : "自动下一集：关（点击开启）"}
+            title={autoNext ? "自动下一集：开（点击关闭）" : "自动下一集：关（点击开启）"}
             aria-pressed={autoNext}
-            title="播完后自动播放下一集"
+            aria-label="自动下一集开关"
           >
-            ⏭ 自动下一集 {autoNext ? "开" : "关"}
+            ⏭
           </button>
-          <span className="px-3 py-1.5 rounded-[12px] bg-white/10">
-            单次还能看 {Math.ceil(remainOnceSec / 60)} 分钟
-          </span>
-          <span className="px-3 py-1.5 rounded-[12px] bg-white/10">
-            今日剩余 {Math.ceil(remainDailySec / 60)} 分钟
-          </span>
+          <button
+            onClick={() => showResumeHint(`单次还能看 ${Math.ceil(remainOnceSec / 60)} 分钟 · 今日剩余 ${Math.ceil(remainDailySec / 60)} 分钟`)}
+            className="k-tip w-[60px] h-[60px] rounded-[20px] bg-white/15 hover:bg-white/25 text-white text-[24px] flex items-center justify-center shrink-0"
+            data-tip={`单次还能看 ${Math.ceil(remainOnceSec / 60)} 分钟 · 今日剩余 ${Math.ceil(remainDailySec / 60)} 分钟`}
+            title="查看剩余观看时长"
+            aria-label="查看剩余观看时长"
+          >
+            ⏱
+          </button>
+          <button
+            onClick={toggleFullscreen}
+            className="k-tip w-[60px] h-[60px] rounded-[20px] bg-white/15 hover:bg-white/25 text-white text-[24px] flex items-center justify-center shrink-0"
+            data-tip={isFullscreen ? "退出全屏" : "全屏播放"}
+            title={isFullscreen ? "退出全屏" : "全屏播放"}
+            aria-label={isFullscreen ? "退出全屏" : "全屏播放"}
+          >
+            ⛶
+          </button>
         </div>
         </div>
       </div>
@@ -1020,7 +1029,7 @@ export default function PlayerPage() {
             </div>
 
             {/* 分集列表：窄屏单列、宽屏双列 */}
-            <div className="flex-1 overflow-y-auto px-4 sm:px-6 py-3 sm:py-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:pb-5">
+            <div className="flex-1 overflow-y-auto no-scrollbar px-4 sm:px-6 py-3 sm:py-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:pb-5">
               {eps.length > 0 ? (
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   {eps.map((e) => {

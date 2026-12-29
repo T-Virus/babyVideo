@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
 import { useBaby } from "@/lib/baby-context";
-import { getCategory, coverOf, fmtDuration, type Zone } from "@/lib/data";
+import { coverOf, fmtDuration, getCategory } from "@/lib/data";
 import { useContent } from "@/lib/content-context";
 import { visibleCollection, evaluate, type GateContext } from "@/lib/core";
 import {
@@ -15,12 +15,6 @@ import {
   type ResumeTarget,
 } from "@/lib/watch-progress";
 import { Cover } from "@/components/Cover";
-
-const ZONE_COLOR: Record<Zone, string> = {
-  启蒙: "#2E8B62",
-  探索: "#2F80ED",
-  进阶: "#6A5AE0",
-};
 
 export default function CollectionPage() {
   const params = useParams<{ id: string }>();
@@ -161,7 +155,7 @@ export default function CollectionPage() {
       : "从第一集开始看吧";
 
   return (
-    <main className="h-[100dvh] overflow-hidden bg-[#FFF9F0] text-[#263238] flex flex-col">
+    <main className="kid-shell bg-[#FFF9F0] text-[#263238]">
       <div className="mx-auto w-full max-w-[1120px] h-full flex flex-col px-4 sm:px-6 lg:px-8 pt-3 sm:pt-4 pb-[max(0.875rem,env(safe-area-inset-bottom))]">
         {/* 顶栏 */}
         <header className="shrink-0 flex items-center gap-3">
@@ -176,62 +170,28 @@ export default function CollectionPage() {
           </div>
         </header>
 
-        {/* 紧凑合集信息：与小屏一屏内的选集列表共存，不占用过多空间 */}
-        <section className="shrink-0 kid-card mt-3 p-3 sm:p-4 flex items-center gap-3 sm:gap-4">
-          <div
-            className={`shrink-0 ${
-              collection.orientation === "portrait"
-                ? "w-[54px] sm:w-[68px]"
-                : "w-[104px] sm:w-[148px]"
-            }`}
-          >
+        {/* 紧凑合集信息：封面铺满左侧整块容器，仅保留标题与集数，去掉重复回显 */}
+        <section className="shrink-0 kid-card mt-3 p-0 flex items-stretch min-h-[124px] sm:min-h-[154px] overflow-hidden">
+          <div className="shrink-0 w-[128px] sm:w-[176px] self-stretch overflow-hidden">
             <Cover
               spec={collection}
               orientation={collection.orientation}
-              className="rounded-[14px]"
-              emojiSize="text-3xl sm:text-5xl"
+              aspect="auto"
+              fit="cover"
+              className="!h-full !w-full"
+              emojiSize="text-4xl sm:text-5xl"
             />
           </div>
-          <div className="flex-1 min-w-0">
-            <h1 className="text-[20px] sm:text-[26px] font-bold leading-tight truncate">
+          <div className="flex-1 min-w-0 px-3 sm:px-5 py-3 flex flex-col justify-center gap-2">
+            <h1 className="text-[20px] sm:text-[26px] font-bold leading-tight line-clamp-2">
               {collection.title}
             </h1>
-            <p className="mt-0.5 text-[14px] sm:text-[15px] leading-snug text-[#5B6470] line-clamp-1">
-              {collection.desc || "适合宝宝的动画合集"}
-            </p>
-            <div className="mt-1.5 flex flex-wrap items-center gap-1 sm:gap-1.5">
-              {cat && (
-                <span
-                  className="k-tag !text-[12px] !px-2 !py-0.5"
-                  style={{ background: "#E8F3FF", color: "#2F80ED" }}
-                >
-                  {cat.emoji} {cat.name}
-                </span>
-              )}
-              {collection.zones.map((z) => (
-                <span
-                  key={z}
-                  className="k-tag !text-[12px] !px-2 !py-0.5"
-                  style={{ background: `${ZONE_COLOR[z]}1A`, color: ZONE_COLOR[z] }}
-                >
-                  {z}档
-                </span>
-              ))}
-              {collection.pace !== "正常" && (
-                <span
-                  className="k-tag !text-[12px] !px-2 !py-0.5"
-                  style={{ background: "#FFF4D6", color: "#8A5A00" }}
-                >
-                  {collection.pace}节奏
-                </span>
-              )}
-              <span
-                className="k-tag !text-[12px] !px-2 !py-0.5"
-                style={{ background: "#F4F7FB", color: "#5B6470" }}
-              >
-                共 {eps.length} 集{totalSec > 0 ? ` · ${fmtDuration(totalSec)}` : ""}
-              </span>
-            </div>
+            <span
+              className="k-tag self-start !text-[13px] !px-2.5"
+              style={{ background: "#F4F7FB", color: "#5B6470" }}
+            >
+              共 {eps.length} 集{totalSec > 0 ? ` · ${fmtDuration(totalSec)}` : ""}
+            </span>
           </div>
         </section>
 
@@ -298,7 +258,7 @@ export default function CollectionPage() {
           </div>
 
           {eps.length > 0 ? (
-            <div className="flex-1 min-h-0 overflow-y-auto pr-0.5">
+            <div className="flex-1 min-h-0 overflow-y-auto no-scrollbar">
               <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 pb-1">
                 {eps.map((ep) => {
                   const canPlay = Boolean(ep.file && ep.playable);
@@ -384,7 +344,7 @@ export default function CollectionPage() {
               </div>
             </div>
           ) : (
-            <div className="flex-1 min-h-0 overflow-y-auto">
+            <div className="flex-1 min-h-0 overflow-y-auto no-scrollbar">
               <div className="kid-card kid-card-lg px-6 py-10 sm:py-12 text-center">
                 <div className="mx-auto w-20 h-20 rounded-full bg-[#E8F3FF] flex items-center justify-center text-[38px]">
                   📼

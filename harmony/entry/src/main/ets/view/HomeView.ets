@@ -293,36 +293,13 @@ export struct HomeView {
       })
 
       Column() {
-        Text(c.title).fontSize(17).fontWeight(600).fontColor(COLOR_INK)
-          .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
-        Text(c.desc.length > 0 ? c.desc : '适合宝宝的动画合集')
-          .fontSize(13).fontColor(COLOR_SUB)
-          .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).margin({ top: 3 })
-        Row({ space: 6 }) {
-          if (this.catNameOf(c).length > 0) {
-            Text(this.catNameOf(c))
-              .fontSize(12).fontWeight(600).fontColor(COLOR_PRIMARY_DEEP)
-              .backgroundColor(COLOR_PRIMARY_SOFT).borderRadius(12)
-              .padding({ left: 8, right: 8, top: 3, bottom: 3 })
-          }
-          if (c.zones.length > 0) {
-            Text(c.zones[0])
-              .fontSize(12).fontWeight(600).fontColor(zoneColor(c.zones[0]))
-              .backgroundColor(COLOR_TAG_BG).borderRadius(12)
-              .padding({ left: 8, right: 8, top: 3, bottom: 3 })
-          }
-          if (c.pace !== '正常') {
-            Text(c.pace)
-              .fontSize(12).fontWeight(600).fontColor('#8A5A00')
-              .backgroundColor('#FFF4D6').borderRadius(12)
-              .padding({ left: 8, right: 8, top: 3, bottom: 3 })
-          }
-        }
-        .width('100%').margin({ top: 4 })
+        Text(c.title).fontSize(18).fontWeight(FontWeight.Bold).fontColor(COLOR_INK)
+          .maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })
+          .textAlign(TextAlign.Center).width('100%')
       }
       .width('100%')
       .height(this.cls() === ScreenClass.Compact ? 124 : 132)
-      .alignItems(HorizontalAlign.Start)
+      .justifyContent(FlexAlign.Center)
       .padding({ left: 12, right: 12, top: 10, bottom: 10 })
     }
     .width('100%')

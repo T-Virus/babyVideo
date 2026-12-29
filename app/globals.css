@@ -85,6 +85,7 @@ body {
   padding: 12px 14px;
   display: flex;
   flex-direction: column;
+  justify-content: center;
   overflow: hidden;
 }
 @media (max-width: 639px) {
@@ -396,31 +397,87 @@ body {
   }
 }
 
-/* ---------- 滚动条：统一宝宝 APP 主蓝系配色（主蓝 #4DA8FF） ---------- */
-* {
+/* ---------- 滚动条 ---------- */
+/* 管理后台保留细蓝色滚动条 */
+.admin-shell,
+.admin-shell * {
   scrollbar-width: thin;
   scrollbar-color: var(--scroll-thumb) transparent;
 }
-::-webkit-scrollbar {
+.admin-shell::-webkit-scrollbar,
+.admin-shell *::-webkit-scrollbar {
   width: 8px;
   height: 8px;
 }
-::-webkit-scrollbar-track {
+.admin-shell::-webkit-scrollbar-track {
   background: transparent;
 }
-::-webkit-scrollbar-thumb {
+.admin-shell::-webkit-scrollbar-thumb {
   background: var(--scroll-thumb);
   border: 2px solid transparent;
   background-clip: padding-box;
   border-radius: 999px;
 }
-::-webkit-scrollbar-thumb:hover {
+.admin-shell::-webkit-scrollbar-thumb:hover {
   background: var(--scroll-thumb-hover);
   border: 2px solid transparent;
   background-clip: padding-box;
 }
-::-webkit-scrollbar-corner {
-  background: transparent;
+
+/* 宝宝端：列表仍可滚动，但不展示任何滚动条（三端统一） */
+.kid-shell,
+.kid-shell *,
+.kid-scroll,
+.kid-scroll * {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.kid-shell::-webkit-scrollbar,
+.kid-shell *::-webkit-scrollbar,
+.kid-scroll::-webkit-scrollbar,
+.kid-scroll *::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
+/* ---------- 图标按钮悬停/聚焦提示（播放页纯图标控制） ---------- */
+.k-tip {
+  position: relative;
+}
+.k-tip::after {
+  content: attr(data-tip);
+  position: absolute;
+  bottom: calc(100% + 10px);
+  left: 50%;
+  transform: translateX(-50%) translateY(4px);
+  padding: 6px 12px;
+  border-radius: 10px;
+  background: rgba(14, 20, 26, 0.94);
+  color: #ffffff;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.2;
+  white-space: nowrap;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.16s ease, transform 0.16s ease;
+  z-index: 70;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.3);
+}
+.k-tip:hover::after,
+.k-tip:focus-visible::after {
+  opacity: 1;
+  transform: translateX(-50%) translateY(0);
+}
+.k-tip-bottom::after {
+  bottom: auto;
+  top: calc(100% + 10px);
+  transform: translateX(-50%) translateY(-4px);
+}
+.k-tip-bottom:hover::after,
+.k-tip-bottom:focus-visible::after {
+  transform: translateX(-50%) translateY(0);
 }
 
 /* ---------- 宝宝端播放器：可拖动大触控进度条（三端统一交互） ---------- */

@@ -52,7 +52,7 @@ struct Index {
   @State dailyUsedSec: number = 0;
   @State dailyLocked: boolean = false;
   @State remainDailySec: number = 0;
-  @State page: string = 'home';
+  @Watch('onPageChanged') @State page: string = 'home';
   @State collectionId: string = '';
   @State episodeId: string = '';
   @State endType: string = 'done';
@@ -563,6 +563,25 @@ struct Index {
 
   private currentCollection(): CollectionItem {
     return this.findCollection(this.collectionId);
+  }
+
+  // 进入播放页即沉浸全屏：隐藏系统栏并铺满窗口；离开播放页恢复
+  private async setImmersive(enable: boolean): Promise<void> {
+    try {
+      if (this.win === undefined) {
+        const ctx: common.UIAbilityContext = getContext(this) as common.UIAbilityContext;
+        this.win = await window.getLastWindow(ctx);
+      }
+      await this.win.setWindowLayoutFullScreen(enable);
+      const bars: Array<'status' | 'navigation'> = enable ? [] : ['status', 'navigation'];
+      await this.win.setWindowSystemBarEnable(bars);
+    } catch (e) {
+      // 预览环境不支持窗口系统栏控制时保持默认布局
+    }
+  }
+
+  private onPageChanged(): void {
+    void this.setImmersive(this.page === 'player');
   }
 
   private openCollection(id: string): void {

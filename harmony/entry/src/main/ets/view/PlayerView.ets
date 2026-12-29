@@ -85,7 +85,11 @@ export struct PlayerView {
   @State seeking: boolean = false;
   @State resumeHint: string = '';
   @State mediaDurationSec: number = 0;
+  @State controlsVisible: boolean = true;
+  @State tipVisible: boolean = false;
+  @State tipText: string = '';
 
+  private hideTimerId: number = -1;
   private timerId: number = -1;
   private hintTimerId: number = -1;
   private lastPos: number = 0;
@@ -117,6 +121,7 @@ export struct PlayerView {
     // 内嵌播放器需用户点击起播（与 Web 端一致）
     this.playing = !this.isEmbed();
     this.videoSrc = this.realUrl();
+    this.showControls();
     this.evaluate();
   }
 
@@ -131,6 +136,10 @@ export struct PlayerView {
 
   aboutToDisappear(): void {
     this.clearTimer();
+    if (this.hideTimerId >= 0) {
+      clearTimeout(this.hideTimerId);
+      this.hideTimerId = -1;
+    }
     if (this.hintTimerId >= 0) {
       clearTimeout(this.hintTimerId);
       this.hintTimerId = -1;
@@ -320,11 +329,34 @@ export struct PlayerView {
     return r > 0 ? r : 0;
   }
 
-  private toggleLabel(): string {
-    if (this.isReal() && this.mediaError.length > 0) {
-      return '↻ 重试';
+  private timeTipText(): string {
+    return '单次还能看 ' + fmtMinutesCn(this.onceRemainSec()) +
+      ' · 今日剩余 ' + fmtMinutesCn(this.remainSec());
+  }
+
+  private showControls(): void {
+    this.controlsVisible = true;
+    if (this.hideTimerId >= 0) {
+      clearTimeout(this.hideTimerId);
     }
-    return this.playing ? '⏸ 暂停' : '▶ 继续播放';
+    this.hideTimerId = setTimeout(() => {
+      this.controlsVisible = false;
+      this.tipVisible = false;
+      this.hideTimerId = -1;
+    }, 3000);
+  }
+
+  private toggleControls(): void {
+    if (this.controlsVisible) {
+      this.controlsVisible = false;
+      this.tipVisible = false;
+      if (this.hideTimerId >= 0) {
+        clearTimeout(this.hideTimerId);
+        this.hideTimerId = -1;
+      }
+    } else {
+      this.showControls();
+    }
   }
 
   // ---------- 闸门判定 ----------
@@ -694,7 +726,7 @@ export struct PlayerView {
     .clip(true)
     .linearGradient({ angle: 135, colors: [[this.stageFrom(), 0.0], [this.stageTo(), 1.0]] })
     .onClick(() => {
-      this.toggle();
+      this.toggleControls();
     })
   }
 
@@ -776,7 +808,7 @@ export struct PlayerView {
     .borderRadius(24)
     .clip(true)
     .onClick(() => {
-      this.toggle();
+      this.toggleControls();
     })
   }
 
@@ -839,6 +871,9 @@ export struct PlayerView {
               })
               .onError(() => {
                 this.handleVideoError();
+              })
+              .onClick(() => {
+                this.toggleControls();
               })
           }
           .width(this.fitWidth()).height(this.fitHeight()).borderRadius(24).clip(true)
@@ -997,10 +1032,35 @@ export struct PlayerView {
   }
 
   @Builder
+  IconButton(icon: string, tip: string, active: boolean, onClick: () => void) {
+    Row() {
+      Text(icon).fontSize(26).fontWeight(FontWeight.Bold).fontColor(Color.White)
+    }
+    .width(60).height(60).justifyContent(FlexAlign.Center)
+    .backgroundColor(active ? COLOR_PRIMARY : '#29FFFFFF').borderRadius(20)
+    .bindPopup(this.tipVisible && this.tipText === tip, {
+      message: tip,
+      placement: Placement.Top,
+      maskColor: Color.Transparent,
+      enableArrow: true
+    })
+    .onHover((isHover: boolean) => {
+      this.tipVisible = isHover;
+      if (isHover) {
+        this.tipText = tip;
+      }
+    })
+    .onClick(() => {
+      this.showControls();
+      onClick();
+    })
+  }
+
+  @Builder
   Controls() {
     Column() {
+      // 纯图标进度条：不展示时间数字，小朋友只需看进度
       Row() {
-        Text(fmtClock(this.progressSec)).fontSize(14).fontWeight(600).fontColor('#D9FFFFFF')
         if (this.canSeek()) {
           Slider({
             value: Math.min(this.progressSec, Math.max(this.durationSec(), 1)),
@@ -1014,7 +1074,6 @@ export struct PlayerView {
             .selectedColor(COLOR_PRIMARY)
             .layoutWeight(1)
             .height(36)
-            .margin({ left: 10, right: 10 })
             .onChange((value: number, mode: SliderChangeMode) => {
               const maxSec: number = Math.max(this.durationSec(), 1);
               if (mode === SliderChangeMode.Begin || mode === SliderChangeMode.Moving) {
@@ -1038,50 +1097,41 @@ export struct PlayerView {
             total: this.episode.duration > 0 ? this.episode.duration : 1,
             type: ProgressType.Linear
           })
-            .layoutWeight(1).height(8).color(COLOR_PRIMARY).backgroundColor('#33FFFFFF')
-            .margin({ left: 10, right: 10 })
+            .layoutWeight(1).height(9).color(COLOR_PRIMARY).backgroundColor('#33FFFFFF')
         }
-        Text(fmtClock(this.durationSec())).fontSize(14).fontWeight(600).fontColor('#D9FFFFFF')
       }
       .width('100%').alignItems(VerticalAlign.Center)
 
-      Row({ space: 10 }) {
-        Button(this.toggleLabel())
-          .layoutWeight(1).height(60).borderRadius(20)
-          .backgroundColor(COLOR_PRIMARY).fontColor(Color.White).fontSize(19).fontWeight(600)
-          .onClick(() => {
+      Row({ space: 12 }) {
+        this.IconButton(
+          this.isReal() && this.mediaError.length > 0 ? '↻' : (this.playing ? '⏸' : '▶'),
+          this.isReal() && this.mediaError.length > 0 ? '重试播放' : (this.playing ? '暂停' : '继续播放'),
+          true,
+          () => {
             this.toggle();
-          })
-        Button('📺 选集')
-          .height(60).padding({ left: 16, right: 16 }).borderRadius(20)
-          .backgroundColor('#29FFFFFF').fontColor(Color.White).fontSize(16).fontWeight(600)
-          .onClick(() => {
-            this.showEpisodes = true;
-          })
-      }
-      .width('100%').alignItems(VerticalAlign.Center).margin({ top: 8 })
-
-      Row({ space: 8 }) {
-        Text('⏭ 自动下一集 ' + (this.autoNext ? '开' : '关'))
-          .fontSize(13).fontWeight(600).fontColor(Color.White)
-          .backgroundColor(this.autoNext ? '#47A8FF' : '#1AFFFFFF')
-          .borderRadius(12).padding({ left: 10, right: 10, top: 5, bottom: 5 })
-          .onClick(() => {
+          }
+        )
+        this.IconButton('📺', '选集', false, () => {
+          this.showEpisodes = true;
+        })
+        this.IconButton(
+          '⏭',
+          this.autoNext ? '自动下一集：开（点击关闭）' : '自动下一集：关（点击开启）',
+          this.autoNext,
+          () => {
             this.autoNext = !this.autoNext;
             setAutoNext(this.autoNext);
-          })
-        Text('单次还能看 ' + fmtMinutesCn(this.onceRemainSec()))
-          .fontSize(13).fontWeight(600).fontColor('#D9FFFFFF')
-          .backgroundColor('#1AFFFFFF').borderRadius(12).padding({ left: 10, right: 10, top: 5, bottom: 5 })
-        Text('今日剩余 ' + fmtMinutesCn(this.remainSec()))
-          .fontSize(13).fontWeight(600).fontColor('#D9FFFFFF')
-          .backgroundColor('#1AFFFFFF').borderRadius(12).padding({ left: 10, right: 10, top: 5, bottom: 5 })
+          }
+        )
+        this.IconButton('⏱', this.timeTipText(), false, () => {
+          this.showResumeHint(this.timeTipText());
+        })
       }
-      .width('100%').margin({ top: 10 })
+      .width('100%').justifyContent(FlexAlign.Center).margin({ top: 8 })
     }
     .width('100%').constraintSize({ maxWidth: 1120 })
-    .backgroundColor('#1E2730').borderRadius(24)
-    .margin({ left: 16, right: 16, top: 8, bottom: 8 })
+    .backgroundColor('#E61E2730').borderRadius(24)
+    .margin({ left: 16, right: 16, top: 8, bottom: 12 })
     .padding({ left: 16, right: 16, top: 12, bottom: 12 })
   }
 
@@ -1101,67 +1151,68 @@ export struct PlayerView {
         }
         .width('100%').height('100%').justifyContent(FlexAlign.Center)
       } else {
-        Column() {
-          // 顶部栏
-          Row() {
-            Column() {
-              Row() {
-                Row() {
-                  Text('←').fontSize(20).fontWeight(FontWeight.Bold).fontColor(Color.White)
-                }
-                .width(48).height(48).justifyContent(FlexAlign.Center)
-                .backgroundColor('#29FFFFFF').borderRadius(16)
-                .onClick(() => {
-                  this.onBack();
-                })
-
-                Column() {
-                  Text(this.collection.title)
-                    .fontSize(13).fontWeight(600).fontColor('#99FFFFFF')
-                    .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
-                  Text('第 ' + this.episode.no.toString() + ' 集 · ' + this.episode.title)
-                    .fontSize(19).fontWeight(FontWeight.Bold).fontColor(Color.White).maxLines(1)
-                    .textOverflow({ overflow: TextOverflow.Ellipsis }).margin({ top: 2 })
-                }
-                .alignItems(HorizontalAlign.Start).layoutWeight(1).margin({ left: 12 })
-
-                Row() {
-                  Text(this.orientation === 'portrait' ? '▯ 竖屏' : '▭ 横屏')
-                    .fontSize(14).fontWeight(600).fontColor(Color.White)
-                }
-                .height(48).padding({ left: 12, right: 12 }).justifyContent(FlexAlign.Center)
-                .backgroundColor('#29FFFFFF').borderRadius(16)
-                .onClick(() => {
-                  this.orientation = this.orientation === 'portrait' ? 'landscape' : 'portrait';
-                })
-              }
-              .width('100%')
-              .padding({ left: 16, right: 16, top: 10, bottom: 10 }).alignItems(VerticalAlign.Center)
-            }
-            .width('100%').constraintSize({ maxWidth: 1120 })
+        Stack() {
+          Column() {
+            this.Stage()
           }
-          .width('100%').justifyContent(FlexAlign.Center)
+          .width('100%').height('100%')
 
-          this.Stage()
+          // 顶部与底部控制栏悬浮在全屏画面之上，3 秒后自动隐藏，轻点画面唤出
+          if (this.controlsVisible) {
+            Row() {
+              Row() {
+                Text('←').fontSize(22).fontWeight(FontWeight.Bold).fontColor(Color.White)
+              }
+              .width(48).height(48).justifyContent(FlexAlign.Center)
+              .backgroundColor('#29FFFFFF').borderRadius(16)
+              .onClick(() => {
+                this.onBack();
+              })
 
-          if (this.gate === 'allow') {
+              Column() {
+                Text(this.collection.title)
+                  .fontSize(13).fontWeight(600).fontColor('#99FFFFFF')
+                  .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+                Text('第 ' + this.episode.no.toString() + ' 集 · ' + this.episode.title)
+                  .fontSize(19).fontWeight(FontWeight.Bold).fontColor(Color.White).maxLines(1)
+                  .textOverflow({ overflow: TextOverflow.Ellipsis }).margin({ top: 2 })
+              }
+              .alignItems(HorizontalAlign.Start).layoutWeight(1).margin({ left: 12 })
+
+              Row() {
+                Text(this.orientation === 'portrait' ? '▯' : '▭')
+                  .fontSize(22).fontWeight(FontWeight.Bold).fontColor(Color.White)
+              }
+              .width(48).height(48).justifyContent(FlexAlign.Center)
+              .backgroundColor('#29FFFFFF').borderRadius(16)
+              .onClick(() => {
+                this.orientation = this.orientation === 'portrait' ? 'landscape' : 'portrait';
+              })
+            }
+            .align(Alignment.TopStart)
+            .width('100%')
+            .padding({ left: 16, right: 16, top: 10, bottom: 10 })
+            .backgroundColor('#8C000000')
+            .alignItems(VerticalAlign.Center)
+
             Column() {
               this.Controls()
             }
-            .width('100%').justifyContent(FlexAlign.Center)
+            .align(Alignment.Bottom)
+            .width('100%')
+          }
+
+          if (this.resumeHint.length > 0) {
+            Text(this.resumeHint)
+              .fontSize(15).fontWeight(600).fontColor(Color.White)
+              .backgroundColor('#BF000000').borderRadius(18)
+              .padding({ left: 20, right: 20, top: 12, bottom: 12 })
+          }
+          if (this.showEpisodes) {
+            this.EpisodeSheet()
           }
         }
         .width('100%').height('100%')
-
-        if (this.resumeHint.length > 0) {
-          Text(this.resumeHint)
-            .fontSize(15).fontWeight(600).fontColor(Color.White)
-            .backgroundColor('#BF000000').borderRadius(18)
-            .padding({ left: 20, right: 20, top: 12, bottom: 12 })
-        }
-        if (this.showEpisodes) {
-          this.EpisodeSheet()
-        }
       }
     }
     .width('100%').height('100%').backgroundColor(COLOR_DARK_STAGE)

@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useBaby } from "@/lib/baby-context";
-import { CATEGORIES, fmtDuration, getCategory, type Zone } from "@/lib/data";
+import { CATEGORIES, fmtDuration, type Zone } from "@/lib/data";
 import { useContent } from "@/lib/content-context";
 import { visibleCollection, type GateContext } from "@/lib/core";
 import { Cover } from "@/components/Cover";
@@ -206,7 +206,7 @@ export default function HomePage() {
         </div>
 
         {/* 仅卡片列表内部滚动，卡片固定尺寸 */}
-        <div className="flex-1 min-h-0 overflow-y-auto mt-3 pr-0.5 pb-2">
+        <div className="flex-1 min-h-0 overflow-y-auto no-scrollbar mt-3 pb-2">
           {allCollections.length === 0 ? (
             <section className="kid-card kid-card-lg mx-auto max-w-2xl px-6 py-9 text-center animate-pop">
               <div className="mx-auto w-20 h-20 rounded-full bg-[#E8F3FF] flex items-center justify-center text-[42px]">
@@ -233,7 +233,6 @@ export default function HomePage() {
               {collections.map((c) => {
                 const eps = episodesOf(c.id);
                 const totalSec = totalDurationOf(c.id);
-                const catName = getCategory(c.cat[0])?.name;
                 return (
                   <Link
                     key={c.id}
@@ -260,33 +259,9 @@ export default function HomePage() {
                       />
                     </div>
                     <div className="kid-tile-body">
-                      <h3 className="text-[17px] sm:text-[19px] font-semibold leading-snug text-[#263238] truncate">
+                      <h3 className="text-[18px] sm:text-[20px] font-bold leading-snug text-[#263238] line-clamp-2 text-center">
                         {c.title}
                       </h3>
-                      <p className="mt-1 text-[13px] sm:text-[14px] leading-snug text-[#5B6470] truncate">
-                        {c.desc || "适合宝宝的动画合集"}
-                      </p>
-                      <div className="mt-auto flex items-center gap-1.5 overflow-hidden">
-                        {catName && (
-                          <span className="k-tag !text-[12px] !px-2" style={{ background: "#E8F3FF", color: "#2F80ED" }}>
-                            {catName}
-                          </span>
-                        )}
-                        {c.zones.map((z) => (
-                          <span
-                            key={z}
-                            className="k-tag !text-[12px] !px-2"
-                            style={{ background: `${ZONE_COLOR[z]}1A`, color: ZONE_COLOR[z] }}
-                          >
-                            {z}
-                          </span>
-                        ))}
-                        {c.pace !== "正常" && (
-                          <span className="k-tag !text-[12px] !px-2" style={{ background: "#FFF4D6", color: "#8A5A00" }}>
-                            {c.pace}
-                          </span>
-                        )}
-                      </div>
                     </div>
                   </Link>
                 );

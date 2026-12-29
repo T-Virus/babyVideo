@@ -1,8 +1,12 @@
 package com.babyvideo.app.ui
 
+import android.app.Activity
+import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -13,13 +17,11 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
@@ -51,6 +53,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.media3.common.MediaItem
@@ -158,6 +163,8 @@ fun PlayerScreen(
     var buffering by remember { mutableStateOf(false) }
     var retryTick by remember { mutableStateOf(0) }
     var navigated by remember { mutableStateOf(false) }
+    // 进入播放页即沉浸全屏，控制栏自动隐藏，轻点画面唤出
+    var controlsVisible by remember(episodeId) { mutableStateOf(true) }
     // 服务端代理失败时自动回退到视频直连源（如央视 CDN，公网主机出口 IP 可能被拒）
     var directFallback by remember(episodeId) { mutableStateOf(false) }
     val directFallbackState = rememberUpdatedState(directFallback)
@@ -197,6 +204,33 @@ fun PlayerScreen(
     DisposableEffect(Unit) {
         view.keepScreenOn = true
         onDispose { view.keepScreenOn = false }
+    }
+
+    // 进入播放页默认全屏：隐藏系统栏并让画面铺满整个屏幕，退出时恢复
+    val activity = context as? Activity
+    val window = activity?.window
+    DisposableEffect(window) {
+        if (window != null) {
+            WindowCompat.setDecorFitsSystemWindows(window, false)
+            val controller = WindowInsetsControllerCompat(window, window.decorView)
+            controller.hide(WindowInsetsCompat.Type.systemBars())
+            controller.systemBarsBehavior =
+                WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        }
+        onDispose {
+            if (window != null) {
+                WindowCompat.setDecorFitsSystemWindows(window, true)
+                WindowInsetsControllerCompat(window, window.decorView)
+                    .show(WindowInsetsCompat.Type.systemBars())
+            }
+        }
+    }
+
+    LaunchedEffect(controlsVisible) {
+        if (controlsVisible) {
+            delay(3000)
+            controlsVisible = false
+        }
     }
 
     // 切到后台自动暂停，回到前台不自动续播
@@ -422,19 +456,105 @@ fun PlayerScreen(
     }
 
     Box(Modifier.fillMaxSize().background(DarkStage)) {
-        Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
-            // 顶部栏
-            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+        val revealControls = { controlsVisible = !controlsVisible }
+        // 全屏画面：轻点画面只唤出/收起控制栏，不会误暂停，小朋友可直接观看
+        Box(
+            Modifier.fillMaxSize().clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = revealControls
+            )
+        ) {
+            when (val g = gate) {
+                is GateState.Checking -> CenterNote(loading = true, title = "正在确认今天能不能看…")
+
+                is GateState.Failed -> CenterNote(
+                    icon = "📡",
+                    title = "暂时无法连接服务端",
+                    subtitle = g.message,
+                ) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        PillButton("重试", modifier = Modifier.width(120.dp)) { gateAttempt += 1 }
+                        PillButton(
+                            "返回",
+                            modifier = Modifier.width(120.dp),
+                            background = Color.White.copy(alpha = 0.18f),
+                            onClick = onBack
+                        )
+                    }
+                }
+
+                is GateState.Blocked -> if (g.reason == "invisible") {
+                    CenterNote(
+                        icon = "🙈",
+                        title = "这个视频现在看不了哦",
+                        subtitle = "可能不在宝宝的年龄分区或节奏范围里",
+                    ) {
+                        PillButton("返回", modifier = Modifier.width(140.dp), onClick = onBack)
+                    }
+                } else {
+                    CenterNote(
+                        loading = true,
+                        title = if (g.reason == "daily") "今天的时间用完啦" else "这一集的时间到啦",
+                    )
+                }
+
+                is GateState.Allowed -> {
+                    BoxWithConstraints(
+                        Modifier.fillMaxSize(),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        // 全屏铺满：画面按可用区域等比缩放，控制栏悬浮于其上
+                        val ratio = if (orientation == "portrait") 9f / 16f else 16f / 9f
+                        val fitW = minOf(maxWidth, maxHeight * ratio).coerceAtLeast(1.dp)
+                        val fitH = fitW / ratio
+                        val stageMod = Modifier.size(fitW, fitH)
+                        if (showEmbed) {
+                            EmbedStage(
+                                url = episode.videoEmbed,
+                                playing = playing,
+                                poster = episode.cover ?: collection.cover,
+                                emoji = episode.emoji ?: collection.emoji,
+                                from = episode.from ?: collection.from,
+                                to = episode.to ?: collection.to,
+                                modifier = stageMod,
+                                onToggle = revealControls,
+                            )
+                        } else if (exo != null) {
+                            RealStage(
+                                exo = exo,
+                                playing = playing,
+                                mediaReady = mediaReady,
+                                buffering = buffering,
+                                mediaError = mediaError,
+                                modifier = stageMod,
+                                onToggle = revealControls,
+                                onRetry = onToggle,
+                            )
+                        } else {
+                            SimStage(collection, episode, playing, modifier = stageMod, onToggle = revealControls)
+                        }
+                    }
+                }
+            }
+        }
+        if (controlsVisible) {
+            // 顶部悬浮栏：纯图标，长按显示提示
             Row(
-                Modifier.widthIn(max = 1120.dp).fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+                Modifier
+                    .align(Alignment.TopCenter)
+                    .widthIn(max = 1120.dp)
+                    .fillMaxWidth()
+                    .background(Brush.verticalGradient(listOf(Color(0xB3000000), Color.Transparent)))
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                BackButton(onBack = onBack, dark = true)
+                IconControl("←", "返回合集", Modifier.size(48.dp), onClick = onBack)
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     Text(
                         collection.title,
-                        color = Color.White.copy(alpha = 0.6f),
+                        color = Color.White.copy(alpha = 0.65f),
                         fontSize = 13.sp,
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
@@ -449,234 +569,98 @@ fun PlayerScreen(
                         overflow = TextOverflow.Ellipsis
                     )
                 }
-                Box(
-                    Modifier
-                        .height(48.dp)
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(Color.White.copy(alpha = 0.16f))
-                        .clickable {
-                            orientation = if (orientation == "portrait") "landscape" else "portrait"
-                        }
-                        .padding(horizontal = 12.dp),
-                    contentAlignment = Alignment.Center
+                IconControl(
+                    text = if (orientation == "portrait") "▯" else "▭",
+                    tip = "切换横屏或竖屏",
+                    modifier = Modifier.size(48.dp),
                 ) {
-                    Text(
-                        if (orientation == "portrait") "▯ 竖屏" else "▭ 横屏",
-                        color = Color.White,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.SemiBold
-                    )
+                    orientation = if (orientation == "portrait") "landscape" else "portrait"
                 }
             }
-            }
-
-            Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
-                when (val g = gate) {
-                    is GateState.Checking -> CenterNote(loading = true, title = "正在确认今天能不能看…")
-
-                    is GateState.Failed -> CenterNote(
-                        icon = "📡",
-                        title = "暂时无法连接服务端",
-                        subtitle = g.message,
-                    ) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            PillButton("重试", modifier = Modifier.width(120.dp)) { gateAttempt += 1 }
-                            PillButton(
-                                "返回",
-                                modifier = Modifier.width(120.dp),
-                                background = Color.White.copy(alpha = 0.18f),
-                                onClick = onBack
+            // 底部悬浮纯图标控制面板（与 Web / Harmony 统一）
+            Box(
+                Modifier
+                    .align(Alignment.BottomCenter)
+                    .widthIn(max = 1120.dp)
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 12.dp)
+            ) {
+                Column(
+                    Modifier
+                        .clip(RoundedCornerShape(24.dp))
+                        .background(Color(0xE61E2730))
+                        .padding(horizontal = 16.dp, vertical = 12.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (canSeek) {
+                            val maxSec = seekMax.coerceAtLeast(1f)
+                            Slider(
+                                value = progressSec.coerceIn(0f, maxSec),
+                                onValueChange = { v ->
+                                    seeking = true
+                                    progressSec = v.coerceIn(0f, maxSec)
+                                },
+                                onValueChangeFinished = {
+                                    seeking = false
+                                    // 拖动过程中只更新展示值，松手后再真正跳转，避免高频 seek
+                                    exo?.seekTo((progressSec * 1000f).toLong())
+                                    saveProgress(progressSec.roundToInt(), seekMax.roundToInt())
+                                },
+                                valueRange = 0f..maxSec,
+                                colors = SliderDefaults.colors(
+                                    thumbColor = Color.White,
+                                    activeTrackColor = BrandBlue,
+                                    inactiveTrackColor = Color.White.copy(alpha = 0.22f),
+                                ),
+                                modifier = Modifier.weight(1f).height(36.dp),
+                            )
+                        } else {
+                            KidProgress(
+                                progress = if (duration > 0) progressSec / duration else 0f,
+                                modifier = Modifier.weight(1f),
+                                track = Color.White.copy(alpha = 0.2f),
+                                start = BrandBlue,
+                                end = BrandBlue,
+                                height = 8.dp,
                             )
                         }
                     }
-
-                    is GateState.Blocked -> if (g.reason == "invisible") {
-                        CenterNote(
-                            icon = "🙈",
-                            title = "这个视频现在看不了哦",
-                            subtitle = "可能不在宝宝的年龄分区或节奏范围里",
-                        ) {
-                            PillButton("返回", modifier = Modifier.width(140.dp), onClick = onBack)
-                        }
-                    } else {
-                        CenterNote(
-                            loading = true,
-                            title = if (g.reason == "daily") "今天的时间用完啦" else "这一集的时间到啦",
+                    Spacer(Modifier.height(10.dp))
+                    Row(
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        IconControl(
+                            text = when {
+                                real && mediaError != null -> "↻"
+                                playing -> "⏸"
+                                else -> "▶"
+                            },
+                            tip = when {
+                                real && mediaError != null -> "重试播放"
+                                playing -> "暂停"
+                                else -> "继续播放"
+                            },
+                            modifier = Modifier.width(76.dp).height(60.dp),
+                            highlighted = true,
+                            onClick = onToggle,
                         )
-                    }
-
-                    is GateState.Allowed -> {
-                        Column(Modifier.fillMaxSize()) {
-                            BoxWithConstraints(
-                                Modifier.fillMaxWidth().weight(1f),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                // 按可用宽高等比缩放画面（横屏手机 / 平板 / 竖屏都不溢出顶栏与底部控制条）
-                                val ratio = if (orientation == "portrait") 9f / 16f else 16f / 9f
-                                val fitW = minOf(maxWidth - 16.dp, (maxHeight - 8.dp) * ratio).coerceAtLeast(1.dp)
-                                val fitH = fitW / ratio
-                                val stageMod = Modifier.size(fitW, fitH)
-                                if (showEmbed) {
-                                    EmbedStage(
-                                        url = episode.videoEmbed,
-                                        playing = playing,
-                                        poster = episode.cover ?: collection.cover,
-                                        emoji = episode.emoji ?: collection.emoji,
-                                        from = episode.from ?: collection.from,
-                                        to = episode.to ?: collection.to,
-                                        modifier = stageMod,
-                                        onToggle = onToggle,
-                                    )
-                                } else if (exo != null) {
-                                    RealStage(
-                                        exo = exo,
-                                        playing = playing,
-                                        mediaReady = mediaReady,
-                                        buffering = buffering,
-                                        mediaError = mediaError,
-                                        modifier = stageMod,
-                                        onToggle = onToggle,
-                                        onRetry = onToggle,
-                                    )
-                                } else {
-                                    SimStage(collection, episode, playing, modifier = stageMod, onToggle = onToggle)
-                                }
-                            }
-                            // 底部控制面板（与 Web / Harmony 统一圆角深色面板）
-                            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                                Column(
-                                    Modifier
-                                        .widthIn(max = 1120.dp)
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 16.dp, vertical = 8.dp)
-                                        .clip(RoundedCornerShape(24.dp))
-                                        .background(Color(0xFF1E2730))
-                                        .padding(horizontal = 16.dp, vertical = 12.dp)
-                                ) {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Text(
-                                            fmtClock(progressSec.toInt()),
-                                            color = Color.White.copy(alpha = 0.85f),
-                                            fontSize = 14.sp,
-                                            fontWeight = FontWeight.SemiBold
-                                        )
-                                        Spacer(Modifier.width(10.dp))
-                                        if (canSeek) {
-                                            val maxSec = seekMax.coerceAtLeast(1f)
-                                            Slider(
-                                                value = progressSec.coerceIn(0f, maxSec),
-                                                onValueChange = { v ->
-                                                    seeking = true
-                                                    progressSec = v.coerceIn(0f, maxSec)
-                                                },
-                                                onValueChangeFinished = {
-                                                    seeking = false
-                                                    // 拖动过程中只更新展示值，松手后再真正跳转，避免高频 seek
-                                                    exo?.seekTo((progressSec * 1000f).toLong())
-                                                    saveProgress(progressSec.roundToInt(), seekMax.roundToInt())
-                                                },
-                                                valueRange = 0f..maxSec,
-                                                colors = SliderDefaults.colors(
-                                                    thumbColor = Color.White,
-                                                    activeTrackColor = BrandBlue,
-                                                    inactiveTrackColor = Color.White.copy(alpha = 0.22f),
-                                                ),
-                                                modifier = Modifier.weight(1f).height(36.dp),
-                                            )
-                                        } else {
-                                            KidProgress(
-                                                progress = if (duration > 0) progressSec / duration else 0f,
-                                                modifier = Modifier.weight(1f),
-                                                track = Color.White.copy(alpha = 0.2f),
-                                                start = BrandBlue,
-                                                end = BrandBlue,
-                                                height = 8.dp,
-                                            )
-                                        }
-                                        Spacer(Modifier.width(10.dp))
-                                        Text(
-                                            fmtClock(seekMax.roundToInt()),
-                                            color = Color.White.copy(alpha = 0.85f),
-                                            fontSize = 14.sp,
-                                            fontWeight = FontWeight.SemiBold
-                                        )
-                                    }
-                                    Spacer(Modifier.height(14.dp))
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        PillButton(
-                                            text = when {
-                                                real && mediaError != null -> "↻ 重试"
-                                                playing -> "⏸ 暂停"
-                                                else -> "▶ 继续播放"
-                                            },
-                                            modifier = Modifier.weight(1f),
-                                            background = BrandBlue,
-                                            contentColor = Color.White,
-                                            height = 60.dp,
-                                            onClick = onToggle,
-                                        )
-                                        Spacer(Modifier.width(10.dp))
-                                        Box(
-                                            Modifier
-                                                .height(60.dp)
-                                                .clip(RoundedCornerShape(20.dp))
-                                                .background(Color.White.copy(alpha = 0.16f))
-                                                .clickable { showEpisodes = true }
-                                                .padding(horizontal = 16.dp),
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            Text("📺 选集", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-                                        }
-                                    }
-                                    Spacer(Modifier.height(10.dp))
-                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        Box(
-                                            Modifier.clip(RoundedCornerShape(12.dp))
-                                                .background(
-                                                    if (autoNext) BrandBlue.copy(alpha = 0.28f)
-                                                    else Color.White.copy(alpha = 0.1f)
-                                                )
-                                                .clickable {
-                                                    autoNext = !autoNext
-                                                    vm.watchProgress.autoNext = autoNext
-                                                }
-                                                .padding(horizontal = 10.dp, vertical = 5.dp)
-                                        ) {
-                                            Text(
-                                                "⏭ 自动下一集 ${if (autoNext) "开" else "关"}",
-                                                color = Color.White,
-                                                fontSize = 13.sp,
-                                                fontWeight = FontWeight.SemiBold
-                                            )
-                                        }
-                                        Box(
-                                            Modifier.clip(RoundedCornerShape(12.dp))
-                                                .background(Color.White.copy(alpha = 0.1f))
-                                                .padding(horizontal = 10.dp, vertical = 5.dp)
-                                        ) {
-                                            Text(
-                                                "单次还能看 ${fmtMinutesCn(vm.remainOnceSec)}",
-                                                color = Color.White.copy(alpha = 0.85f),
-                                                fontSize = 13.sp,
-                                                fontWeight = FontWeight.SemiBold
-                                            )
-                                        }
-                                        Box(
-                                            Modifier.clip(RoundedCornerShape(12.dp))
-                                                .background(Color.White.copy(alpha = 0.1f))
-                                                .padding(horizontal = 10.dp, vertical = 5.dp)
-                                        ) {
-                                            Text(
-                                                "今日剩余 ${fmtMinutesCn(vm.remainDailySec)}",
-                                                color = Color.White.copy(alpha = 0.85f),
-                                                fontSize = 13.sp,
-                                                fontWeight = FontWeight.SemiBold
-                                            )
-                                        }
-                                    }
-                                }
-                            }
+                        Spacer(Modifier.width(12.dp))
+                        IconControl("📺", "选集", Modifier.size(60.dp)) { showEpisodes = true }
+                        Spacer(Modifier.width(12.dp))
+                        IconControl(
+                            text = "⏭",
+                            tip = if (autoNext) "自动下一集：开（点击关闭）" else "自动下一集：关（点击开启）",
+                            modifier = Modifier.size(60.dp),
+                            highlighted = autoNext,
+                        ) {
+                            autoNext = !autoNext
+                            vm.watchProgress.autoNext = autoNext
                         }
+                        Spacer(Modifier.width(12.dp))
+                        val timeTip =
+                            "单次还能看 ${fmtMinutesCn(vm.remainOnceSec)} · 今日剩余 ${fmtMinutesCn(vm.remainDailySec)}"
+                        IconControl("⏱", timeTip, Modifier.size(60.dp)) { resumeHint = timeTip }
                     }
                 }
             }
@@ -807,6 +791,42 @@ private fun EpisodeSheet(
                 }
             }
         }
+    }
+}
+
+/** 纯图标控制按钮：长按弹出文字提示，平时只显示图标，小朋友无需理解文字 */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun IconControl(
+    text: String,
+    tip: String,
+    modifier: Modifier = Modifier,
+    highlighted: Boolean = false,
+    onClick: () -> Unit,
+) {
+    val context = LocalContext.current
+    Box(
+        modifier
+            .clip(RoundedCornerShape(20.dp))
+            .background(
+                if (highlighted) BrandBlue
+                else Color.White.copy(alpha = 0.16f)
+            )
+            .combinedClickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onClick,
+                onLongClick = { Toast.makeText(context, tip, Toast.LENGTH_SHORT).show() },
+            ),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text,
+            color = Color.White,
+            fontSize = 26.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1
+        )
     }
 }
 
