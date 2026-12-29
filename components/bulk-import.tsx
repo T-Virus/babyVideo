@@ -117,6 +117,8 @@ export function BulkImportModal({
   const [importing, setImporting] = useState(false);
   const [expanding, setExpanding] = useState(false);
   const [resolving, setResolving] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const copyTimerRef = useRef<number | null>(null);
   const [job, setJob] = useState<BulkImportJobSnapshot | null>(null);
   const [err, setErr] = useState("");
   const [result, setResult] = useState<(BulkImportResult & { collection: Collection }) | null>(null);
@@ -127,6 +129,7 @@ export function BulkImportModal({
     aliveRef.current = true;
     return () => {
       aliveRef.current = false;
+      if (copyTimerRef.current) window.clearTimeout(copyTimerRef.current);
     };
   }, []);
 
@@ -345,6 +348,46 @@ export function BulkImportModal({
       else next.add(url);
       return next;
     });
+  };
+
+  // 复制已选链接（每行一条）：本机采集分集后，可把链接贴到外网/另一台服务器的「逐行链接」方式导入
+  const copySelectedLinks = async () => {
+    const lines = (selected.size > 0 ? items.filter((i) => selected.has(i.url)) : items).map(
+      (i) => i.url
+    );
+    if (lines.length === 0) return;
+    const text = lines.join("\n");
+    let ok = false;
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(text);
+        ok = true;
+      }
+    } catch {
+      ok = false;
+    }
+    if (!ok) {
+      try {
+        const ta = document.createElement("textarea");
+        ta.value = text;
+        ta.style.position = "fixed";
+        ta.style.opacity = "0";
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand("copy");
+        document.body.removeChild(ta);
+        ok = true;
+      } catch {
+        ok = false;
+      }
+    }
+    if (!ok) {
+      setParseErr("复制失败：请手动在页面中选中链接文本复制");
+      return;
+    }
+    setCopied(true);
+    if (copyTimerRef.current) window.clearTimeout(copyTimerRef.current);
+    copyTimerRef.current = window.setTimeout(() => setCopied(false), 2000);
   };
 
   const toggleZone = (z: Zone) => {
@@ -790,6 +833,15 @@ export function BulkImportModal({
                     {selected.size === items.length ? "取消全选" : "全选"}
                   </button>
                   <span>勾选需要导入的条目，集数与标题可直接修改；集数留空则按列表顺序自动编号</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void copySelectedLinks();
+                    }}
+                    className="ml-auto font-bold text-slate-600 hover:text-blue-600 px-2.5 h-7 rounded-lg border border-slate-200 bg-white hover:border-blue-300 transition"
+                  >
+                    {copied ? "✅ 已复制链接" : `📋 复制已选链接（${chosen.length || items.length} 条）`}
+                  </button>
                 </div>
                 <div className="rounded-xl border border-slate-200 overflow-hidden max-h-72 overflow-y-auto">
                   <table className="w-full text-left text-xs min-w-[640px]">

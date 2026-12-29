@@ -15,6 +15,7 @@ import {
   BULK_IMPORT_MAX_ITEMS,
   BULK_IMPORT_MAX_RAW,
   extractUrlLines,
+  formatExpandFailure,
   inferCollectionTitle,
   isExpandablePageUrl,
   normalizeBulkItems,
@@ -77,7 +78,7 @@ export async function POST(req: Request) {
     if (urls.length === 0) return fail("请粘贴至少一条合集/播放页链接（http/https）");
     const expanded = await expandCollectionPages(urls);
     if (!expanded.expanded || expanded.items.length === 0) {
-      return fail("未能从该页面识别出合集分集列表（仅支持带剧集列表的采集站播放页）", 400);
+      return fail(formatExpandFailure(expanded.reason), 400);
     }
     items = expanded.items;
   } else {

@@ -1014,3 +1014,22 @@ export function assignBulkImportNumbers<T extends { no: number | null }>(
     return { ...item, no: next };
   });
 }
+
+/**
+ * 合集页展开失败时的统一错误提示（/api/import/expand 与 /api/import/bulk 共用）：
+ * 当失败原因是服务器到采集站的网络不可达（如出口 IP 被目标站拦截、连接超时）时，
+ * 额外给出「在可访问该站的电脑上采集 → 复制全部链接 → 逐行链接导入」的替代流程。
+ */
+export function formatExpandFailure(reason?: string): string {
+  const detail = (reason || "").trim();
+  const base = `未能从该页面识别出合集分集列表${
+    detail ? `：${detail}` : ""
+  }（仅支持带剧集列表的采集站播放页）`;
+  if (!detail) return base;
+  const networkBlocked =
+    /请求超时|ETIMEDOUT|ECONNREFUSED|ECONNRESET|ENOTFOUND|EAI_AGAIN|UND_ERR|Connect Timeout|ETIMEOUT|网络|fetch failed|socket/i.test(
+      detail
+    );
+  if (!networkBlocked) return base;
+  return `${base}。服务器无法访问该采集站（可能出口 IP 被目标站拦截）；可在能访问该站的电脑上用「合集页链接」采集分集，点预览区「复制已选链接」，再粘贴到本服务的「逐行链接」方式导入`;
+}

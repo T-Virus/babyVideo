@@ -1924,6 +1924,19 @@ test("批量导入按导入方式解析：逐行链接模式与剧集列表 HTML
   assert.match(empty.json.error, /合集/);
 });
 
+test("合集页展开失败：服务器无法访问采集站时错误信息附带本地采集→逐行导入的替代流程", async () => {
+  const headers = { ...adminHeaders(), "X-Forwarded-For": "127.0.0.12" };
+  const res = await req("/api/import/expand", {
+    method: "POST",
+    headers,
+    body: { urls: ["http://127.0.0.1:1/vodplay/1-1-1.html"] },
+  });
+  assert.equal(res.status, 400);
+  assert.match(res.json.error, /入口页抓取失败/);
+  assert.match(res.json.error, /服务器无法访问该采集站/);
+  assert.match(res.json.error, /逐行链接/);
+});
+
 test("逐集回源解析预览：/api/import/expand 传入列表条目逐集重建真实视频源包装链接", async () => {
   const headers = { ...adminHeaders(), "X-Forwarded-For": "127.0.0.9" };
 

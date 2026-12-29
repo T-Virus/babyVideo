@@ -2,6 +2,7 @@ import { requireAdmin } from "@/lib/server/auth";
 import { fail, ok, readJson } from "@/lib/server/api";
 import {
   extractUrlLines,
+  formatExpandFailure,
   inferCollectionTitle,
   normalizeBulkItems,
 } from "@/lib/bulk-import";
@@ -53,11 +54,7 @@ export async function POST(req: Request) {
   }
   const result = await expandCollectionPages(inputs);
   if (!result.expanded || result.items.length === 0) {
-    const reason = result.reason ? `：${result.reason}` : "";
-    return fail(
-      `未能从该页面识别出合集分集列表${reason}（仅支持带剧集列表的采集站播放页）`,
-      400
-    );
+    return fail(formatExpandFailure(result.reason), 400);
   }
   return ok(result);
 }

@@ -6,6 +6,7 @@ import {
   expandablePageFromItems,
   extractCollectionEpisodes,
   extractUrlLines,
+  formatExpandFailure,
   isExpandablePageUrl,
   isWrapperLinkUrl,
   normalizeBulkUrl,
@@ -395,4 +396,23 @@ test("合集页展开：多线路页面按入口页的线路前缀选择对应�
   // 入口页线路不在页面列表中（无效线路）时不误用其它线路的分集
   const other = extractCollectionEpisodes(html, "https://www.iysdq2.com/vodplay/63381-9-1.html");
   assert.equal(other.length, 0);
+});
+
+test("合集展开失败提示：服务器网络不可达时附带本地采集→逐行导入替代流程", () => {
+  const net = formatExpandFailure("入口页抓取失败：Connect Timeout Error");
+  assert.match(net, /未能从该页面识别出合集分集列表/);
+  assert.match(net, /服务器无法访问该采集站/);
+  assert.match(net, /复制已选链接/);
+  assert.match(net, /逐行链接/);
+  const refused = formatExpandFailure("入口页抓取失败：ECONNREFUSED");
+  assert.match(refused, /服务器无法访问该采集站/);
+  const plain = formatExpandFailure(
+    "入口页可访问（1200 字符，标题：某某），但页面中没有选集列表，也没有 macCMS 播放数据"
+  );
+  assert.match(plain, /没有选集列表/);
+  assert.ok(!plain.includes("服务器无法访问"));
+  assert.equal(
+    formatExpandFailure(),
+    "未能从该页面识别出合集分集列表（仅支持带剧集列表的采集站播放页）"
+  );
 });
