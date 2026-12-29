@@ -257,11 +257,14 @@ export struct SettingsView {
     .layoutWeight(1).alignItems(VerticalAlign.Center)
   }
 
+  /** 三端统一输入框：高 56、圆角 20、字号 16 / 600、占位 500 */
   @Builder
   Field(placeholder: string, text: string, isPassword: boolean, onInput: (v: string) => void) {
     TextInput({ placeholder: placeholder, text: text })
       .type(isPassword ? InputType.Password : InputType.Normal)
-      .height(56).fontSize(16).fontColor(COLOR_INK).placeholderColor(COLOR_MUTED)
+      .height(56).fontSize(16).fontWeight(600).fontColor(COLOR_INK)
+      .placeholderColor(COLOR_MUTED).placeholderFont({ size: 16, weight: 500 })
+      .padding({ left: 18, right: 18 })
       .backgroundColor(COLOR_FIELD).borderRadius(20).caretColor(COLOR_PRIMARY)
       .width('100%').margin({ top: 12 })
       .onChange((v: string) => {

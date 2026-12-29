@@ -127,6 +127,7 @@ fun Tag(text: String, color: Color) {
     }
 }
 
+/** 三端统一输入框：高 56dp、圆角 20dp、字号 16sp / 600、占位 500 */
 @Composable
 fun KidField(
     value: String,
@@ -145,7 +146,7 @@ fun KidField(
         contentAlignment = Alignment.CenterStart,
     ) {
         if (value.isEmpty()) {
-            Text(placeholder, color = MutedColor, fontSize = 16.sp)
+            Text(placeholder, color = MutedColor, fontSize = 16.sp, fontWeight = FontWeight.Medium)
         }
         BasicTextField(
             value = value,

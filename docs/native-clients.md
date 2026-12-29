@@ -85,6 +85,11 @@ npm run start        # http://localhost:3000
 - **合集详情恢复简介**：三端合集详情信息卡右侧在标题与「共 X 集 · 时长」之间恢复最多 2 行简介（`collection.desc`，为空时回退「适合宝宝的动画合集」），卡片高度由 124/154dp 调整为 140/172dp，封面仍铺满左侧整块容器。
 - **首页卡片尺寸收紧**：因删减简介与标签后信息区留白过大，三端统一收紧卡片为封面 152/132dp + 信息 88/76dp（总高 240/208dp），标题改为顶部对齐、最多 2 行、字号 16/17sp(px)，封面占比更高、一屏可看到更多合集。
 
+### 宝宝端 0.2.3 输入框三端统一
+
+- **统一规格**：Web `.k-field`、Android `KidField`、HarmonyOS `SettingsView.Field` / `SetupView.DateField` 全部统一为高 56、圆角 20、字号 16、字重 600、占位文字 500 / `#9AA3AF`、左右内边距 18；Web 家长中心「后台授权密钥」由 `textarea + font-mono 13px` 改为与其它输入框一致的单行 `input`，不再出现字体/字号/高度不一致。
+- 涉及 `app/globals.css`、`components/parent-pin-gate.tsx`、`app/birthday/birthday-view.tsx`、`android/.../ui/Components.kt`、`harmony/.../view/SettingsView.ets`、`SetupView.ets`。
+
 ### 后台管理端交互约定
 
 - **应用下载与在线更新入口**：`/admin` 顶部新增「🎬 内容管理 / 📱 应用下载」视图切换，右侧「📲 下载页」打开公开下载页 `/download`。应用下载视图为安卓端 / 鸿蒙端各提供一张下载卡片（最新版本号、体积、更新说明、下载次数、下载链接、更新检测接口、一键复制链接、直接下载最新版、上传新版本）以及「发布记录」表（复制指定版本链接、下载、上线/下线、强制更新切换、删除）。上传新版本弹窗支持「上传安装包文件」或「使用外链下载地址」两种来源、版本名称（`versionName`）、版本号（`versionCode`，自动预填现有最大值 +1）、更新说明、应用市场链接（鸿蒙端可选，填写后客户端优先跳转应用市场更新）、强制更新与立即发布选项，并带上传进度。公开下载页 `/download` 展示两端最新已发布版本与安装说明（无需登录）。
@@ -153,7 +158,7 @@ $ANDROID_HOME/build-tools/35.0.0/apksigner verify --verbose --print-certs \
   android/app/build/outputs/apk/release/app-release.apk
 ```
 
-打包产物统一复制到 `dist/`（已忽略，不入库）：`dist/babyvideo-android-v0.2.2.apk`（Release 签名，versionCode=5 / versionName=0.2.2；上一版 `v0.2.1`、`v0.2.0` 保留），可上传到后台「应用下载 → 安卓端 → 上传新版本」。
+打包产物统一复制到 `dist/`（已忽略，不入库）：`dist/babyvideo-android-v0.2.3.apk`（Release 签名，versionCode=6 / versionName=0.2.3；上一版 `v0.2.2`、`v0.2.1`、`v0.2.0` 保留），可上传到后台「应用下载 → 安卓端 → 上传新版本」。
 
 ### 运行
 
@@ -162,7 +167,7 @@ $ANDROID_HOME/build-tools/35.0.0/apksigner verify --verbose --print-certs \
 
 ### 安装包与平板适配
 
-- 安装包：`android/app/build/outputs/apk/release/app-release.apk`（Release 签名，可直接侧载到平板/手机）；`dist/babyvideo-android-v0.2.2.apk` 为本次发布副本。构建产物与签名材料不入库；Debug 包 `app/build/outputs/apk/debug/app-debug.apk` 与 Release 签名不同，已装 Debug 包的设备需先卸载再装 Release 包。
+- 安装包：`android/app/build/outputs/apk/release/app-release.apk`（Release 签名，可直接侧载到平板/手机）；`dist/babyvideo-android-v0.2.3.apk` 为本次发布副本。构建产物与签名材料不入库；Debug 包 `app/build/outputs/apk/debug/app-debug.apk` 与 Release 签名不同，已装 Debug 包的设备需先卸载再装 Release 包。
 - 0.1.1 修复：`BabyApi` 的令牌/地址读取改走 `SharedPreferences`（`prefs.adminToken` / `prefs.parentToken`），不再在 `Dispatchers.IO` 后台线程读取 Compose `mutableStateOf`（会抛 `Reading a state that was created after the snapshot was taken...`，导致每次启动 `bootstrap` 失败、退回设置页重复输入服务端地址/生日/授权密钥）。Compose 状态仅用于界面展示。
 - 首启只需在引导页填写出生年月日（年/月/日），调用 `/api/setup` 免后台授权保存一次；服务端地址已固定 `http://47.96.161.5`，服务端不可达时展示「↻ 重试连接」。
 - 平板 / 横屏布局：内容区最大 1040dp 居中；宽度 ≥900dp 时首页合集自动 3 列、合集详情封面限高 280dp；播放页按可用区域等比缩放画面（`BoxWithConstraints` 计算宽高），横屏 / 竖屏下均不会遮挡顶栏与底部控制条。
@@ -226,7 +231,7 @@ node <...>/@ohos/hvigor/bin/hvigor.js --no-daemon --mode module -p product=defau
 ### 说明与待办
 
 - 播放页舞台通过 `onAreaChange` 测量可用区域，按 16:9 / 9:16 等比缩放画面并居中，避免横屏 / 平板下溢出顶栏与底部控制条；顶栏与控制区最大宽度 1040vp 居中。
-- 安装包：已改用本机 DevEco Studio 26 + HarmonyOS SDK（API 26）构建。调试签名经 File → Project Structure → Signing Configs 勾选 Automatically generate signature 生成（材料在 `~/.ohos/config/`，`material/` 为其加密缓存，均不入库），DevEco 命令行构建产出 `entry-default-signed.hap`；`dist/babyvideo-harmony-v0.2.2-signed.hap` 为本次发布副本（versionName 0.2.2 / versionCode 1000003）（`hap-sign-tool verify-app` 校验通过，证书链 Huawei CBG Root CA G2 → Developer Relations CA G2，profile type=debug）。仓库不提交任何构建产物与签名材料。
+- 安装包：已改用本机 DevEco Studio 26 + HarmonyOS SDK（API 26）构建。调试签名经 File → Project Structure → Signing Configs 勾选 Automatically generate signature 生成（材料在 `~/.ohos/config/`，`material/` 为其加密缓存，均不入库），DevEco 命令行构建产出 `entry-default-signed.hap`；`dist/babyvideo-harmony-v0.2.3-signed.hap` 为本次发布副本（versionName 0.2.3 / versionCode 1000004）（`hap-sign-tool verify-app` 校验通过，证书链 Huawei CBG Root CA G2 → Developer Relations CA G2，profile type=debug）。仓库不提交任何构建产物与签名材料。
 - 命令行构建（含签名）：`DEVECO_SDK_HOME=D:/Tools/hm/command-line-tools/sdk hvigorw.bat --no-daemon --mode module -p product=default -p buildMode=release assembleHap`（自动读取 `harmony/.sign/sign-config.json5` 完成 SignHap；校验签名需用该工具自带 JRE：`/d/Tools/hm/command-line-tools/tool/jre/bin/java.exe -jar .../hap-sign-tool.jar verify-app -inFile <hap> -outCertChain <chain.cer> -outProfile <profile.p7b>`）。
 - **调试签名限制**：自动生成的调试证书/Profile 有效期约 14 天（本次至 2027-01-12），到期需在 DevEco 重新生成签名并重新构建；调试 Profile 绑定设备 UDID（当前仅含本机模拟器），换设备安装需在 DevEco 连接该设备/模拟器重新生成 Profile 或在 AGC 添加 UDID。正式分发（不限设备、长期有效）需在 AGC 申请发布证书与 Profile 或上架应用市场。在线更新覆盖安装要求新旧包签名一致。
 - 真实播放使用 ArkUI 内置 `Video` 组件，通过 `onUpdate` 的时间回调做增量计时，`VideoController.setCurrentTime` 支持进度拖动与断点续播；播放完成自动下一集、错误重试保留断点位置、单次 / 每日到点跳结束页与 Android 对齐；服务端代理与直连均失败回退到纯净内嵌时切换为每秒模拟计时，观看时长仍正常累计并受上限约束。

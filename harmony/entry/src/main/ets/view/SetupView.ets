@@ -66,7 +66,9 @@ export struct SetupView {
       Text(label).fontSize(14).fontWeight(600).fontColor(COLOR_SUB)
       TextInput({ placeholder: label, text: value })
         .type(InputType.Number)
-        .height(56).fontSize(18).fontWeight(600).fontColor(COLOR_INK).placeholderColor(COLOR_MUTED)
+        .height(56).fontSize(16).fontWeight(600).fontColor(COLOR_INK)
+        .placeholderColor(COLOR_MUTED).placeholderFont({ size: 16, weight: 500 })
+        .padding({ left: 18, right: 18 })
         .backgroundColor(COLOR_FIELD).borderRadius(20).caretColor(COLOR_PRIMARY)
         .width('100%').margin({ top: 6 })
         .onChange((v: string) => {

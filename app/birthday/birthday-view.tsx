@@ -135,7 +135,7 @@ function Picker({
         <select
           value={value}
           onChange={(e) => onChange(Number(e.target.value))}
-          className="k-field appearance-none !min-h-[56px] !w-[92px] sm:!w-[108px] !px-3 !pr-8 text-center !text-[18px] font-semibold text-[#263238] cursor-pointer"
+          className="k-field appearance-none !min-h-[56px] !w-[92px] sm:!w-[108px] !px-3 !pr-8 text-center !text-[16px] font-semibold text-[#263238] cursor-pointer"
         >
           {options.map((o) => (
             <option key={o} value={o}>

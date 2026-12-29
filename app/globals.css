@@ -252,15 +252,16 @@ body {
 }
 
 /* ---------- 输入 / 选择 ---------- */
+/* 三端统一输入框规格：高 56、圆角 20、字号 16 / 600、占位 500 / #9AA3AF */
 .k-field {
   width: 100%;
   min-height: 56px;
-  border-radius: 18px;
+  border-radius: 20px;
   border: 1.5px solid #d8e3f0;
   background: #fff;
-  padding: 0 16px;
+  padding: 0 18px;
   color: var(--ink);
-  font-size: 17px;
+  font-size: 16px;
   font-weight: 600;
   outline: none;
   transition: border-color 0.16s ease, box-shadow 0.16s ease;
