@@ -402,3 +402,11 @@ node <...>/@ohos/hvigor/bin/hvigor.js --no-daemon --mode module -p product=defau
 - 三端播放器：Web `components/source-video.tsx` 在 hls.js `MANIFEST_PARSED` 后对多码率列表设 `nextLevel` 为最高码率档（覆盖直连回退绕过服务端定档的场景），保留 `capLevelToPlayerSize: false`；Android `ui/PlayerScreen.kt` 用 `DefaultTrackSelector` 开启 `setForceHighestSupportedBitrate(true)`，并修正 `useDirect` 时无条件把 MP4 直连也标记为 HLS MIME 的问题；Harmony `view/PlayerView.ets` 与 Web `lib/playback-source.ts`、Android 同步把 `videoUrl` 含 `.m3u8` 纳入 HLS 识别。
 - B 站历史已缓存流在签名临近过期或代理 502 时自动回源，按新 `qn=127` 策略刷新并回写；老片源仍回落到自身最高档。
 - 涉及：`lib/server/video-source.ts`、`components/source-video.tsx`、`lib/playback-source.ts`、Android `ui/PlayerScreen.kt`、Harmony `view/PlayerView.ets`、`tests/api.test.mjs`、`tests/playback-source.test.mjs`。
+
+### 2026-12-30 央视 HLS 花屏修复：默认回退稳定兼容线路
+- 现象：上一轮「最高画质优化」把央视解析改为探测 `manifest` 多线路并选 720p 最高档后，Web / Android / Harmony 三端播放均出现彩色垂直条纹花屏。
+- 根因实测：央视 `manifest` 中网宿 `h5e` / `enc` / `enc2` 与腾讯云 `enc`、kcdn 等高清线路的部分片源 H.264 码流损坏（ffmpeg 解码报 `top block unavailable for requested intra mode; error while decoding MB 9 0`），标准播放器（hls.js / ExoPlayer / AVPlayer）统一解出彩条；同一批次的 `hls_url`（腾讯云 `/asp/hls/`，480×270）无论直连还是经服务代理均解码正常。损坏与码率档位无关，h5e 450 档同样花屏。
+- 策略：`lib/server/video-source.ts` 的 `resolveCctv` 默认优先探测并使用 `info.hls_url` 稳定兼容线路，仅在该线路不可达时才回退 `bestHlsMaster`；`CCTV_ALT_PREFIXES` 移除已知花屏的网宿 h5e/enc/enc2 与 kcdn 线路，仅保留 `/asp/hls/` 兼容备用。显式设置 `BABY_CCTV_PREFER_HD=1` 可恢复高清择优（用于确认片源正常的其他节目）。
+- `lib/server/video-playback.ts` 的历史低清自动升级同样受 `BABY_CCTV_PREFER_HD=1` 控制，默认不把正常可播的腾讯云流升级到会花屏的网宿高清流。
+- 三端播放器保持最高码率优先策略（对单变体线路无副作用）；非央视通用 HLS 多档定档与 `selectBestHlsVariant` 保留。
+- 验证：`npx tsc --noEmit`、生产构建、全量 **82/82 通过**；真实央视链接经修复版服务解析并浏览器实测 `480×270` 画面正常、无彩条。

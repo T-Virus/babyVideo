@@ -1203,9 +1203,9 @@ test("央视网页面识别分集 GUID 并解析 HLS 源，播放代理改写分
   // 必须取 var guid（分集），而不是 parentGuid（整期节目）
   assert.equal(resolved.json.data.title, "《瑞奇宝宝5》 第1集 谦让");
   assert.equal(resolved.json.data.durationSec, 262);
-  // 必须选 manifest 中的 720p 多码率线路，而不是 hls_url 的 480x270 单码率
-  assert.equal(resolved.json.data.streamUrl, `${cctvMockBase}/hls/hd/main.m3u8`);
-  assert.match(resolved.json.data.note || "", /1280×720/);
+  // 默认优先 hls_url 稳定兼容线路：网宿高清线路部分片源码流损坏，三端解出彩条花屏
+  assert.equal(resolved.json.data.streamUrl, `${cctvMockBase}/hls/ep/main.m3u8`);
+  assert.match(resolved.json.data.note || "", /稳定兼容/);
   assert.equal(resolved.json.data.coverUrl, "https://p3.img.cntv.cn/fmspic/mock.jpg");
 
   const col = await req("/api/collections", {
@@ -1238,10 +1238,9 @@ test("央视网页面识别分集 GUID 并解析 HLS 源，播放代理改写分
   assert.match(mainPlay.headers.get("content-type") || "", /mpegurl/i);
   const mainText = await mainPlay.text();
   assert.ok(mainText.includes("#EXTM3U"));
-  // master 只保留最高清 1280x720 变体，避免 ABR 从 270p 起播
+  // 稳定线路为单变体 master，代理保留原变体并签名改写分片
   assert.equal(mainText.split("#EXT-X-STREAM-INF:").length - 1, 1);
-  assert.match(mainText, /RESOLUTION=1280x720/);
-  assert.doesNotMatch(mainText, /RESOLUTION=480x270/);
+  assert.match(mainText, /RESOLUTION=480x270/);
   const variantLine = mainText.split(/\r?\n/).find((l) => l.includes("/api/video/stream?"));
   assert.ok(variantLine);
   const variantRes = await fetch(base + variantLine);
@@ -1251,7 +1250,7 @@ test("央视网页面识别分集 GUID 并解析 HLS 源，播放代理改写分
   assert.ok(segLine);
   const segRes = await fetch(base + segLine);
   assert.equal(segRes.status, 200);
-  assert.equal(await segRes.text(), "CCTV-MOCK-HD-TS-DATA");
+  assert.equal(await segRes.text(), "CCTV-MOCK-TS-DATA");
 
   // 链接直接带 guid 时无需抓页面
   const withGuid = await req("/api/video/resolve", {
@@ -1333,7 +1332,7 @@ test("央视主 CDN 返回 403 时自动切换备用线路，三端代理链路�
   assert.equal(await seg.text(), "CCTV-MOCK-TS-DATA");
 });
 
-test("央视历史低清 HLS 分集播放时自动升级到 720p 并回写", async () => {
+test("央视历史低清 HLS 分集默认保持稳定兼容线路，不自动升级到花屏高清线路", async () => {
   const GUID = "a7fe00a8a54f492a8f0598c020fa7f7f";
   const col = await req("/api/collections", {
     method: "POST",
@@ -1360,7 +1359,9 @@ test("央视历史低清 HLS 分集播放时自动升级到 720p 并回写", asy
   const main = await fetch(`${base}/api/video/${ep.json.data.id}`);
   assert.equal(main.status, 200, await main.clone().text());
   const mainText = await main.text();
-  assert.match(mainText, /RESOLUTION=1280x720/);
+  // 主线路 403 时切到备用兼容 line，不回源升级到网宿 720p（该线路码流会花屏）
+  assert.match(mainText, /RESOLUTION=480x270/);
+  assert.doesNotMatch(mainText, /RESOLUTION=1280x720/);
   const variantLine = mainText.split(/\r?\n/).find((l) => l.includes("/api/video/stream?"));
   assert.ok(variantLine);
   const variant = await fetch(base + variantLine);
@@ -1369,10 +1370,14 @@ test("央视历史低清 HLS 分集播放时自动升级到 720p 并回写", asy
   assert.ok(segLine);
   const seg = await fetch(base + segLine);
   assert.equal(seg.status, 200);
-  assert.equal(await seg.text(), "CCTV-MOCK-HD-TS-DATA");
+  assert.match(seg.headers.get("content-type") || "", /video\/mp2t/);
+  assert.ok((await seg.arrayBuffer()).byteLength > 0);
 
   const list = await req(`/api/episodes?collectionId=${encodeURIComponent(col.json.data.id)}`);
-  assert.equal(list.json.data[0].videoStream, `${cctvMockBase}/hls/hd/main.m3u8`);
+  assert.equal(
+    list.json.data[0].videoStream,
+    `https://hls.cntv.lxdns.com/asp/hls/main/0303000a/3/default/${GUID}/main.m3u8?maxbr=2048`
+  );
 });
 
 // ---------------- 删除合集级联清理分集 ----------------

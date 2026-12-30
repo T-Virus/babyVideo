@@ -1050,7 +1050,12 @@ async function resolveCctv(
       return raw;
     }
   };
-  // info.hls_url（网宿新线路）通常只给 480x270 单码率；manifest 各线路含 720p 多码率
+  // 实测：info.hls_url（腾讯云 /asp/hls/）虽只有 480x270，但码流标准、三端解码正常；
+  // manifest 中网宿 h5e/enc/enc2 等高清线路的部分片源 H.264 码流损坏，
+  // 标准播放器（hls.js / ExoPlayer / AVPlayer）解出垂直彩条花屏（ffmpeg 亦报
+  // "top block unavailable for requested intra mode"）。默认优先稳定的 hls_url，
+  // 仅在显式开启 BABY_CCTV_PREFER_HD=1 时才按最高清线路择优。
+  const preferHd = process.env.BABY_CCTV_PREFER_HD === "1";
   const candidates = [
     testable(manifest.hls_enc2_url),
     testable(manifest.hls_h5e_url),
@@ -1059,8 +1064,36 @@ async function resolveCctv(
     absolute(info.hls_url),
     absolute(video.url),
   ].filter((v, i, arr) => Boolean(v) && arr.indexOf(v) === i);
-  const chosen = await bestHlsMaster(candidates, "https://tv.cctv.cn/");
-  const stream = chosen?.url || candidates[0] || "";
+  const primary = absolute(info.hls_url);
+  let stream = "";
+  let chosen: { url: string; best: HlsVariantQuality | null } | null = null;
+  if (preferHd) {
+    chosen = await bestHlsMaster(candidates, "https://tv.cctv.cn/");
+    stream = chosen?.url || primary || candidates[0] || "";
+  } else {
+    // 先验证 hls_url 可用；不可达时再退回 bestHlsMaster 选路，保证至少可播
+    if (primary) {
+      try {
+        const probe = await fetchWithTimeout(
+          primary,
+          { headers: baseHeaders({ Referer: "https://tv.cctv.cn/" }) },
+          6000
+        );
+        if (probe.ok) {
+          await probe.body?.cancel().catch(() => {});
+          stream = primary;
+        } else {
+          await probe.body?.cancel().catch(() => {});
+        }
+      } catch {
+        // 主线路不可达，继续尝试备选
+      }
+    }
+    if (!stream) {
+      chosen = await bestHlsMaster(candidates, "https://tv.cctv.cn/");
+      stream = chosen?.url || candidates[0] || "";
+    }
+  }
   if (!stream) return null;
   const totalRaw = Number(video.totalLength || 0);
   const durationSec =
@@ -1079,7 +1112,7 @@ async function resolveCctv(
     streamUrl: stream,
     note: quality
       ? `已从央视网视频信息接口解析出 ${quality} 高清 HLS 源，播放时仅输出最高清码率并由服务端代理`
-      : "已从央视网视频信息接口解析出 HLS 源，播放时由服务端代理输出",
+      : "已从央视网视频信息接口解析出稳定兼容的 HLS 源，播放时由服务端代理输出",
   };
 }
 
@@ -2071,11 +2104,11 @@ const CCTV_CDN_HOSTS = new Set([
   "dh5wswx02.v.cntv.cn",
   "dhls2.cntv.cdn20.com",
 ]);
+// 只保留实测可正常解码的 /asp/hls/ 兼容线路；网宿 h5e/enc/enc2 等高清线路
+// 存在码流损坏导致三端花屏，不再作为自动备用线路
 const CCTV_ALT_PREFIXES = [
-  "https://dhls2.cntv.cdn20.com/asp/enc2/hls/",
-  "https://dh5wswx02.v.cntv.cn/asp/h5e/hls/",
-  "https://dhls.cntv.kcdnvip.com/asp/enc/hls/",
   "https://hls.cntv.lxdns.com/asp/hls/",
+  "https://newcntv.qcloudcdn.com/asp/hls/",
   "https://dhls.cntv.qcloudcdn.com/asp/hlsaudio/hls/",
 ];
 

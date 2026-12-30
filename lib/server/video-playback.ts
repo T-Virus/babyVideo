@@ -104,7 +104,11 @@ export async function handleEpisodeVideo(req: Request, id: string): Promise<Resp
     );
   };
 
-  const lowCctv = isCctvLowQualityStream(ep.videoStream || "", platform);
+  // 仅显式开启 BABY_CCTV_PREFER_HD=1 时才尝试把历史低清升级到高清线路；
+  // 默认保持原稳定线路，避免把可正常解码的腾讯云流升级到会花屏的网宿高清流
+  const lowCctv =
+    process.env.BABY_CCTV_PREFER_HD === "1" &&
+    isCctvLowQualityStream(ep.videoStream || "", platform);
 
   if (kind === "direct" || kind === "hls") {
     // 平台/包装链接解析出的源保存在 videoStream，videoUrl 保留原始链接
