@@ -120,7 +120,6 @@ export async function handleEpisodeVideo(req: Request, id: string): Promise<Resp
   } catch {
     stream = "";
   }
-  if (stream) updateEpisode(ep.id, { videoStream: stream, videoKind: "page" });
   if (!stream) {
     return fail(
       isBilibili
@@ -129,5 +128,20 @@ export async function handleEpisodeVideo(req: Request, id: string): Promise<Resp
       502
     );
   }
-  return proxyRemote(stream, req, refererFor(stream));
+  updateEpisode(ep.id, { videoStream: stream, videoKind: "page" });
+  const res = await proxyRemote(stream, req, refererFor(stream));
+  // 直链可能带时效签名，CDN 拒绝时再回源解析一次
+  if (res.status === 502) {
+    let fresh = "";
+    try {
+      fresh = await resolvePlaybackStream(ep.videoUrl, true);
+    } catch {
+      fresh = "";
+    }
+    if (fresh && fresh !== stream) {
+      updateEpisode(ep.id, { videoStream: fresh, videoKind: "page" });
+      return proxyRemote(fresh, req, refererFor(fresh));
+    }
+  }
+  return res;
 }

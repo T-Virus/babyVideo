@@ -20,6 +20,7 @@ let server = null;
 let cctvMock = null;
 let cctvMockBase = "";
 let biliMockBase = "";
+let biliFailPlayUrlOnce = false;
 let adminToken = "";
 
 // B 站分P离线模拟数据（对应真实链接 BV1gJkHYZEbp 的 59 集中的 3 集样本）
@@ -222,9 +223,20 @@ async function startCctvMock() {
       }));
       return;
     }
+    if (p === "/__bili/fail-once") {
+      biliFailPlayUrlOnce = true;
+      rs.setHeader("Content-Type", "application/json; charset=utf-8");
+      rs.end(JSON.stringify({ ok: true }));
+      return;
+    }
     if (p === "/x/player/playurl") {
       const cid = u.searchParams.get("cid") || "";
       rs.setHeader("Content-Type", "application/json; charset=utf-8");
+      if (biliFailPlayUrlOnce) {
+        biliFailPlayUrlOnce = false;
+        rs.end(JSON.stringify({ code: -412, message: "请求被拦截" }));
+        return;
+      }
       rs.end(JSON.stringify({
         code: 0,
         message: "OK",
@@ -1945,7 +1957,7 @@ test("B站视频链接：自动展开分P列表并逐集解析视频源导入", 
       resolveVideos: true,
     },
   });
-  assert.equal(r.status, 200);
+  assert.equal(r.status, 200, JSON.stringify(r.json));
   assert.equal(r.json.data.created, 3);
   assert.equal(r.json.data.failed, 0);
 
@@ -1964,6 +1976,137 @@ test("B站视频链接：自动展开分P列表并逐集解析视频源导入", 
     assert.equal(res.status, 200);
     assert.match(res.headers.get("content-type") || "", /video\/mp4/);
   }
+});
+
+test("B站逐行分P链接：补全分集标题/集号/时长/封面并逐集解析视频源", async () => {
+  const headers = { ...adminHeaders(), "X-Forwarded-For": "127.0.0.12" };
+  const raw = BILI_PAGES.map((_, i) => `https://www.bilibili.com/video/BV1gJkHYZEbp/?p=${i + 1}`).join("\n");
+  const r = await req("/api/import/bulk", {
+    method: "POST",
+    headers,
+    body: {
+      mode: "lines",
+      raw,
+      newCollection: {
+        title: "B站逐行分P测试",
+        cat: ["habit"],
+        zones: ["启蒙"],
+        minAge: 12,
+        maxAge: 72,
+      },
+      resolveVideos: true,
+      skipDuplicates: false,
+    },
+  });
+  assert.equal(r.status, 200, JSON.stringify(r.json));
+  assert.equal(r.json.data.created, 3);
+  assert.equal(r.json.data.failed, 0);
+
+  const list = await req(
+    `/api/episodes?collectionId=${encodeURIComponent(r.json.data.collection.id)}`
+  );
+  const eps = list.json.data.sort((a, b) => a.no - b.no);
+  assert.deepEqual(eps.map((e) => e.no), [2, 3, 60]);
+  assert.deepEqual(eps.map((e) => e.title), ["丹尼尔的野餐", "丹尼尔参观学校", "沙滩安全"]);
+  for (const ep of eps) {
+    assert.equal(ep.duration, 738);
+    assert.ok(ep.videoStream);
+    const res = await fetch(`${base}/api/video/${ep.id}`);
+    assert.equal(res.status, 200);
+    await res.body?.cancel().catch(() => {});
+  }
+});
+
+test("B站 playurl 触发 -412 风控后刷新 Cookie 重试成功", async () => {
+  const headers = { ...adminHeaders(), "X-Forwarded-For": "127.0.0.13" };
+  const prime = await fetch(`${biliMockBase}/__bili/fail-once`);
+  assert.equal(prime.status, 200);
+  const r = await req("/api/import/bulk", {
+    method: "POST",
+    headers,
+    body: {
+      mode: "lines",
+      raw: "https://www.bilibili.com/video/BV1gJkHYZEbp/?p=1",
+      newCollection: {
+        title: "B站风控重试测试",
+        cat: ["habit"],
+        zones: ["启蒙"],
+        minAge: 12,
+        maxAge: 72,
+      },
+      resolveVideos: true,
+      skipDuplicates: false,
+    },
+  });
+  assert.equal(r.status, 200, JSON.stringify(r.json));
+  assert.equal(r.json.data.created, 1);
+  assert.equal(r.json.data.failed, 0);
+  const list = await req(
+    `/api/episodes?collectionId=${encodeURIComponent(r.json.data.collection.id)}`
+  );
+  assert.equal(list.json.data[0].videoStream, `${biliMockBase}/bili/part-${BILI_PAGES[0].cid}.mp4`);
+});
+
+test("B站历史逐行裸标题分集：重新导入同链接自动回写标题/集号/时长", async () => {
+  const headers = { ...adminHeaders(), "X-Forwarded-For": "127.0.0.14" };
+  const col = await req("/api/collections", {
+    method: "POST",
+    headers,
+    body: {
+      title: "B站裸标题修复合集",
+      cat: ["habit"],
+      zones: ["启蒙"],
+      minAge: 12,
+      maxAge: 72,
+      playable: true,
+    },
+  });
+  assert.equal(col.status, 201);
+  const ep = await req("/api/episodes", {
+    method: "POST",
+    headers,
+    body: {
+      collectionId: col.json.data.id,
+      title: "?p=1",
+      no: 1,
+      duration: 180,
+      videoUrl: "https://www.bilibili.com/video/BV1gJkHYZEbp/?p=1",
+      videoKind: "page",
+      videoPlatform: "bilibili",
+      playable: true,
+    },
+  });
+  assert.equal(ep.status, 201);
+
+  const r = await req("/api/import/bulk", {
+    method: "POST",
+    headers,
+    body: {
+      mode: "lines",
+      raw: "https://www.bilibili.com/video/BV1gJkHYZEbp/?p=1",
+      collectionId: col.json.data.id,
+      resolveVideos: true,
+    },
+  });
+  assert.equal(r.status, 200, JSON.stringify(r.json));
+  assert.equal(r.json.data.created, 0);
+  assert.equal(r.json.data.skipped, 1);
+
+  const after = await req(
+    `/api/episodes?collectionId=${encodeURIComponent(col.json.data.id)}`
+  );
+  assert.equal(after.json.data.length, 1);
+  assert.equal(after.json.data[0].title, "丹尼尔的野餐");
+  assert.equal(after.json.data[0].no, 2);
+  assert.equal(after.json.data[0].duration, 738);
+  // 历史空视频源分集在播放时自动解析并回写
+  const play = await fetch(`${base}/api/video/${after.json.data[0].id}`);
+  assert.equal(play.status, 200);
+  await play.body?.cancel().catch(() => {});
+  const played = await req(
+    `/api/episodes?collectionId=${encodeURIComponent(col.json.data.id)}`
+  );
+  assert.ok(played.json.data[0].videoStream);
 });
 
 test("B站历史 embed 条目也走服务端直链代理，不返回 415 或回退跨域内嵌", async () => {

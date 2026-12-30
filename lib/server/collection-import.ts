@@ -15,6 +15,7 @@ import {
   buildWrapperLink,
   extractCollectionEpisodes,
   isBilibiliHost,
+  isBilibiliVideoUrl,
   isExpandablePageUrl,
   normalizeBulkUrl,
   parseBulkTitle,
@@ -29,6 +30,7 @@ import {
   fetchHtmlDocumentDetail,
   followLinkRedirects,
   parseMacPlayerPage,
+  type BilibiliView,
   type MacPlayerPageInfo,
 } from "@/lib/server/video-source";
 
@@ -173,6 +175,64 @@ async function expandBilibiliVideo(inputUrl: string): Promise<ExpandedCollection
     coverUrl,
     items,
   };
+}
+
+/**
+ * 逐行粘贴同一 B 站视频的 ?p=N 链接时，用一次视频信息接口补全每集的
+ * 分集标题、原始集号、剧名、首帧封面与时长，避免出现「?p=1」这类裸标题。
+ * 手工填写的非裸标题予以保留，仅补齐封面/时长等元数据。
+ */
+export async function enrichBilibiliPartItems(
+  items: ParsedImportItem[]
+): Promise<ParsedImportItem[]> {
+  const groups = new Map<string, Array<{ idx: number; page: number }>>();
+  items.forEach((item, idx) => {
+    if (!isBilibiliVideoUrl(item.url)) return;
+    const { bvid, avid } = bilibiliIdFromUrl(item.url);
+    const key = bvid || avid;
+    if (!key) return;
+    const m = item.url.match(/[?&]p=(\d+)/);
+    const page = m ? Number(m[1]) : 1;
+    const refs = groups.get(key) || [];
+    refs.push({ idx, page });
+    groups.set(key, refs);
+  });
+  if (groups.size === 0) return items;
+
+  const out = [...items];
+  for (const [key, refs] of groups) {
+    let view: BilibiliView | null = null;
+    try {
+      view = await fetchBilibiliView(
+        key.startsWith("BV") ? { bvid: key } : { aid: key }
+      );
+    } catch {
+      view = null;
+    }
+    if (!view || view.pages.length === 0) continue;
+    const series = bilibiliSeriesOf(view.title);
+    const coverUrl = httpsCover(view.pic);
+    for (const { idx, page } of refs) {
+      const p = view.pages.find((x) => x.page === page);
+      if (!p) continue;
+      const cur = out[idx];
+      const parsed = parseBilibiliPart(p.part, page, series);
+      const durationSec =
+        p.duration > 0 && p.duration < 24 * 3600 ? Math.round(p.duration) : undefined;
+      const bareTitle = /^\??p\s*=\s*\d+$/i.test(cur.title.trim()) || !cur.title.trim();
+      out[idx] = {
+        ...cur,
+        title: bareTitle ? parsed.title : cur.title,
+        fullTitle: bareTitle ? parsed.fullTitle : cur.fullTitle || parsed.fullTitle,
+        series: cur.series || series,
+        no: cur.no ?? parsed.no,
+        coverUrl: httpsCover(p.firstFrame) || cur.coverUrl || coverUrl,
+        platform: "bilibili",
+        ...(durationSec ? { durationSec } : {}),
+      };
+    }
+  }
+  return out;
 }
 
 function buildEpisodeItem(opts: {

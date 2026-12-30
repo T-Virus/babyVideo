@@ -9,6 +9,7 @@ import {
   createCollection,
   getCollection,
   listEpisodes,
+  updateEpisode,
 } from "@/lib/server/db";
 import {
   assignBulkImportNumbers,
@@ -24,13 +25,17 @@ import {
   type BulkImportDetail,
   type ParsedImportItem,
 } from "@/lib/bulk-import";
-import { expandCollectionPage, expandCollectionPages } from "@/lib/server/collection-import";
+import {
+  enrichBilibiliPartItems,
+  expandCollectionPage,
+  expandCollectionPages,
+} from "@/lib/server/collection-import";
 import {
   createBulkImportJob,
   getBulkImportJob,
   runBulkImport,
 } from "@/lib/server/bulk-import-jobs";
-import type { Collection } from "@/lib/data";
+import type { Collection, Episode } from "@/lib/data";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -102,6 +107,8 @@ export async function POST(req: Request) {
     }
   }
   if (items.length === 0) return fail("未识别到有效视频链接，请检查粘贴内容");
+  // 逐行粘贴多个 B 站分P链接时，按一次视频信息补全标题/集号/封面/时长
+  items = await enrichBilibiliPartItems(items);
   if (items.length > BULK_IMPORT_MAX_ITEMS) {
     return fail(`单次最多导入 ${BULK_IMPORT_MAX_ITEMS} 条`);
   }
@@ -148,6 +155,22 @@ export async function POST(req: Request) {
           reason: "已存在相同视频链接",
         });
       }
+    }
+    // 历史逐行导入可能留下标题为「?p=N」的 B 站裸条目：用补全后的元数据回写，
+    // 这样重新粘贴原链接导入即可修复旧数据，无需先删除合集
+    const byUrl = new Map(
+      allEpisodes.filter((e) => e.videoUrl).map((e) => [e.videoUrl as string, e])
+    );
+    for (const item of numberedItems) {
+      if (item.platform !== "bilibili") continue;
+      const old = byUrl.get(item.url);
+      if (!old || !/^\??p\s*=\s*\d+$/i.test(old.title.trim())) continue;
+      const patch: Partial<Episode> = {};
+      if (item.title && !/^\??p\s*=\s*\d+$/i.test(item.title.trim())) patch.title = item.title;
+      if (item.no != null) patch.no = item.no;
+      if (item.durationSec && item.durationSec > 0) patch.duration = item.durationSec;
+      if (item.coverUrl && !old.cover) patch.cover = item.coverUrl;
+      if (Object.keys(patch).length > 0) updateEpisode(old.id, patch);
     }
   }
 

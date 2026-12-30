@@ -572,28 +572,104 @@ export async function downloadCover(coverUrl: string, referer: string): Promise<
 
 // ---------- 各平台解析 ----------
 
-async function biliJson(url: string): Promise<Record<string, unknown> | null> {
+// ---------- B 站匿名风控 Cookie / 轻量节流 ----------
+// 云主机出口 IP 无 Cookie 高频请求 api.bilibili.com 容易触发 -412 风控：
+// 1) 先访问 B 站首页取匿名 buvid3 / b_nut / b_lsid 并缓存；
+// 2) 单进程内串行化 B 站 API 请求并加最小间隔，避免批量导入时 6 并发直接打爆限流；
+// 3) 遇到 -412 / 412 / 429 时刷新 Cookie 退避重试一次。
+
+interface BiliCookieState {
+  value: string;
+  at: number;
+}
+let biliCookie: BiliCookieState = { value: "", at: 0 };
+const BILI_COOKIE_TTL_MS = 30 * 60 * 1000;
+let biliQueue: Promise<void> = Promise.resolve();
+let biliLastAt = 0;
+const BILI_MIN_GAP_MS = 120;
+
+function isLiveBiliApi(): boolean {
+  return BILIBILI_API_BASE === DEFAULT_BILIBILI_API_BASE;
+}
+
+async function ensureBiliCookie(): Promise<string> {
+  if (!isLiveBiliApi()) return "";
+  const now = Date.now();
+  if (biliCookie.value && now - biliCookie.at < BILI_COOKIE_TTL_MS) return biliCookie.value;
   try {
-    const res = await fetchWithTimeout(
-      url,
-      {
-        headers: baseHeaders({
-          Referer: "https://www.bilibili.com/",
-          Origin: "https://www.bilibili.com",
-          Accept: "application/json, text/plain, */*",
-        }),
-      },
-      8000
-    );
-    if (!res.ok) {
-      await res.body?.cancel().catch(() => {});
+    const res = await fetchWithTimeout("https://www.bilibili.com/", { headers: baseHeaders() }, 6000);
+    const rawSetCookie =
+      typeof res.headers.getSetCookie === "function"
+        ? res.headers.getSetCookie()
+        : [res.headers.get("set-cookie") || ""];
+    const parts = rawSetCookie
+      .map((line) => String(line || "").split(";")[0].trim())
+      .filter((kv) => /^(buvid3|buvid4|b_nut|b_lsid)=/i.test(kv));
+    await res.body?.cancel().catch(() => {});
+    if (parts.length > 0) {
+      biliCookie = { value: parts.join("; "), at: now };
+      return biliCookie.value;
+    }
+  } catch {
+    /* 取不到 Cookie 时继续按无 Cookie 请求 */
+  }
+  return "";
+}
+
+async function biliThrottle(): Promise<void> {
+  if (!isLiveBiliApi()) return;
+  const prev = biliQueue;
+  let release!: () => void;
+  biliQueue = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await prev;
+  const wait = Math.max(0, biliLastAt + BILI_MIN_GAP_MS - Date.now());
+  if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait));
+  biliLastAt = Date.now();
+  release();
+}
+
+async function biliJson(url: string): Promise<Record<string, unknown> | null> {
+  for (let attempt = 0; attempt < 2; attempt++) {
+    if (attempt > 0) {
+      // 触发风控后刷新匿名 Cookie 并短退避
+      biliCookie = { value: "", at: 0 };
+      await new Promise((resolve) => setTimeout(resolve, 700));
+    }
+    await biliThrottle();
+    const cookie = await ensureBiliCookie();
+    try {
+      const res = await fetchWithTimeout(
+        url,
+        {
+          headers: baseHeaders({
+            Referer: "https://www.bilibili.com/",
+            Origin: "https://www.bilibili.com",
+            Accept: "application/json, text/plain, */*",
+            ...(cookie ? { Cookie: cookie } : {}),
+          }),
+        },
+        8000
+      );
+      if (!res.ok) {
+        await res.body?.cancel().catch(() => {});
+        console.warn(`[bili] upstream HTTP ${res.status}: ${new URL(url).pathname}`);
+        if ((res.status === 412 || res.status === 429) && attempt === 0) continue;
+        return null;
+      }
+      const json = (await res.json()) as { code?: number; message?: string; data?: Record<string, unknown> };
+      if (json && json.code === 0 && json.data) return json.data;
+      const code = json?.code ?? 0;
+      console.warn(`[bili] upstream code ${code} ${json?.message || ""}: ${new URL(url).pathname}`);
+      if ((code === -412 || code === -403 || code === -509) && attempt === 0) continue;
+      return null;
+    } catch (e) {
+      console.warn(`[bili] upstream error ${describeFetchError(e)}: ${new URL(url).pathname}`);
       return null;
     }
-    const json = (await res.json()) as { code?: number; data?: Record<string, unknown> };
-    return json && json.code === 0 && json.data ? json.data : null;
-  } catch {
-    return null;
   }
+  return null;
 }
 
 interface RawResolution {
@@ -632,10 +708,18 @@ export interface BilibiliView {
   pages: BilibiliViewPage[];
 }
 
+// 同一 BV 的多个分P在批量导入/播放时共用一份视频信息，避免 59 集重复请求 59 次 view
+const BILI_VIEW_CACHE_TTL_MS = 10 * 60 * 1000;
+const biliViewCache = new Map<string, { at: number; view: BilibiliView }>();
+
 /** 读取 B 站视频信息（含全部分P列表）；接口失败或非多P视频返回 null */
 export async function fetchBilibiliView(
   query: { bvid?: string; aid?: string }
 ): Promise<BilibiliView | null> {
+  const key = query.bvid ? `BV:${query.bvid}` : query.aid ? `AV:${query.aid}` : "";
+  if (!key) return null;
+  const hit = biliViewCache.get(key);
+  if (hit && Date.now() - hit.at < BILI_VIEW_CACHE_TTL_MS) return hit.view;
   const q = query.bvid
     ? `bvid=${encodeURIComponent(query.bvid)}`
     : query.aid
@@ -651,7 +735,7 @@ export async function fetchBilibiliView(
     duration: Number(p.duration || 0),
     firstFrame: upgradeBiliImage(String(p.first_frame || "")),
   }));
-  return {
+  const view: BilibiliView = {
     bvid: String(data.bvid || query.bvid || ""),
     aid: Number(data.aid || query.aid || 0),
     title: String(data.title || ""),
@@ -660,6 +744,9 @@ export async function fetchBilibiliView(
     duration: Number(data.duration || 0),
     pages,
   };
+  if (biliViewCache.size >= 60) biliViewCache.clear();
+  biliViewCache.set(key, { at: Date.now(), view });
+  return view;
 }
 
 async function resolveBilibili(hint: PlatformHint): Promise<RawResolution | null> {
@@ -694,6 +781,7 @@ async function resolveBilibili(hint: PlatformHint): Promise<RawResolution | null
     const paramSets = [
       `${queryBase}&fnval=1&fnver=0&fourk=0&platform=html5&high_quality=1`,
       `${queryBase}&fnval=0&fnver=0&fourk=0`,
+      `${queryBase}&fnval=1&fnver=0&fourk=0`,
     ];
     let stream = "";
     for (const params of paramSets) {

@@ -384,3 +384,9 @@ node <...>/@ohos/hvigor/bin/hvigor.js --no-daemon --mode module -p product=defau
 - 问题：`player.bilibili.com/player.html` 在第三方域名的 iframe 内加载 `mbplayer.html?bvid=...&ku=0&autoplay=1` 时会向父窗口写 `window.player`，触发 `Uncaught SecurityError: Blocked a frame with origin "https://www.bilibili.com" from accessing a cross-origin frame`，导致播放页无法播放。
 - 约定：B 站视频（含历史数据中 `videoKind=embed` 的条目）一律由服务端解析真实直链并经 `/api/video/<分集ID>` 代理输出；客户端不初始启用、也不失败回退到 `player.bilibili.com` 内嵌播放器。直链带 `deadline` 时效签名，临近过期时服务端直接回源重解析并回写 `videoKind=page` / `videoStream`，失败时展示重试提示而非黑屏 iframe。
 - 涉及：`lib/playback-source.ts`（`playbackPlan` 对 B 站豁免 embed 与回退）、`lib/server/video-playback.ts`（B 站 embed 豁免 415、签名过期预判、回写 `videoKind=page`）、`lib/server/video-source.ts`（playurl 双参数回退）、Android `ui/PlayerScreen.kt`、Harmony `view/PlayerView.ets`、测试 `tests/playback-source.test.mjs` 与 `tests/api.test.mjs`。
+
+### 2026-12-30 B 站分P解析风控加固与逐行链接元数据补全
+- 问题：逐行粘贴 `https://www.bilibili.com/video/BV1gJkHYZEbp/?p=1..59` 导入后，线上 59 条仅 1 条拿到 `videoStream`，其余播放 `/api/video/<id>` 返回 502「暂时无法解析 B 站视频源」，且标题被写成 `?p=1` 等裸文本。
+- 根因：云主机出口 IP 无匿名 Cookie 高频请求 `api.bilibili.com` 易触发 `-412` 风控；逐行导入 6 并发下每条重复请求 1 次 view + 1 次 playurl（共 118 次）。
+- 方案：服务端访问 B 站首页获取并缓存匿名 `buvid3`/`b_nut`/`b_lsid` 风控 Cookie；B 站 API 单进程串行化 + 120ms 最小间隔，遇 `-412`/`412`/`429` 刷新 Cookie 退避重试一次，playurl 增加第三套参数兜底；同一 BV 的 view 结果缓存 10 分钟；逐行导入多同 BV 分P链接时按一次 view 补全标题/集号/剧名/首帧封面/时长，重新导入同链接还会自动回写历史 `?p=N` 裸标题记录；播放代理 502 时再回源重解析一次并回写。
+- 涉及：`lib/server/video-source.ts`、`lib/server/collection-import.ts`（`enrichBilibiliPartItems`）、`app/api/import/bulk/route.ts`、`lib/server/video-playback.ts`、`tests/api.test.mjs`。
