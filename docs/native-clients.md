@@ -18,7 +18,7 @@ npm run start        # http://localhost:3000
 - 数据库与上传文件位于 `data/`（已 gitignore），首次启动自动建表，**不写入任何演示数据**，内容全部由后台上传导入。
 - 管理后台 `/admin` 上传的封面与视频，通过 `/api/media/...` 提供给原生端播放；后台填写的外链视频由服务端解析并统一以 `/api/video/<分集ID>` 代理输出，原生端与浏览器共用同一播放地址。
 - **后台授权密钥 + 家长中心访问密码（职责分离）**：未设置 `BABY_ADMIN_KEY` 时，首次启动自动生成 512-bit 复杂随机密钥（64 字节 → 86 字符 base64url）写入 `data/admin-key.txt`（权限 0600）；设置 `BABY_ADMIN_KEY` 可覆盖。粘贴到 `/admin` 或原生端调用 `/api/auth/login` 换取 7 天签名令牌（Web 写 HttpOnly Cookie，原生端保存后用 `X-Admin-Token`）；也可在写接口直接传 `X-Admin-Key: <授权密钥>`。该密钥拥有全部后台与观看设置权限（生日 / 每日与单次时长 / 慢节奏）。家长中心另设 6~32 位访问密码（scrypt 加盐哈希存 `data/parent-pin.txt`，连续错 5 次锁 5 分钟），可在宝宝端家长中心首次设置与自行修改；通过 `/api/parent-auth` 换取 12 小时门禁会话（HttpOnly Cookie `baby_parent` 或 `X-Parent-Token`，原生端独立保存为 `baby.parent.token`，令牌绑定当前密码摘要，改密后旧令牌立即失效）；**访问密码仅放行「进入家长中心」，不授予任何业务写权限**。宝宝端所有跳转入口（家长中心、修改生日、管理后台）均需访问密码解锁；忘记访问密码时可在门禁内凭后台授权密钥直接重设，或在 `/admin` 重设/关闭。
-- **AI 攻击拦截**：`proxy.ts` + `lib/server/ai-guard.ts` 在所有页面与 API 前拦截 AI/LLM 爬虫、漏洞扫描器 UA、常见探测路径（`.env`/`.git`/`wp-*`/`xmlrpc.php` 等），并按 IP 分级限流（读 600/分、写 120/分、登录 30/分）；返回 403/429 与 `X-Robots-Tag: noindex, nofollow`。浏览器与 Android/鸿蒙原生端不受影响，本机 curl 诊断放行。
+- **AI 攻击拦截**：`proxy.ts` + `lib/server/ai-guard.ts` 在所有页面与 API 前拦截 AI/LLM 爬虫、漏洞扫描器 UA、常见探测路径（`.env`/`.git`/`wp-*`/`xmlrpc.php` 等），并按 IP 分级限流（读 600/分、写 120/分、登录 30/分；已持后台授权密钥的写请求不受通用写限流约束）；返回 403/429 与 `X-Robots-Tag: noindex, nofollow`。浏览器与 Android/鸿蒙原生端不受影响，本机 curl 诊断放行（须 `Host` 与转发链均为回环地址，且可通过 `BABY_TRUST_LOCAL_DIAGNOSTICS=0` 关闭；伪造 `X-Forwarded-For` 不再抬高限流配额）。后台登录与家长门禁采用「来源桶 + 全局桶」双轨失败计数，单一来源错密不会误锁其他来源，轮换 IP 爆破仍会命中高阈值全局桶。外链解析与流代理恒拒绝云元数据 / 链路本地地址（169.254.0.0/16、fe80::/10、fc00::/7 等），公网部署可设 `BABY_BLOCK_PRIVATE_UPSTREAM=1` 一并拒绝回环与内网上游。
 
 ## 2. 接口契约（双端与 Web 共用）
 

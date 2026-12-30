@@ -146,31 +146,43 @@ export function verifyMediaSignature(payload: string, signature: string): boolea
 
 // ---------- 登录失败限流（进程内，阻止自动化脚本暴力试探） ----------
 // 安全要点：X-Forwarded-For / X-Real-IP 可由外部任意伪造，绝不能作为唯一限流键。
-// 采用「全局桶 + 来源桶」双轨计数：伪造来源 IP 仍会命中全局桶，无法绕过限流。
+// 采用「来源桶 + 全局桶」双轨计数：伪造来源 IP 仍会命中高阈值全局桶，无法绕过限流，
+// 且单个来源失败不会把其他正常来源一并锁定。
 
 const attempts = new Map<string, { count: number; resetAt: number }>();
 const MAX_TRACKED_KEYS = 2000;
+// 全局桶阈值高于单来源阈值：单来源失败仅锁该来源，跨来源轮换 IP 累积到阈值才全局锁定。
+const GLOBAL_KEY = "__global";
+const GLOBAL_MAX_FAILURES = MAX_FAILURES * 4;
+
+function sourceKey(req: Request): string {
+  const xff = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim();
+  const source = xff || req.headers.get("x-real-ip")?.trim() || "direct";
+  return `src:${source}`;
+}
 
 function clientKeys(req: Request): string[] {
-  const xff = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim();
-  const source = xff || req.headers.get("x-real-ip")?.trim() || "";
-  return source ? ["local", source] : ["local"];
+  return [sourceKey(req), GLOBAL_KEY];
+}
+
+function thresholdOf(key: string): number {
+  return key === GLOBAL_KEY ? GLOBAL_MAX_FAILURES : MAX_FAILURES;
 }
 
 function pruneExpired(now: number): void {
   if (attempts.size <= MAX_TRACKED_KEYS) return;
   for (const [k, v] of attempts) {
-    if (v.resetAt <= now) attempts.delete(k);
+    if (v.resetAt <= now && k !== GLOBAL_KEY) attempts.delete(k);
   }
   // 全部未过期时仍超限：丢弃最旧的来源桶，始终保留全局桶
   while (attempts.size > MAX_TRACKED_KEYS) {
     for (const k of attempts.keys()) {
-      if (k !== "local") {
+      if (k !== GLOBAL_KEY) {
         attempts.delete(k);
         break;
       }
     }
-    if (!attempts.has("local")) break;
+    if (!attempts.has(GLOBAL_KEY)) break;
   }
 }
 
@@ -178,7 +190,7 @@ export function loginThrottled(req: Request): boolean {
   const now = Date.now();
   return clientKeys(req).some((k) => {
     const rec = attempts.get(k);
-    return Boolean(rec && rec.resetAt > now && rec.count >= MAX_FAILURES);
+    return Boolean(rec && rec.resetAt > now && rec.count >= thresholdOf(k));
   });
 }
 
@@ -196,5 +208,6 @@ export function recordLoginFailure(req: Request): void {
 }
 
 export function clearLoginFailures(req: Request): void {
+  // 成功登录证明持有 512-bit 授权密钥，清除来源桶与全局桶的失败累计
   for (const k of clientKeys(req)) attempts.delete(k);
 }

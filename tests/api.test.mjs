@@ -1388,7 +1388,7 @@ test("家长中心访问密码：宝宝端设置/解锁/改密/后台重设与�
 
   // 正确密码换取门禁会话，后台会话仍为未授权
   const verify = await post({ action: "verify", pin: "246810" });
-  assert.equal(verify.status, 200);
+  assert.equal(verify.status, 200, JSON.stringify(verify.json));
   assert.equal(verify.json.data.authenticated, true);
   const session = await req("/api/auth/session");
   assert.equal(session.json.data.authenticated, false);
@@ -2208,4 +2208,95 @@ test("适用月龄由分区自动派生，新增 5 岁+ 成长分区", async () 
   assert.equal(boot.settings.zone, "成长");
   assert.equal(boot.settings.onceLimitSec, 25 * 60);
   assert.equal(boot.settings.dailyLimitSec, 60 * 60);
+});
+
+test("安全加固：伪造 XFF 回环头无法绕过脚本 UA / 写限流，云元数据地址被拒绝", async () => {
+  const http = await import("node:http");
+  const targetPort = new URL(base).port;
+  const rawGet = (headers) =>
+    new Promise((resolve, reject) => {
+      const rq = http.request(
+        {
+          hostname: "127.0.0.1",
+          port: targetPort,
+          path: "/api/bootstrap",
+          method: "GET",
+          headers,
+        },
+        (rs) => {
+          let body = "";
+          rs.on("data", (c) => (body += c));
+          rs.on("end", () => resolve({ status: rs.statusCode, body }));
+        }
+      );
+      rq.on("error", reject);
+      rq.end();
+    });
+
+  // 外部来源同时伪造 X-Forwarded-For: 127.0.0.1 与 curl UA，仍应被脚本拦截
+  const spoofed = await rawGet({
+    Host: `family.example.com:${targetPort}`,
+    "X-Forwarded-For": "127.0.0.1",
+    "User-Agent": "curl/8.7.1",
+  });
+  assert.equal(spoofed.status, 403);
+
+  // 云元数据 / 链路本地 SSRF 防护
+  const ssrf = await req("/api/video/resolve", {
+    method: "POST",
+    headers: adminHeaders(),
+    body: { url: "http://169.254.169.254/latest/meta-data/" },
+  });
+  assert.equal(ssrf.status, 400);
+  assert.ok(ssrf.json.error && !ssrf.json.error.includes("169.254"));
+});
+
+test("安全加固：家长门禁轮换 XFF 仍被全局桶锁定", async () => {
+  const post = (body, headers = {}) =>
+    req("/api/parent-auth", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...headers },
+      body,
+    });
+  assert.equal((await post({ action: "setup", pin: "654321" })).status, 200);
+  // 跨来源累计 20 次失败后触发全局锁定，伪造 XFF 轮换无法绕过
+  for (let i = 0; i < 20; i++) {
+    const r = await post({ action: "verify", pin: "000000" }, { "X-Forwarded-For": `198.51.100.${i + 1}` });
+    assert.equal(r.status, 401, `第 ${i + 1} 次跨来源错误应 401`);
+  }
+  const locked = await post({ action: "verify", pin: "654321" }, { "X-Forwarded-For": "203.0.113.99" });
+  assert.equal(locked.status, 429);
+  assert.equal((await post({ action: "disable" }, adminHeaders())).status, 200);
+});
+
+test("安全加固：外部来源伪造回环 XFF 不抬高写限流配额", async () => {
+  const http = await import("node:http");
+  const targetPort = new URL(base).port;
+  const forgedPost = () =>
+    new Promise((resolve, reject) => {
+      const rq = http.request(
+        {
+          hostname: "127.0.0.1",
+          port: targetPort,
+          path: "/api/usage",
+          method: "POST",
+          headers: {
+            Host: `family.example.com:${targetPort}`,
+            "X-Forwarded-For": "127.0.0.1",
+            "User-Agent": "babyvideo-api-test",
+            "Content-Type": "application/json",
+            "Content-Length": Buffer.byteLength('{"sec":0}'),
+          },
+        },
+        (rs) => {
+          rs.resume();
+          rs.on("end", () => resolve(rs.statusCode));
+        }
+      );
+      rq.on("error", reject);
+      rq.end('{"sec":0}');
+    });
+  let lastStatus = 0;
+  for (let i = 0; i < 121; i++) lastStatus = await forgedPost();
+  assert.equal(lastStatus, 429);
 });

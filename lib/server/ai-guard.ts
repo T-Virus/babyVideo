@@ -5,6 +5,7 @@
 // ============================================================
 
 import { NextResponse } from "next/server";
+import { isAdmin } from "./auth";
 
 // AI / LLM 爬虫、抓取器与自动化攻击工具特征（大小写不敏感）
 const AI_BOT_UA =
@@ -21,21 +22,63 @@ const WINDOW_MS = 60_000;
 const READ_LIMIT = 600; // 每分钟每 IP 读请求（含静态页面、视频 Range 分片）
 const WRITE_LIMIT = 120; // 每分钟每 IP 写请求
 const LOGIN_LIMIT = 30; // 每分钟每 IP 登录尝试
+// 本机诊断与集成测试批量操作的放宽配额；仅当 Host 与整条转发链均为回环地址时生效
+const LOCAL_WRITE_LIMIT = 600;
+const LOCAL_LOGIN_LIMIT = 120;
 
 const buckets = new Map<string, { count: number; resetAt: number }>();
 
 function clientIp(req: Request): string {
+  // 取转发链最左端（原始客户端），Next 会在缺省时用 socket remoteAddress 填充
   const xff = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim();
   return xff || req.headers.get("x-real-ip")?.trim() || "127.0.0.1";
 }
 
 function isLoopback(ip: string): boolean {
-  return (
-    ip === "127.0.0.1" ||
-    ip === "::1" ||
-    ip === "::ffff:127.0.0.1" ||
-    ip.startsWith("127.")
-  );
+  const v = ip.replace(/^\[|\]$/g, "").replace(/^::ffff:/i, "");
+  return v === "127.0.0.1" || v === "::1" || /^127\./.test(v);
+}
+
+/**
+ * 本机诊断判定：只用于放行本机 curl / python 等脚本 UA。
+ * 不能仅凭 X-Forwarded-For 判定本机——该头可由外部客户端任意伪造，
+ * 因此同时要求 Host 指向回环地址，且整条转发链与 X-Real-IP 均为回环地址。
+ * 放宽的限流配额同样以此判定为前提，防止外部伪造回环地址抬高配额。
+ */
+function hostOf(value: string): string {
+  const first = value.split(",")[0]?.trim().toLowerCase() || "";
+  // [::1]:3000 → ::1；127.0.0.1:3000 → 127.0.0.1；localhost → localhost
+  if (first.startsWith("[")) {
+    const end = first.indexOf("]");
+    return end > 0 ? first.slice(1, end) : first.slice(1);
+  }
+  return first.split(":")[0];
+}
+
+function isLocalDiagnostic(req: Request): boolean {
+  if (process.env.BABY_TRUST_LOCAL_DIAGNOSTICS === "0") return false;
+  // Next 默认按监听主机名构造 req.url，不采信 Host；因此必须直接检查 Host / X-Forwarded-Host 头
+  const hostHeader = req.headers.get("host") || "";
+  const host = hostOf(hostHeader);
+  if (!host || (!isLoopback(host) && host !== "localhost")) return false;
+  const xfh = req.headers.get("x-forwarded-host") || "";
+  if (xfh) {
+    for (const part of xfh.split(",")) {
+      const h = hostOf(part);
+      if (h && !isLoopback(h) && h !== "localhost") return false;
+    }
+  }
+  const xff = req.headers.get("x-forwarded-for");
+  if (xff && xff.split(",").some((part) => !isLoopback(part.trim()))) return false;
+  const realIp = req.headers.get("x-real-ip")?.trim();
+  if (realIp && !isLoopback(realIp)) return false;
+  const forwarded = req.headers.get("forwarded") || "";
+  if (forwarded) {
+    for (const m of forwarded.matchAll(/for\s*=\s*"?([^";,\s]+)"?/gi)) {
+      if (!isLoopback(m[1])) return false;
+    }
+  }
+  return true;
 }
 
 function rateLimit(ip: string, limit: number): number | null {
@@ -78,8 +121,8 @@ export function guardRequest(req: Request): NextResponse | null {
   if (AI_BOT_UA.test(ua)) {
     return blocked("已拦截自动化 / AI 爬虫请求", 403);
   }
-  // 2) 非本机脚本客户端（本机 curl 诊断不受影响）
-  if (!isLoopback(ip) && SCRIPT_UA.test(ua)) {
+  // 2) 非本机脚本客户端（本机 curl 诊断不受影响；不接受伪造 XFF 绕过）
+  if (!isLocalDiagnostic(req) && SCRIPT_UA.test(ua)) {
     return blocked("已拦截自动化脚本请求", 403);
   }
   // 3) 漏洞探测路径与危险后缀
@@ -88,15 +131,22 @@ export function guardRequest(req: Request): NextResponse | null {
   }
 
   // 4) 按 IP 分级限流（阻拦 AI 驱动的高频枚举 / 爆破）
+  // 仅可信的本机诊断放宽配额；外部来源即使伪造 X-Forwarded-For: 127.0.0.1 也走严格阈值。
+  // 已持有 512-bit 授权密钥 / 有效签名会话的后台写请求不受通用写限流影响。
+  const local = isLocalDiagnostic(req);
   let retry: number | null = null;
+  let authenticatedAdmin = false;
   if (url.pathname === "/api/auth/login") {
-    retry = rateLimit(ip, LOGIN_LIMIT);
+    retry = rateLimit(ip, local ? LOCAL_LOGIN_LIMIT : LOGIN_LIMIT);
   } else if (url.pathname.startsWith("/api/")) {
     const method = req.method.toUpperCase();
     const isWrite = method === "POST" || method === "PATCH" || method === "PUT" || method === "DELETE";
-    retry = rateLimit(ip, isWrite ? WRITE_LIMIT : READ_LIMIT);
+    retry = rateLimit(ip, isWrite ? (local ? LOCAL_WRITE_LIMIT : WRITE_LIMIT) : READ_LIMIT);
+    if (retry !== null && isWrite) authenticatedAdmin = isAdmin(req);
   }
-  if (retry !== null) return blocked("请求过于频繁，请稍后重试", 429, retry);
+  if (retry !== null && !authenticatedAdmin) {
+    return blocked("请求过于频繁，请稍后重试", 429, retry);
+  }
 
   return null;
 }

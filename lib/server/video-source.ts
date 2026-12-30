@@ -44,6 +44,52 @@ const MAX_HTML_BYTES = 2 * 1024 * 1024;
 const MAX_PLAYLIST_BYTES = 2 * 1024 * 1024;
 const MAX_COVER_BYTES = 5 * 1024 * 1024;
 
+// SSRF 防护：云元数据地址与链路本地地址一律拒绝对外请求；
+// 设置 BABY_BLOCK_PRIVATE_UPSTREAM=1 后，同时拒绝回环与内网地址（面向公网部署）
+const BLOCK_PRIVATE_UPSTREAM = process.env.BABY_BLOCK_PRIVATE_UPSTREAM === "1";
+const METADATA_HOSTS = new Set([
+  "metadata.google.internal",
+  "metadata.goog",
+  "metadata.azure.internal",
+  "instance-data",
+]);
+
+function isUnsafeUpstreamHost(rawHost: string): boolean {
+  const host = rawHost.toLowerCase().replace(/^\[|\]$/g, "");
+  if (METADATA_HOSTS.has(host) || host.endsWith(".metadata.google.internal")) return true;
+  const bare = host.replace(/^::ffff:/i, "");
+  // IPv6 链路本地（fe80::/10）与唯一本地（fc00::/7）
+  if (/^fe[89ab][0-9a-f]:/i.test(bare) || /^f[cd][0-9a-f]{2}:/i.test(bare)) return true;
+  if (BLOCK_PRIVATE_UPSTREAM && (bare === "::1" || bare === "::")) return true;
+  const m = bare.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+  if (!m) return false;
+  const a = Number(m[1]);
+  const b = Number(m[2]);
+  // 169.254.0.0/16 包含 AWS/GCP/Azure 元数据服务 169.254.169.254，恒拒绝
+  if (a === 169 && b === 254) return true;
+  if (!BLOCK_PRIVATE_UPSTREAM) return false;
+  if (a === 10 || a === 127 || a === 0) return true;
+  if (a === 172 && b >= 16 && b <= 31) return true;
+  if (a === 192 && b === 168) return true;
+  if (a === 100 && b >= 64 && b <= 127) return true;
+  return false;
+}
+
+function assertSafeUpstream(rawUrl: string): void {
+  let u: URL;
+  try {
+    u = new URL(rawUrl);
+  } catch {
+    throw new VideoResolveError("目标地址不合法");
+  }
+  if (u.protocol !== "http:" && u.protocol !== "https:") {
+    throw new VideoResolveError("仅支持 http(s) 地址");
+  }
+  if (isUnsafeUpstreamHost(u.hostname)) {
+    throw new VideoResolveError("目标地址被安全策略拒绝");
+  }
+}
+
 function baseHeaders(extra: Record<string, string> = {}): Record<string, string> {
   return {
     "User-Agent": DESKTOP_UA,
@@ -71,6 +117,7 @@ function fetchWithTimeout(
   init: RequestInit = {},
   ms = 9000
 ): Promise<Response> {
+  assertSafeUpstream(url);
   return fetch(url, {
     redirect: "follow",
     ...init,
@@ -1788,8 +1835,19 @@ export async function proxyRemote(
   if (targetUrl.protocol !== "http:" && targetUrl.protocol !== "https:") {
     return new Response("Bad target", { status: 400 });
   }
+  if (isUnsafeUpstreamHost(targetUrl.hostname)) {
+    return new Response("Blocked target", { status: 403 });
+  }
 
-  const candidates = [target, ...cctvAlternateStreams(target)];
+  const candidates = [target, ...cctvAlternateStreams(target)].filter(
+    (c) => {
+      try {
+        return !isUnsafeUpstreamHost(new URL(c).hostname);
+      } catch {
+        return false;
+      }
+    }
+  );
   let lastError = "Upstream fetch failed";
   for (let i = 0; i < candidates.length; i++) {
     const candidate = candidates[i];

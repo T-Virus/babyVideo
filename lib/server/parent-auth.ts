@@ -3,7 +3,7 @@
 // - 密码仅允许 6~32 位，scrypt 加盐哈希后存入 data/parent-pin.txt（0600）
 // - 可在宝宝端家长中心首次设置与自行修改；忘记密码时由后台授权密钥重设/关闭
 // - 访问密码只放行「进入家长中心」，不授予任何业务写权限（改设置仍须后台授权密钥）
-// - 独立 Cookie / X-Parent-Token，失败 5 次锁定 5 分钟，防暴力试探
+// - 独立 Cookie / X-Parent-Token，同一来源失败 5 次锁定 5 分钟，跨来源累计 20 次全局锁定，防暴力试探
 // ============================================================
 
 import crypto from "node:crypto";
@@ -176,30 +176,43 @@ export function clearParentCookieHeader(): string {
 }
 
 // ---------- 密码试探限流 ----------
-// 与后台登录一致：全局桶 + 来源桶双轨计数，伪造 X-Forwarded-For 无法绕过锁定。
+// 与后台登录一致：来源桶 + 全局桶双轨计数，伪造 X-Forwarded-For 无法绕过锁定，
+// 但单个来源失败不会误锁其他来源。
 
 const attempts = new Map<string, { count: number; resetAt: number }>();
 const MAX_TRACKED_KEYS = 2000;
+// 全局桶仅用于阻止「伪造 X-Forwarded-For 轮换 IP」爆破：需跨来源累计更多失败才触发全局锁定。
+// 单来源失败只锁该来源，避免一个错误来源把其他正常用户一起锁在门外。
+const GLOBAL_KEY = "__global";
+const GLOBAL_MAX_FAILURES = MAX_FAILURES * 4;
+
+function sourceKey(req: Request): string {
+  const xff = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim();
+  const source = xff || req.headers.get("x-real-ip")?.trim() || "direct";
+  return `src:${source}`;
+}
 
 function clientKeys(req: Request): string[] {
-  const xff = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim();
-  const source = xff || req.headers.get("x-real-ip")?.trim() || "";
-  return source ? ["local", source] : ["local"];
+  return [sourceKey(req), GLOBAL_KEY];
+}
+
+function thresholdOf(key: string): number {
+  return key === GLOBAL_KEY ? GLOBAL_MAX_FAILURES : MAX_FAILURES;
 }
 
 function pruneExpired(now: number): void {
   if (attempts.size <= MAX_TRACKED_KEYS) return;
   for (const [k, v] of attempts) {
-    if (v.resetAt <= now) attempts.delete(k);
+    if (v.resetAt <= now && k !== GLOBAL_KEY) attempts.delete(k);
   }
   while (attempts.size > MAX_TRACKED_KEYS) {
     for (const k of attempts.keys()) {
-      if (k !== "local") {
+      if (k !== GLOBAL_KEY) {
         attempts.delete(k);
         break;
       }
     }
-    if (!attempts.has("local")) break;
+    if (!attempts.has(GLOBAL_KEY)) break;
   }
 }
 
@@ -208,7 +221,7 @@ export function parentPinLockSec(req: Request): number {
   let lock = 0;
   for (const k of clientKeys(req)) {
     const rec = attempts.get(k);
-    if (rec && rec.resetAt > now && rec.count >= MAX_FAILURES) {
+    if (rec && rec.resetAt > now && rec.count >= thresholdOf(k)) {
       lock = Math.max(lock, Math.ceil((rec.resetAt - now) / 1000));
     }
   }
@@ -233,5 +246,6 @@ export function recordParentPinFailure(req: Request): void {
 }
 
 export function clearParentPinFailures(req: Request): void {
+  // 成功验证 / 重设 / 关闭访问密码后清除来源桶与全局桶的失败累计
   for (const k of clientKeys(req)) attempts.delete(k);
 }

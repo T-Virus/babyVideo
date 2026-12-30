@@ -101,28 +101,11 @@ export async function POST(req: Request) {
     return fail(`单次最多导入 ${BULK_IMPORT_MAX_ITEMS} 条`);
   }
 
-  let collection: Collection | null = null;
   const isNewCollection = !(typeof body.collectionId === "string" && body.collectionId.trim());
+  let existingCollection: Collection | null = null;
   if (!isNewCollection) {
-    collection = getCollection((body.collectionId as string).trim());
-    if (!collection) return fail("目标合集不存在", 404);
-  } else {
-    const extra =
-      body.newCollection && typeof body.newCollection === "object" && !Array.isArray(body.newCollection)
-        ? (body.newCollection as Record<string, unknown>)
-        : {};
-    const inferredTitle = inferCollectionTitle(items) || "批量导入合集";
-    const built = parseCollectionInput({
-      ...extra,
-      title:
-        typeof extra.title === "string" && extra.title.trim()
-          ? extra.title.trim()
-          : inferredTitle,
-      source: "批量导入",
-      playable: true,
-    });
-    if (!built) return fail("合集参数不合法");
-    collection = createCollection(built);
+    existingCollection = getCollection((body.collectionId as string).trim());
+    if (!existingCollection) return fail("目标合集不存在", 404);
   }
 
   const resolveVideos = body.resolveVideos !== false;
@@ -134,9 +117,11 @@ export async function POST(req: Request) {
       .filter((u): u is string => Boolean(u))
   );
   // 缺少集数的条目按列表顺序自增；导入已有合集时接续该合集已有最大集数
-  const targetMaxNo = allEpisodes
-    .filter((e) => e.collectionId === collection!.id)
-    .reduce((max, e) => Math.max(max, e.no), 0);
+  const targetMaxNo = existingCollection
+    ? allEpisodes
+        .filter((e) => e.collectionId === existingCollection!.id)
+        .reduce((max, e) => Math.max(max, e.no), 0)
+    : 0;
   const numberedItems = assignBulkImportNumbers(items, targetMaxNo);
 
   const toImport = numberedItems.filter((item) => {
@@ -159,6 +144,28 @@ export async function POST(req: Request) {
         });
       }
     }
+  }
+
+  let collection: Collection;
+  if (existingCollection) {
+    collection = existingCollection;
+  } else {
+    const extra =
+      body.newCollection && typeof body.newCollection === "object" && !Array.isArray(body.newCollection)
+        ? (body.newCollection as Record<string, unknown>)
+        : {};
+    const inferredTitle = inferCollectionTitle(items) || "批量导入合集";
+    const built = parseCollectionInput({
+      ...extra,
+      title:
+        typeof extra.title === "string" && extra.title.trim()
+          ? extra.title.trim()
+          : inferredTitle,
+      source: "批量导入",
+      playable: true,
+    });
+    if (!built) return fail("合集参数不合法");
+    collection = createCollection(built);
   }
 
   const runOpts = {
