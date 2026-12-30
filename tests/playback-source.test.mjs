@@ -48,6 +48,19 @@ test("统一播放源：央视 HLS 分集在后台预览与儿童端得到相同
   assert.match(plan.fallbackSrc, /^https:\/\/hls\.cntv\.lxdns\.com\/.*main\.m3u8/);
 });
 
+test("统一播放源：videoUrl 含 .m3u8 的包装链接同样识别为 HLS（三端一致）", () => {
+  const plan = playbackPlan({
+    file: "/api/video/ep004",
+    videoKind: "page",
+    videoPlatform: "generic",
+    videoUrl: "https://p.dqplayer.top:8899/player/analysis.php?v=https://cdn.example.com/20221215/abc/index.m3u8",
+    videoStream: "https://cdn.example.com/20221215/abc/index.m3u8",
+  });
+  assert.equal(plan.src, "/api/video/ep004");
+  assert.equal(plan.kind, "hls");
+  assert.equal(plan.fallbackSrc, "https://cdn.example.com/20221215/abc/index.m3u8");
+});
+
 test("统一播放源：B 站即使标为 embed 也走服务端直链代理，不启用跨域内嵌", () => {
   const plan = playbackPlan({
     id: "ep003",

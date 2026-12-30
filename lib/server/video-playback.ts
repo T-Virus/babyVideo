@@ -36,6 +36,25 @@ function streamNearExpiry(raw: string, bufferSec = 180): boolean {
   }
 }
 
+/**
+ * 识别央视历史低清流：网宿 hls_url 只提供 480x270/450kbps 单码率，
+ * 或流地址直接落到 /450/ 子列表。命中时自动回源升级到 manifest 里的 720p 线路并回写。
+ */
+function isCctvLowQualityStream(raw: string, platform: string): boolean {
+  if (platform !== "cctv" || !raw) return false;
+  try {
+    const u = new URL(raw);
+    const host = u.hostname.toLowerCase();
+    const path = u.pathname.toLowerCase();
+    if (host === "hls.cntv.lxdns.com" && /\/asp\/hls\/(?:main|450)\//.test(path)) {
+      return true;
+    }
+    return /\/asp\/(?:hls|h5e|enc|enc2|hlsaudio)\/hls\/450\//.test(path);
+  } catch {
+    return false;
+  }
+}
+
 /** 播放器包装链接（如 dqplayer `?v=<m3u8>&next=<来源页>`）的来源页 Origin 作 Referer */
 function wrapperRefererOf(raw: string): string {
   try {
@@ -85,16 +104,32 @@ export async function handleEpisodeVideo(req: Request, id: string): Promise<Resp
     );
   };
 
+  const lowCctv = isCctvLowQualityStream(ep.videoStream || "", platform);
+
   if (kind === "direct" || kind === "hls") {
     // 平台/包装链接解析出的源保存在 videoStream，videoUrl 保留原始链接
     const stream = ep.videoStream || ep.videoUrl;
+    if (lowCctv) {
+      let hd = "";
+      try {
+        hd = await resolvePlaybackStream(ep.videoUrl, true);
+      } catch {
+        hd = "";
+      }
+      if (hd && hd !== stream && !isCctvLowQualityStream(hd, platform)) {
+        updateEpisode(ep.id, { videoStream: hd });
+        return proxyRemote(hd, req, refererFor(hd));
+      }
+    }
     return proxyRemote(stream, req, refererFor(stream));
   }
 
   // page / B 站 embed：优先使用已保存的视频源，避免每次播放都回源抓页面
   // （外站限流 / 改版 / 页面慢都会让播放直接失败或超过播放器加载超时）
   const saved =
-    !streamNearExpiry(ep.videoStream || "") && /^https?:\/\//i.test(ep.videoStream || "")
+    !lowCctv &&
+    !streamNearExpiry(ep.videoStream || "") &&
+    /^https?:\/\//i.test(ep.videoStream || "")
       ? ep.videoStream || ""
       : "";
   if (saved) {
@@ -116,7 +151,7 @@ export async function handleEpisodeVideo(req: Request, id: string): Promise<Resp
 
   let stream = "";
   try {
-    stream = await resolvePlaybackStream(ep.videoUrl);
+    stream = await resolvePlaybackStream(ep.videoUrl, lowCctv);
   } catch {
     stream = "";
   }

@@ -105,8 +105,24 @@ export function SourceVideo({
             tryPlay();
             return;
           }
-          const h = new Hls({ enableWorker: true });
-          h.on(Hls.Events.MANIFEST_PARSED, () => tryPlay());
+          // 不让 hls.js 按 video 元素尺寸压低档位；代理层已定档到最高清，避免小屏发糊
+          const h = new Hls({ enableWorker: true, capLevelToPlayerSize: false });
+          h.on(
+            Hls.Events.MANIFEST_PARSED,
+            (_evt: unknown, data: { levels?: Array<{ bitrate?: number }> }) => {
+              // 直连回退不经过服务端 master 定档，这里显式从最高码率档起播，
+              // 与服务端「只保留最高清变体」策略保持一致，避免小屏/ABR 先选低档发糊
+              const levels = data?.levels || [];
+              if (levels.length > 1) {
+                let best = 0;
+                for (let i = 1; i < levels.length; i++) {
+                  if ((levels[i].bitrate || 0) > (levels[best].bitrate || 0)) best = i;
+                }
+                if (best > 0) h.nextLevel = best;
+              }
+              tryPlay();
+            }
+          );
           h.on(Hls.Events.ERROR, (_evt: unknown, data: { fatal?: boolean }) => {
             if (data && data.fatal) {
               if (useFallback()) {

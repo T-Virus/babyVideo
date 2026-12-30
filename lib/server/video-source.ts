@@ -749,6 +749,18 @@ export async function fetchBilibiliView(
   return view;
 }
 
+const BILI_QUALITY_LABEL: Record<number, string> = {
+  16: "360P",
+  32: "480P",
+  64: "720P",
+  74: "720P60",
+  80: "1080P",
+  112: "1080P+",
+  116: "1080P60",
+  120: "4K",
+  127: "4K/高码率",
+};
+
 async function resolveBilibili(hint: PlatformHint): Promise<RawResolution | null> {
   if (hint.bangumi) {
     const kind = hint.bangumi.startsWith("ep") ? "ep_id" : "season_id";
@@ -776,21 +788,32 @@ async function resolveBilibili(hint: PlatformHint): Promise<RawResolution | null
     ? `https://player.bilibili.com/player.html?bvid=${encodeURIComponent(bvid)}&page=${p}&high_quality=1&danmaku=0&autoplay=0`
     : "";
   if (view && bvid && cid) {
-    // 优先 HTML5 MP4 直链；部分视频需退回 Web 端 playurl 才能拿到 durl
-    const queryBase = `bvid=${encodeURIComponent(bvid)}&cid=${cid}&qn=64`;
+    // 先按最高可得档位（qn=127）请求 MP4 直链，再按需退回 HTML5 / qn=64 兜底；
+    // 在返回 durl 的候选中按实际 quality 取最高档，老片源仍会回落到自身上限（如 qn=64）
+    const bili = `bvid=${encodeURIComponent(bvid)}&cid=${cid}`;
     const paramSets = [
-      `${queryBase}&fnval=1&fnver=0&fourk=0&platform=html5&high_quality=1`,
-      `${queryBase}&fnval=0&fnver=0&fourk=0`,
-      `${queryBase}&fnval=1&fnver=0&fourk=0`,
+      `${bili}&qn=127&fnval=0&fnver=0&fourk=1`,
+      `${bili}&qn=127&fnval=1&fnver=0&fourk=0&platform=html5&high_quality=1`,
+      `${bili}&qn=64&fnval=1&fnver=0&fourk=0&platform=html5&high_quality=1`,
+      `${bili}&qn=64&fnval=0&fnver=0&fourk=0`,
     ];
     let stream = "";
+    let bestQuality = -1;
     for (const params of paramSets) {
       const play = await biliJson(`${BILIBILI_API_BASE}/x/player/playurl?${params}`);
       const durl = Array.isArray(play?.durl) ? (play.durl as Record<string, unknown>[]) : [];
-      stream = String(durl[0]?.url || "");
-      if (stream) break;
+      const candidate = String(durl[0]?.url || "");
+      const quality = Number(play?.quality || 0);
+      if (candidate && quality > bestQuality) {
+        stream = candidate;
+        bestQuality = quality;
+      }
+      // 匿名 MP4 durl 的 quality 即当前账号可得最高档，拿到 720P 及以上即结束，
+      // 避免同一分集重复请求 playurl 加重 B 站 -412 风控
+      if (bestQuality >= 64) break;
     }
     if (stream) {
+      const label = BILI_QUALITY_LABEL[bestQuality] || (bestQuality > 0 ? `qn=${bestQuality}` : "");
       return {
         kind: "page",
         platform: "bilibili",
@@ -799,7 +822,9 @@ async function resolveBilibili(hint: PlatformHint): Promise<RawResolution | null
         coverUrl: pic,
         embedUrl,
         streamUrl: stream,
-        note: "播放时实时解析 B 站视频源并代理输出，仅播放视频画面",
+        note: label
+          ? `已按最高可用清晰度（${label}）解析 B 站视频源并代理输出，仅播放视频画面`
+          : "播放时实时解析 B 站视频源并代理输出，仅播放视频画面",
       };
     }
   }
@@ -901,6 +926,73 @@ async function cctvApiJson(url: string): Promise<Record<string, unknown> | null>
   }
 }
 
+interface HlsVariantQuality {
+  bandwidth: number;
+  width: number;
+  height: number;
+}
+
+/** 解析 HLS master playlist 的码率档位，按「像素面积 → 带宽」打分 */
+function parseHlsVariantQualities(text: string): HlsVariantQuality[] {
+  const out: HlsVariantQuality[] = [];
+  for (const line of text.split(/\r?\n/)) {
+    const t = line.trim();
+    if (!t.startsWith("#EXT-X-STREAM-INF:")) continue;
+    const attrs = t.slice("#EXT-X-STREAM-INF:".length);
+    const bandwidth = Number(attrs.match(/BANDWIDTH\s*=\s*(\d+)/i)?.[1] || 0);
+    const res = attrs.match(/RESOLUTION\s*=\s*(\d+)\s*x\s*(\d+)/i);
+    const width = Number(res?.[1] || 0);
+    const height = Number(res?.[2] || 0);
+    out.push({ bandwidth, width, height });
+  }
+  return out;
+}
+
+function hlsQualityScore(q: HlsVariantQuality): number {
+  return q.width * q.height * 100000 + q.bandwidth;
+}
+
+/** 取一组 HLS 线路中画质最高且当前可访问的那一路（央视不同 CDN 提供的码率档位不同） */
+async function bestHlsMaster(
+  candidates: string[],
+  referer = ""
+): Promise<{ url: string; best: HlsVariantQuality | null } | null> {
+  let fallback: { url: string; best: HlsVariantQuality | null } | null = null;
+  for (const candidate of candidates) {
+    try {
+      const ref = referer || `${new URL(candidate).origin}/`;
+      const res = await fetchWithTimeout(
+        candidate,
+        {
+          headers: baseHeaders({
+            Referer: ref,
+            Accept: "application/vnd.apple.mpegurl, application/x-mpegURL, */*",
+          }),
+        },
+        6000
+      );
+      if (!res.ok) {
+        await res.body?.cancel().catch(() => {});
+        continue;
+      }
+      const text = (await readLimited(res, MAX_PLAYLIST_BYTES)).toString("utf8");
+      if (!text.trimStart().startsWith("#EXTM3U")) continue;
+      const variants = parseHlsVariantQualities(text);
+      const best =
+        variants.length > 0
+          ? variants.reduce((a, b) => (hlsQualityScore(b) > hlsQualityScore(a) ? b : a))
+          : null;
+      if (!fallback) fallback = { url: candidate, best };
+      if (best && best.width >= 1280 && best.height >= 720) {
+        return { url: candidate, best };
+      }
+    } catch {
+      // 单条线路不可达时继续尝试下一条
+    }
+  }
+  return fallback;
+}
+
 async function resolveCctv(
   hint: PlatformHint,
   pageUrl: string
@@ -947,16 +1039,37 @@ async function resolveCctv(
       : {};
   const absolute = (v: unknown) =>
     typeof v === "string" ? absUrl(v, "https://tv.cctv.cn/") : "";
-  const stream =
-    absolute(info.hls_url) ||
-    absolute(manifest.hls_h5e_url) ||
-    absolute(manifest.hls_enc_url) ||
-    absolute(manifest.hls_audio_url) ||
-    absolute(video.url);
+  // 离线测试时把 manifest 中的上游地址也映射到模拟服务，避免测试直连真实 CDN
+  const testable = (v: unknown): string => {
+    const raw = absolute(v);
+    if (!raw || CCTV_API_BASE === DEFAULT_CCTV_API_BASE) return raw;
+    try {
+      const u = new URL(raw);
+      return `${CCTV_API_BASE}${u.pathname}${u.search}`;
+    } catch {
+      return raw;
+    }
+  };
+  // info.hls_url（网宿新线路）通常只给 480x270 单码率；manifest 各线路含 720p 多码率
+  const candidates = [
+    testable(manifest.hls_enc2_url),
+    testable(manifest.hls_h5e_url),
+    testable(manifest.hls_enc_url),
+    testable(manifest.hls_audio_url),
+    absolute(info.hls_url),
+    absolute(video.url),
+  ].filter((v, i, arr) => Boolean(v) && arr.indexOf(v) === i);
+  const chosen = await bestHlsMaster(candidates, "https://tv.cctv.cn/");
+  const stream = chosen?.url || candidates[0] || "";
   if (!stream) return null;
   const totalRaw = Number(video.totalLength || 0);
   const durationSec =
     Number.isFinite(totalRaw) && totalRaw > 0 ? Math.round(totalRaw) : null;
+  const quality = chosen?.best
+    ? chosen.best.width > 0 && chosen.best.height > 0
+      ? `${chosen.best.width}×${chosen.best.height}`
+      : `${Math.round(chosen.best.bandwidth / 1000)}kbps`
+    : "";
   return {
     kind: "hls",
     platform: "cctv",
@@ -964,7 +1077,9 @@ async function resolveCctv(
     durationSec,
     coverUrl: absolute(info.image),
     streamUrl: stream,
-    note: "已从央视网视频信息接口解析出 HLS 源，播放时由服务端代理输出",
+    note: quality
+      ? `已从央视网视频信息接口解析出 ${quality} 高清 HLS 源，播放时仅输出最高清码率并由服务端代理`
+      : "已从央视网视频信息接口解析出 HLS 源，播放时由服务端代理输出",
   };
 }
 
@@ -1892,8 +2007,40 @@ function guessContentType(url: string, ct: string): string {
   return map[ext] || "application/octet-stream";
 }
 
+/**
+ * HLS master playlist 定档：只保留分辨率/带宽最高的一路变体，避免
+ * hls.js 的 capLevelToPlayerSize、ExoPlayer/AVPlayer 初始 ABR 先选 270p 再缓慢爬升，
+ * 导致儿童内容前几秒明显发糊。设置 BABY_HLS_KEEP_ALL_VARIANTS=1 可恢复保留全部档位。
+ */
+function selectBestHlsVariant(text: string): string {
+  if (process.env.BABY_HLS_KEEP_ALL_VARIANTS === "1") return text;
+  const lines = text.split(/\r?\n/);
+  const blocks: { start: number; end: number; score: number }[] = [];
+  for (let i = 0; i < lines.length; i++) {
+    const t = lines[i].trim();
+    if (!t.startsWith("#EXT-X-STREAM-INF:")) continue;
+    let j = i + 1;
+    while (j < lines.length && (!lines[j].trim() || lines[j].trim().startsWith("#"))) j++;
+    if (j >= lines.length) break;
+    const attrs = t.slice("#EXT-X-STREAM-INF:".length);
+    const bandwidth = Number(attrs.match(/BANDWIDTH\s*=\s*(\d+)/i)?.[1] || 0);
+    const res = attrs.match(/RESOLUTION\s*=\s*(\d+)\s*x\s*(\d+)/i);
+    const score = Number(res?.[1] || 0) * Number(res?.[2] || 0) * 100000 + bandwidth;
+    blocks.push({ start: i, end: j, score });
+    i = j;
+  }
+  if (blocks.length <= 1) return text;
+  const best = blocks.reduce((a, b) => (b.score > a.score ? b : a));
+  const drop = new Set<number>();
+  for (const b of blocks) {
+    if (b === best) continue;
+    for (let k = b.start; k <= b.end; k++) drop.add(k);
+  }
+  return lines.filter((_, i) => !drop.has(i)).join("\n");
+}
+
 function rewritePlaylist(text: string, playlistUrl: string, referer: string): string {
-  return text
+  return selectBestHlsVariant(text)
     .split(/\r?\n/)
     .map((line) => {
       const t = line.trim();
@@ -1919,13 +2066,16 @@ const CCTV_CDN_HOSTS = new Set([
   "newcntv.qcloudcdn.com",
   "hls.cntv.lxdns.com",
   "dhls.cntv.qcloudcdn.com",
+  "dhls.cntv.kcdnvip.com",
   "dh5ws01.v.cntv.cn",
+  "dh5wswx02.v.cntv.cn",
   "dhls2.cntv.cdn20.com",
 ]);
 const CCTV_ALT_PREFIXES = [
-  "https://hls.cntv.lxdns.com/asp/hls/",
-  "https://dh5ws01.v.cntv.cn/asp/h5e/hls/",
   "https://dhls2.cntv.cdn20.com/asp/enc2/hls/",
+  "https://dh5wswx02.v.cntv.cn/asp/h5e/hls/",
+  "https://dhls.cntv.kcdnvip.com/asp/enc/hls/",
+  "https://hls.cntv.lxdns.com/asp/hls/",
   "https://dhls.cntv.qcloudcdn.com/asp/hlsaudio/hls/",
 ];
 
@@ -1938,7 +2088,8 @@ export function cctvAlternateStreams(target: string): string[] {
   }
   const custom = process.env.BABY_CCTV_ALTERNATE_BASES?.trim();
   if (!custom && !CCTV_CDN_HOSTS.has(u.hostname.toLowerCase())) return [];
-  const m = u.pathname.match(/\/asp\/hls\/(.+)$/i);
+  // 兼容旧路径 /asp/hls/<tail> 与新路径 /asp/(h5e|enc|enc2|hlsaudio)/hls/<tail>
+  const m = u.pathname.match(/\/asp\/(?:(?:h5e|enc|enc2|hlsaudio)\/hls|hls)\/(.+)$/i);
   if (!m || !/[0-9a-f]{32}/i.test(m[1])) return [];
   const tail = m[1];
   const prefixes = custom

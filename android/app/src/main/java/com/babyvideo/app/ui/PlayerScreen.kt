@@ -65,6 +65,7 @@ import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
 import androidx.media3.ui.PlayerView
 import com.babyvideo.app.BabyViewModel
 import com.babyvideo.app.data.CollectionItem
@@ -179,7 +180,14 @@ fun PlayerScreen(
     val directFallbackState = rememberUpdatedState(directFallback)
 
     val exo: ExoPlayer? = remember(episodeId, real) {
-        if (real) ExoPlayer.Builder(context).build() else null
+        if (real) {
+            // 多码率 HLS 优先最高支持码率，与服务端 master 定档及 Web / Harmony 端策略一致，
+            // 避免 ExoPlayer 按屏幕尺寸或网络估算从低档起播
+            val selector = DefaultTrackSelector(context).apply {
+                setParameters(buildUponParameters().setForceHighestSupportedBitrate(true))
+            }
+            ExoPlayer.Builder(context).setTrackSelector(selector).build()
+        } else null
     }
     val seekMax = if (real && mediaDurationSec > 0f) mediaDurationSec else duration.toFloat()
     val canSeek = !showEmbed && (real || duration > 0)
@@ -342,9 +350,11 @@ fun PlayerScreen(
             val src = if (useDirect) fallback else vm.absoluteUrl(episode.file)
             // 代理地址 /api/video/<id> 没有 .m3u8 后缀，ExoPlayer 仅凭 URL 推断会把 HLS 当成普通进度流；
             // 按分集类型/视频源显式指定 MIME，确保 HLS 走 HlsMediaSource，不再依赖直连回退
-            val isHls = useDirect || episode.videoKind == "hls" ||
+            val isHls = episode.videoKind == "hls" ||
                 episode.videoStream.contains(".m3u8", ignoreCase = true) ||
-                episode.file.contains(".m3u8", ignoreCase = true)
+                episode.file.contains(".m3u8", ignoreCase = true) ||
+                episode.videoUrl.contains(".m3u8", ignoreCase = true) ||
+                (useDirect && fallback.contains(".m3u8", ignoreCase = true))
             val itemBuilder = MediaItem.Builder().setUri(src)
             if (isHls) itemBuilder.setMimeType(MimeTypes.APPLICATION_M3U8)
             exo.setMediaItem(itemBuilder.build())

@@ -84,7 +84,8 @@ export function playbackPlan(
     kind === "hls" ||
     (kind === "page" && hasHlsHint(stream)) ||
     hasHlsHint(file) ||
-    hasHlsHint(fallbackSrc);
+    hasHlsHint(fallbackSrc) ||
+    hasHlsHint(episode?.videoUrl || "");
 
   return {
     hasSource: native || Boolean(embed),

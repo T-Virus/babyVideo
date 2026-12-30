@@ -21,6 +21,8 @@ let cctvMock = null;
 let cctvMockBase = "";
 let biliMockBase = "";
 let biliFailPlayUrlOnce = false;
+let biliHqCid = 0;
+let biliPlayUrlQns = [];
 let adminToken = "";
 
 // B 站分P离线模拟数据（对应真实链接 BV1gJkHYZEbp 的 59 集中的 3 集样本）
@@ -94,7 +96,33 @@ async function startCctvMock() {
         image: "https://p3.img.cntv.cn/fmspic/mock.jpg",
         video: { totalLength: isEp ? "261.72" : "5400" },
         hls_url: `${cctvMockBase}/hls/${isEp ? "ep" : "full"}/main.m3u8`,
+        // 真实央视响应：hls_url 仅 480x270，manifest 各线路含 720p 多码率
+        manifest: {
+          hls_enc2_url: `${cctvMockBase}/hls/hd/main.m3u8`,
+          hls_h5e_url: `${cctvMockBase}/hls/ep/main.m3u8`,
+          hls_enc_url: `${cctvMockBase}/hls/ep/main.m3u8`,
+          hls_audio_url: `${cctvMockBase}/hls/ep/main.m3u8`,
+        },
       }));
+      return;
+    }
+    if (p === "/hls/hd/main.m3u8") {
+      rs.setHeader("Content-Type", "application/x-mpegURL");
+      rs.end(
+        "#EXTM3U\n" +
+          "#EXT-X-STREAM-INF:BANDWIDTH=460800,RESOLUTION=480x270\n/hls/hd/450.m3u8\n" +
+          "#EXT-X-STREAM-INF:BANDWIDTH=2048000,RESOLUTION=1280x720\n/hls/hd/2000.m3u8\n"
+      );
+      return;
+    }
+    if (p === "/hls/hd/2000.m3u8") {
+      rs.setHeader("Content-Type", "application/x-mpegURL");
+      rs.end("#EXTM3U\n#EXT-X-VERSION:3\n#EXTINF:10.000000,\n2000.ts\n");
+      return;
+    }
+    if (p === "/hls/hd/2000.ts") {
+      rs.setHeader("Content-Type", "video/mp2t");
+      rs.end("CCTV-MOCK-HD-TS-DATA");
       return;
     }
     if (p === "/hls/ep/main.m3u8") {
@@ -231,20 +259,26 @@ async function startCctvMock() {
     }
     if (p === "/x/player/playurl") {
       const cid = u.searchParams.get("cid") || "";
+      biliPlayUrlQns.push(Number(u.searchParams.get("qn") || 0));
       rs.setHeader("Content-Type", "application/json; charset=utf-8");
       if (biliFailPlayUrlOnce) {
         biliFailPlayUrlOnce = false;
         rs.end(JSON.stringify({ code: -412, message: "请求被拦截" }));
         return;
       }
+      const hq = biliHqCid > 0 && Number(cid) === biliHqCid;
       rs.end(JSON.stringify({
         code: 0,
         message: "OK",
-        data: { durl: [{ order: 1, url: `${cctvMockBase}/bili/part-${cid}.mp4`, size: 1024 }] },
+        data: {
+          quality: hq ? 80 : 64,
+          format: hq ? "mp41180" : "mp4720",
+          durl: [{ order: 1, url: `${cctvMockBase}/bili/part-${cid}${hq ? "-hq" : ""}.mp4`, size: 1024 }],
+        },
       }));
       return;
     }
-    if (/^\/bili\/part-\d+\.mp4$/.test(p)) {
+    if (/^\/bili\/part-\d+(?:-hq)?\.mp4$/.test(p)) {
       rs.setHeader("Content-Type", "video/mp4");
       rs.end(Buffer.from("000000186674797069736f6d", "hex"));
       return;
@@ -1169,7 +1203,9 @@ test("央视网页面识别分集 GUID 并解析 HLS 源，播放代理改写分
   // 必须取 var guid（分集），而不是 parentGuid（整期节目）
   assert.equal(resolved.json.data.title, "《瑞奇宝宝5》 第1集 谦让");
   assert.equal(resolved.json.data.durationSec, 262);
-  assert.equal(resolved.json.data.streamUrl, `${cctvMockBase}/hls/ep/main.m3u8`);
+  // 必须选 manifest 中的 720p 多码率线路，而不是 hls_url 的 480x270 单码率
+  assert.equal(resolved.json.data.streamUrl, `${cctvMockBase}/hls/hd/main.m3u8`);
+  assert.match(resolved.json.data.note || "", /1280×720/);
   assert.equal(resolved.json.data.coverUrl, "https://p3.img.cntv.cn/fmspic/mock.jpg");
 
   const col = await req("/api/collections", {
@@ -1202,6 +1238,10 @@ test("央视网页面识别分集 GUID 并解析 HLS 源，播放代理改写分
   assert.match(mainPlay.headers.get("content-type") || "", /mpegurl/i);
   const mainText = await mainPlay.text();
   assert.ok(mainText.includes("#EXTM3U"));
+  // master 只保留最高清 1280x720 变体，避免 ABR 从 270p 起播
+  assert.equal(mainText.split("#EXT-X-STREAM-INF:").length - 1, 1);
+  assert.match(mainText, /RESOLUTION=1280x720/);
+  assert.doesNotMatch(mainText, /RESOLUTION=480x270/);
   const variantLine = mainText.split(/\r?\n/).find((l) => l.includes("/api/video/stream?"));
   assert.ok(variantLine);
   const variantRes = await fetch(base + variantLine);
@@ -1211,7 +1251,7 @@ test("央视网页面识别分集 GUID 并解析 HLS 源，播放代理改写分
   assert.ok(segLine);
   const segRes = await fetch(base + segLine);
   assert.equal(segRes.status, 200);
-  assert.equal(await segRes.text(), "CCTV-MOCK-TS-DATA");
+  assert.equal(await segRes.text(), "CCTV-MOCK-HD-TS-DATA");
 
   // 链接直接带 guid 时无需抓页面
   const withGuid = await req("/api/video/resolve", {
@@ -1291,6 +1331,48 @@ test("央视主 CDN 返回 403 时自动切换备用线路，三端代理链路�
   const seg = await fetch(base + segLine, { headers: { Range: "bytes=0-1023" } });
   assert.equal(seg.status, 200);
   assert.equal(await seg.text(), "CCTV-MOCK-TS-DATA");
+});
+
+test("央视历史低清 HLS 分集播放时自动升级到 720p 并回写", async () => {
+  const GUID = "a7fe00a8a54f492a8f0598c020fa7f7f";
+  const col = await req("/api/collections", {
+    method: "POST",
+    headers: adminHeaders(),
+    body: { title: "央视高清升级合集", minAge: 0, maxAge: 144, zones: ["启蒙", "探索", "进阶"] },
+  });
+  assert.equal(col.status, 201);
+  const ep = await req("/api/episodes", {
+    method: "POST",
+    headers: adminHeaders(),
+    body: {
+      collectionId: col.json.data.id,
+      title: "历史低清央视分集",
+      duration: 262,
+      playable: true,
+      videoUrl: "https://tv.cctv.cn/2026/01/10/VIDExWQrtbh20lidtjtB5y2p260110.shtml",
+      videoKind: "hls",
+      videoPlatform: "cctv",
+      videoStream: `https://hls.cntv.lxdns.com/asp/hls/main/0303000a/3/default/${GUID}/main.m3u8?maxbr=2048`,
+    },
+  });
+  assert.equal(ep.status, 201);
+
+  const main = await fetch(`${base}/api/video/${ep.json.data.id}`);
+  assert.equal(main.status, 200, await main.clone().text());
+  const mainText = await main.text();
+  assert.match(mainText, /RESOLUTION=1280x720/);
+  const variantLine = mainText.split(/\r?\n/).find((l) => l.includes("/api/video/stream?"));
+  assert.ok(variantLine);
+  const variant = await fetch(base + variantLine);
+  assert.equal(variant.status, 200);
+  const segLine = (await variant.text()).split(/\r?\n/).find((l) => l.includes("/api/video/stream?"));
+  assert.ok(segLine);
+  const seg = await fetch(base + segLine);
+  assert.equal(seg.status, 200);
+  assert.equal(await seg.text(), "CCTV-MOCK-HD-TS-DATA");
+
+  const list = await req(`/api/episodes?collectionId=${encodeURIComponent(col.json.data.id)}`);
+  assert.equal(list.json.data[0].videoStream, `${cctvMockBase}/hls/hd/main.m3u8`);
 });
 
 // ---------------- 删除合集级联清理分集 ----------------
@@ -2045,6 +2127,39 @@ test("B站 playurl 触发 -412 风控后刷新 Cookie 重试成功", async () =>
     `/api/episodes?collectionId=${encodeURIComponent(r.json.data.collection.id)}`
   );
   assert.equal(list.json.data[0].videoStream, `${biliMockBase}/bili/part-${BILI_PAGES[0].cid}.mp4`);
+});
+
+test("B站按最高可用清晰度请求 qn=127 并按实际 quality 择优，无高档时回落片源上限", async () => {
+  const headers = { ...adminHeaders(), "X-Forwarded-For": "127.0.0.15" };
+  biliPlayUrlQns = [];
+  biliHqCid = 0;
+  const low = await req("/api/video/resolve", {
+    method: "POST",
+    headers,
+    body: { url: "https://www.bilibili.com/video/BV1gJkHYZEbp/?p=1" },
+  });
+  assert.equal(low.status, 200, low.json.error);
+  assert.equal(low.json.data.kind, "page");
+  assert.equal(low.json.data.streamUrl, `${biliMockBase}/bili/part-${BILI_PAGES[0].cid}.mp4`);
+  assert.match(low.json.data.note || "", /720P/);
+  assert.deepEqual(biliPlayUrlQns, [127]);
+
+  biliPlayUrlQns = [];
+  biliHqCid = BILI_PAGES[0].cid;
+  try {
+    const hq = await req("/api/video/resolve", {
+      method: "POST",
+      headers,
+      body: { url: "https://www.bilibili.com/video/BV1gJkHYZEbp/?p=1" },
+    });
+    assert.equal(hq.status, 200, hq.json.error);
+    assert.equal(hq.json.data.streamUrl, `${biliMockBase}/bili/part-${BILI_PAGES[0].cid}-hq.mp4`);
+    assert.match(hq.json.data.note || "", /1080P/);
+    // qn=127 已拿到 1080P，直接结束，不多发 playurl 请求加重风控
+    assert.deepEqual(biliPlayUrlQns, [127]);
+  } finally {
+    biliHqCid = 0;
+  }
 });
 
 test("B站历史逐行裸标题分集：重新导入同链接自动回写标题/集号/时长", async () => {

@@ -259,9 +259,11 @@ export struct PlayerView {
   private isHlsSource(): boolean {
     const kind: string | undefined = this.episode.videoKind;
     const stream: string | undefined = this.episode.videoStream;
+    const url: string | undefined = this.episode.videoUrl;
     const file: string = this.episode.file;
     return kind === 'hls' ||
       (stream !== undefined && stream.toLowerCase().indexOf('.m3u8') >= 0) ||
+      (url !== undefined && url.toLowerCase().indexOf('.m3u8') >= 0) ||
       file.toLowerCase().indexOf('.m3u8') >= 0;
   }
 

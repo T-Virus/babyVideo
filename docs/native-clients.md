@@ -390,3 +390,15 @@ node <...>/@ohos/hvigor/bin/hvigor.js --no-daemon --mode module -p product=defau
 - 根因：云主机出口 IP 无匿名 Cookie 高频请求 `api.bilibili.com` 易触发 `-412` 风控；逐行导入 6 并发下每条重复请求 1 次 view + 1 次 playurl（共 118 次）。
 - 方案：服务端访问 B 站首页获取并缓存匿名 `buvid3`/`b_nut`/`b_lsid` 风控 Cookie；B 站 API 单进程串行化 + 120ms 最小间隔，遇 `-412`/`412`/`429` 刷新 Cookie 退避重试一次，playurl 增加第三套参数兜底；同一 BV 的 view 结果缓存 10 分钟；逐行导入多同 BV 分P链接时按一次 view 补全标题/集号/剧名/首帧封面/时长，重新导入同链接还会自动回写历史 `?p=N` 裸标题记录；播放代理 502 时再回源重解析一次并回写。
 - 涉及：`lib/server/video-source.ts`、`lib/server/collection-import.ts`（`enrichBilibiliPartItems`）、`app/api/import/bulk/route.ts`、`lib/server/video-playback.ts`、`tests/api.test.mjs`。
+
+### 2026-12-30 央视 / HLS 高清画质优化
+- 问题：`https://tv.cctv.cn/.../VIDExWQrtbh20lidtjtB5y2p260110.shtml` 等央视视频播放像素很低（480×270）。根因是 `getHttpVideoInfo.do` 返回的 `hls_url`（网宿新线路）只提供 450kbps / 480×270 单码率，而同一响应的 `manifest.hls_enc2_url` / `hls_h5e_url` / `hls_enc_url` / `hls_audio_url` 均含 450/850/1200/2000 四档（最高 1280×720）；原解析固定优先 `hls_url`，且多码率 master 会被客户端 ABR / capLevelToPlayerSize 从低档起播。
+- 方案：`resolveCctv` 改为探测全部候选 master 变体，优先选 1280×720 线路；服务端代理改写 HLS master 时只保留像素面积/带宽最高的一路变体（三端统一从第一帧即最高清，避免 ABR 爬升与发糊，可用 `BABY_HLS_KEEP_ALL_VARIANTS=1` 关闭）；扩展央视备用 CDN 线路正则与主机表以覆盖 enc2/h5e/enc/hlsaudio；历史已导入的低清央视分集（网宿 `main.m3u8` 或 `/450/` 子列表）在播放时自动回源升级并回写 `videoStream`，无需重新导入；Web hls.js 关闭 `capLevelToPlayerSize`。
+- 涉及：`lib/server/video-source.ts`（`parseHlsVariantQualities` / `bestHlsMaster` / `selectBestHlsVariant` / `resolveCctv` / `cctvAlternateStreams`）、`lib/server/video-playback.ts`（`isCctvLowQualityStream` 与自动升级）、`components/source-video.tsx`、`tests/api.test.mjs`。
+
+### 2026-12-30 全链路播放源最高画质优化（三端同步）
+- 实测三类片源：dqplayer `analysis.php?v=<m3u8>` 清单标 `1080x608/800kbps` 但实际 TS 为 1920×1080；B 站 `BV1gJkHYZEbp` 投稿名「高清 720P」但实际片源上限 960×540；央视 `hls_url` 480×270 而 manifest 含 1280×720。统一策略为「服务端按片源上限取最高档 + 三端播放器从最高码率起播」，不再被错误标签或 ABR 初始爬升拉低清晰度。
+- 服务端：`lib/server/video-source.ts` 的 `resolveBilibili` 将 playurl 请求从固定 `qn=64` 提升为 `qn=127` 优先，并按返回 `data.quality` 在多组参数中择优；拿到 `quality>=64` 即结束，避免加重 B 站 `-412` 风控；解析结果 `note` 标注实际清晰度档位（如 720P / 1080P）。`bestHlsMaster` 探测 Referer 由写死央视改为按候选 URL 自身 Origin（央视仍显式传 `https://tv.cctv.cn/`），通用 HLS 线路同样适用。
+- 三端播放器：Web `components/source-video.tsx` 在 hls.js `MANIFEST_PARSED` 后对多码率列表设 `nextLevel` 为最高码率档（覆盖直连回退绕过服务端定档的场景），保留 `capLevelToPlayerSize: false`；Android `ui/PlayerScreen.kt` 用 `DefaultTrackSelector` 开启 `setForceHighestSupportedBitrate(true)`，并修正 `useDirect` 时无条件把 MP4 直连也标记为 HLS MIME 的问题；Harmony `view/PlayerView.ets` 与 Web `lib/playback-source.ts`、Android 同步把 `videoUrl` 含 `.m3u8` 纳入 HLS 识别。
+- B 站历史已缓存流在签名临近过期或代理 502 时自动回源，按新 `qn=127` 策略刷新并回写；老片源仍回落到自身最高档。
+- 涉及：`lib/server/video-source.ts`、`components/source-video.tsx`、`lib/playback-source.ts`、Android `ui/PlayerScreen.kt`、Harmony `view/PlayerView.ets`、`tests/api.test.mjs`、`tests/playback-source.test.mjs`。
