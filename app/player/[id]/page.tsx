@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
-import { coverOf, fmtDuration, type Orientation } from "@/lib/data";
+import { coverOf, fmtDuration } from "@/lib/data";
 import { useContent } from "@/lib/content-context";
 import { useBaby } from "@/lib/baby-context";
 import { apiJson, apiRequest } from "@/lib/client-api";
@@ -24,7 +24,6 @@ import {
   IconEpisodes,
   IconExitFullscreen,
   IconFullscreen,
-  IconOrientation,
   IconPause,
   IconPlay,
   IconRetry,
@@ -69,7 +68,6 @@ export default function PlayerPage() {
   const [controlsVisible, setControlsVisible] = useState(true);
   const [showEpisodes, setShowEpisodes] = useState(false);
   const [sheetRange, setSheetRange] = useState(0);
-  const [orientation, setOrientation] = useState<Orientation>("landscape");
   const [mediaDuration, setMediaDuration] = useState(0);
   const [mediaReady, setMediaReady] = useState(false);
   const [buffering, setBuffering] = useState(false);
@@ -262,21 +260,12 @@ export default function PlayerPage() {
     setResumeHint("");
     // 平台内嵌需要一次点击才能带声音起播，初始显示播放按钮
     setPlaying(!(episode?.videoKind === "embed" && episode?.videoEmbed));
-    setOrientation(
-      episode?.orientation ?? collection?.orientation ?? "landscape"
-    );
     // 无真实视频源的模拟播放在这里直接提示续播；真实视频等元数据就绪跳转后再提示
     if (resumeSec > 0 && p && !p.src) {
       showResumeHint(`已从上次位置 ${fmtDuration(resumeSec)} 继续`);
     }
     resetSession();
-  }, [
-    episode?.id,
-    episode?.orientation,
-    collection?.orientation,
-    resetSession,
-    showResumeHint,
-  ]);
+  }, [episode?.id, resetSession, showResumeHint]);
 
   // 切到后台或息屏：立即暂停、停表并保存观看位置，回前台不自动续播
   useEffect(() => {
@@ -415,36 +404,11 @@ export default function PlayerPage() {
       const req = el.requestFullscreen || el.webkitRequestFullscreen;
       if (!req) throw new Error("Fullscreen API unavailable");
       await req.call(el);
-      try {
-        await (screen.orientation as ScreenOrientation & {
-          lock?: (o: string) => Promise<void>;
-        })?.lock?.(orientation === "portrait" ? "portrait" : "landscape");
-      } catch {
-        /* 浏览器不支持横屏/竖屏锁定时保持当前方向 */
-      }
     } catch {
       // 预览面板等 iframe 环境下若原生全屏被禁用，降级为铺满视口的沉浸全屏
       setCssFs(true);
     }
-  }, [orientation]);
-
-  const switchOrientation = useCallback(() => {
-    setOrientation((o) => (o === "landscape" ? "portrait" : "landscape"));
   }, []);
-
-  // 全屏中切换横竖屏时同步锁定屏幕方向
-  useEffect(() => {
-    if (!nativeFs) return;
-    try {
-      (screen.orientation as ScreenOrientation & {
-        lock?: (o: string) => Promise<void>;
-      })
-        ?.lock?.(orientation === "portrait" ? "portrait" : "landscape")
-        ?.catch?.(() => {});
-    } catch {
-      /* ignore */
-    }
-  }, [orientation, nativeFs]);
 
   const exitFullscreen = useCallback(() => {
     try {
@@ -565,7 +529,7 @@ export default function PlayerPage() {
     handleAutoNext,
   ]);
 
-  // 快捷键：空格 播放/暂停，F 全屏切换，R 横竖屏切换
+  // 快捷键：空格 播放/暂停，F 全屏切换
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (showEpisodes) return;
@@ -574,14 +538,11 @@ export default function PlayerPage() {
         togglePlay();
       } else if (e.key === "f" || e.key === "F") {
         toggleFullscreen();
-      } else if (e.key === "r" || e.key === "R") {
-        switchOrientation();
-        bumpControls();
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [togglePlay, toggleFullscreen, switchOrientation, bumpControls, showEpisodes]);
+  }, [togglePlay, toggleFullscreen, showEpisodes]);
 
   useEffect(() => () => exitFullscreen(), [exitFullscreen]);
 
@@ -773,11 +734,7 @@ export default function PlayerPage() {
                 <div className="absolute inset-0 flex items-center justify-center">
                   <span
                     className={`${
-                      isFullscreen
-                        ? "text-[22vmin]"
-                        : orientation === "portrait"
-                        ? "text-8xl sm:text-[10rem]"
-                        : "text-7xl sm:text-9xl"
+                      isFullscreen ? "text-[22vmin]" : "text-7xl sm:text-9xl"
                     } ${playing ? "animate-breathe" : "opacity-60"}`}
                   >
                     {spec.emoji}
@@ -845,16 +802,6 @@ export default function PlayerPage() {
             第 {episode.no} 集
           </h1>
         </div>
-        <button
-          onClick={() => {
-            switchOrientation();
-            bumpControls();
-          }}
-          className="k-icon-48 bg-white/15 hover:bg-white/25 backdrop-blur-sm text-white"
-          aria-label="切换横屏或竖屏播放"
-        >
-          <IconOrientation className="w-5 h-5" />
-        </button>
       </div>
 
       {/* 底部控制层：全宽细进度条 + 左右分布统一 48×48 圆形图标按钮 */}
