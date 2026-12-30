@@ -17,6 +17,13 @@ export default class EntryAbility extends UIAbility {
         return;
       }
       hilog.info(DOMAIN, TAG, 'loadContent succeeded');
+      try {
+        // 手持方向自动感知：跟随重力传感器在竖屏/横屏间自动旋转，不受系统旋转锁定影响
+        const mainWin: window.Window = windowStage.getMainWindowSync();
+        mainWin.setPreferredOrientation(window.Orientation.AUTO_ROTATION);
+      } catch (e) {
+        hilog.warn(DOMAIN, TAG, 'setPreferredOrientation failed: %{public}s', JSON.stringify(e));
+      }
     });
   }
 }

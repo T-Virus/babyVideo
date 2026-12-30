@@ -45,6 +45,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.platform.LocalView
@@ -213,6 +214,7 @@ fun PlayerScreen(
     // 进入播放页默认全屏：隐藏系统栏并让画面铺满整个屏幕，退出时恢复
     val activity = context as? Activity
     val window = activity?.window
+    val configOrientation = LocalConfiguration.current.orientation
     DisposableEffect(window) {
         if (window != null) {
             WindowCompat.setDecorFitsSystemWindows(window, false)
@@ -228,6 +230,17 @@ fun PlayerScreen(
                     .show(WindowInsetsCompat.Type.systemBars())
             }
         }
+    }
+    // 手持方向变化后系统可能重新显示系统栏，立即重新进入沉浸全屏
+    DisposableEffect(window, configOrientation) {
+        if (window != null) {
+            WindowCompat.setDecorFitsSystemWindows(window, false)
+            val controller = WindowInsetsControllerCompat(window, window.decorView)
+            controller.hide(WindowInsetsCompat.Type.systemBars())
+            controller.systemBarsBehavior =
+                WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        }
+        onDispose { }
     }
 
     LaunchedEffect(controlsVisible) {

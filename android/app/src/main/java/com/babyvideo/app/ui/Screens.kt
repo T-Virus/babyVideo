@@ -60,6 +60,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.babyvideo.app.BabyViewModel
+import com.babyvideo.app.BuildConfig
 import com.babyvideo.app.data.CATEGORIES
 import com.babyvideo.app.data.Category
 import com.babyvideo.app.data.CollectionItem
@@ -712,7 +713,8 @@ fun CollectionScreen(
                                 overflow = TextOverflow.Ellipsis,
                                 onTextLayout = { res ->
                                     if (!descExpanded && descCut < 0) {
-                                        descCut = if (res.lineCount > 2) {
+                                        // maxLines=2 时 lineCount 最多为 2，必须用 hasVisualOverflow 判断是否被裁剪
+                                        descCut = if (res.hasVisualOverflow) {
                                             (res.getLineEnd(1, visibleEnd = true) - 5).coerceAtLeast(0)
                                         } else {
                                             desc.length
@@ -1263,6 +1265,28 @@ fun SettingsScreen(vm: BabyViewModel, onBack: () -> Unit) {
                         }
                     }
                 }
+                Spacer(Modifier.height(12.dp))
+
+                // 关于：整卡点击即可主动检查更新
+                SectionCard(Modifier.clickable { vm.checkForUpdate(manual = true) }) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(
+                            Modifier.size(48.dp).clip(CircleShape).background(BrandBlueSoft),
+                            contentAlignment = Alignment.Center
+                        ) { Text("ℹ️", fontSize = 20.sp) }
+                        Spacer(Modifier.width(10.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text("关于", fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = InkColor)
+                            Spacer(Modifier.height(3.dp))
+                            Text(
+                                vm.updateMessage.ifBlank { "当前版本 v${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})" },
+                                fontSize = 14.sp, color = SubColor, maxLines = 2, overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        SmallButton("检查更新") { vm.checkForUpdate(manual = true) }
+                    }
+                }
                 Spacer(Modifier.height(28.dp))
             }
         }
@@ -1270,9 +1294,12 @@ fun SettingsScreen(vm: BabyViewModel, onBack: () -> Unit) {
 }
 
 @Composable
-private fun SectionCard(content: @Composable ColumnScope.() -> Unit) {
+private fun SectionCard(
+    modifier: Modifier = Modifier,
+    content: @Composable ColumnScope.() -> Unit
+) {
     Column(
-        Modifier
+        modifier
             .fillMaxWidth()
             .kidCard(24.dp)
             .padding(16.dp),

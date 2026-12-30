@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import Link from "next/link";
 import { useBaby } from "@/lib/baby-context";
 import { HARD_DAILY_CAP_SEC, ruleOf } from "@/lib/core";
@@ -23,6 +24,28 @@ export default function SettingsPage() {
     setOnceLimitMin,
     setPaceOnly,
   } = useBaby();
+
+  const [aboutText, setAboutText] = useState("宝宝动画 · 点按检查最新客户端版本");
+  const [hasLatest, setHasLatest] = useState(false);
+
+  const checkLatest = async () => {
+    setAboutText("正在检查最新版本…");
+    setHasLatest(false);
+    try {
+      const res = await fetch("/api/app/releases", { cache: "no-store" });
+      const json = await res.json();
+      const android = json?.data?.android;
+      const harmony = json?.data?.harmony;
+      const parts = [
+        android ? `安卓 v${android.versionName}` : "",
+        harmony ? `鸿蒙 v${harmony.versionName}` : "",
+      ].filter(Boolean);
+      setAboutText(parts.length > 0 ? `最新客户端：${parts.join(" · ")}` : "暂无已发布客户端版本");
+      setHasLatest(parts.length > 0);
+    } catch {
+      setAboutText("检查失败，请稍后重试");
+    }
+  };
 
   const rule = ruleOf(zone);
   const dailyMin = Math.round(dailyLimitSec / 60);
@@ -219,6 +242,41 @@ export default function SettingsPage() {
             </span>
           </button>
         </section>
+
+        {/* 关于：点击主动获取最新客户端版本 */}
+        <section
+          onClick={checkLatest}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" || e.key === " ") {
+              e.preventDefault();
+              checkLatest();
+            }
+          }}
+          role="button"
+          tabIndex={0}
+          aria-label="关于并检查更新"
+          className="kid-card mt-3 sm:mt-4 p-4 sm:p-5 flex items-center gap-3 cursor-pointer select-none"
+        >
+          <span className="w-12 h-12 rounded-full bg-[#E6F2FF] flex items-center justify-center text-[22px] shrink-0">
+            ℹ️
+          </span>
+          <div className="flex-1 min-w-0">
+            <h2 className="text-[18px] sm:text-[20px] font-semibold text-[#263238]">
+              关于
+            </h2>
+            <p className="mt-0.5 text-[14px] sm:text-[15px] text-[#52606D] truncate">
+              {aboutText}
+            </p>
+          </div>
+          <span className="k-btn k-btn-secondary k-btn-sm shrink-0 !px-4">
+            检查更新
+          </span>
+        </section>
+        {hasLatest && (
+          <Link href="/download" className="k-btn k-btn-primary mt-3 w-full">
+            获取最新安装包
+          </Link>
+        )}
 
         <p className="mt-5 px-4 text-center text-[14px] leading-relaxed text-[#647283]">
           时长调小后不会补回，也不会退回已看时长；每天 0 点自动重新开始。

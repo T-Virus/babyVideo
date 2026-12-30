@@ -55,6 +55,9 @@ export struct CollectionView {
   private onCollectionChanged(): void {
     this.descExpanded = false;
     this.descCut = -1;
+    if (this.descWidth > 0) {
+      this.measureDescCut();
+    }
     this.syncRangeToResume();
   }
 
@@ -64,6 +67,9 @@ export struct CollectionView {
 
   aboutToAppear(): void {
     this.syncRangeToResume();
+    // 先按可用宽度估算一次，避免 onAreaChange 未及时回调时缺少「展开」入口
+    this.descWidth = Math.max(240, this.winWidth - 64);
+    this.measureDescCut();
   }
 
   private syncRangeToResume(): void {
@@ -190,7 +196,7 @@ export struct CollectionView {
       return;
     }
     const fontSize: number = this.cls() === ScreenClass.Compact ? 14 : 15;
-    const suffixW: number = fontSize * 2.2;
+    const suffixW: number = fontSize * 3.2;
     let line: number = 0;
     let used: number = 0;
     let cut: number = 0;
@@ -342,7 +348,8 @@ export struct CollectionView {
         .textOverflow({ overflow: TextOverflow.Ellipsis })
         .width('100%').margin({ top: 8 })
         .onAreaChange((_oldValue: Area, newValue: Area) => {
-          const w: number = typeof newValue.width === 'number' ? newValue.width : Number(newValue.width);
+          // ArkUI 的 Area.width 可能是 '328px' 这类带单位字符串，parseFloat 兼容 number 与 string
+          const w: number = parseFloat(String(newValue.width));
           if (w > 0 && Math.abs(w - this.descWidth) > 1) {
             this.descWidth = w;
             this.measureDescCut();

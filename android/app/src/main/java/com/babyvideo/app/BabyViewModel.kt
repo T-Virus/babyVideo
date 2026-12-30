@@ -80,6 +80,9 @@ class BabyViewModel(app: Application) : AndroidViewModel(app) {
     /** 检测到的新版本（null 表示无需更新或已忽略） */
     var updateInfo by mutableStateOf<AppUpdateInfo?>(null)
         private set
+    /** 手动检查更新的结果提示（如「当前已是最新版本」） */
+    var updateMessage by mutableStateOf("")
+        private set
     private var updateChecked = false
 
     val settings: SettingsProfile? get() = data?.settings
@@ -124,20 +127,33 @@ class BabyViewModel(app: Application) : AndroidViewModel(app) {
         checkForUpdate()
     }
 
-    /** 在线检查更新：启动加载完成后静默检查一次，失败不打扰使用 */
-    fun checkForUpdate() {
-        if (updateChecked || data == null) return
+    /** 回到前台时允许再次静默检查，避免首次启动网络失败后永久不再检查 */
+    fun resetUpdateCheck() {
+        updateChecked = false
+    }
+
+    /** 在线检查更新：启动/回前台静默检查；manual=true 由家长中心主动触发并反馈结果 */
+    fun checkForUpdate(manual: Boolean = false) {
+        if (!manual && updateChecked) return
         updateChecked = true
+        if (data == null) {
+            if (manual) updateMessage = "请先连接服务端后再检查更新"
+            return
+        }
         viewModelScope.launch {
+            if (manual) updateMessage = "正在检查更新…"
             try {
                 val res = withContext(Dispatchers.IO) {
                     api.checkUpdate("android", BuildConfig.VERSION_CODE)
                 }
                 if (res.hasUpdate && res.downloadUrl.isNotBlank()) {
                     updateInfo = res
+                    updateMessage = "发现新版本 v${res.versionName}"
+                } else if (manual) {
+                    updateMessage = "当前已是最新版本 v${BuildConfig.VERSION_NAME}"
                 }
-            } catch (_: Exception) {
-                // 网络异常或服务端未发布安装包：保持静默
+            } catch (e: Exception) {
+                if (manual) updateMessage = "检查失败：${e.message ?: "无法连接服务端"}"
             }
         }
     }

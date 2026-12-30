@@ -64,6 +64,7 @@ fun AppRoot(vm: BabyViewModel) {
         val obs = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 vm.refreshIfDayChanged()
+                vm.resetUpdateCheck()
                 vm.checkForUpdate()
             }
         }

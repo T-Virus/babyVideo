@@ -46,6 +46,8 @@ export struct SettingsView {
   @Prop hasAdminToken: boolean = false;
   @Prop hasParentToken: boolean = false;
   @Prop parentPinConfigured: boolean = true;
+  @Prop versionName: string = '';
+  @Prop updateTip: string = '';
   onRefreshGate: () => Promise<void> = (): Promise<void> => Promise.resolve();
   onUnlock: (key: string) => Promise<string> = (): Promise<string> => Promise.resolve('');
   onSetupPin: (pin: string) => Promise<string> = (): Promise<string> => Promise.resolve('');
@@ -55,6 +57,7 @@ export struct SettingsView {
   onLock: () => void = () => {};
   onPatch: (patch: SettingsPatch) => Promise<string> = () => Promise.resolve('');
   onChangeBase: (base: string) => Promise<string> = () => Promise.resolve('');
+  onCheckUpdate: () => void = () => {};
   onBack: () => void = () => {};
 
   @State busy: boolean = false;
@@ -691,6 +694,38 @@ export struct SettingsView {
             .width('100%').padding(16).backgroundColor(COLOR_CARD).borderRadius(24)
             .shadow({ radius: 16, color: '#14263238', offsetX: 0, offsetY: 6 })
             .alignItems(HorizontalAlign.Start)
+
+            // 关于：整卡点击即可主动检查更新
+            Column() {
+              Row() {
+                Row() {
+                  Text('ℹ️').fontSize(20)
+                }
+                .width(48).height(48).justifyContent(FlexAlign.Center)
+                .backgroundColor(COLOR_PRIMARY_SOFT).borderRadius(24)
+
+                Column() {
+                  Text('关于')
+                    .fontSize(18).fontWeight(600).fontColor(COLOR_INK)
+                  Text(this.updateTip.length > 0 ? this.updateTip : '当前版本 v' + this.versionName)
+                    .fontSize(14).fontColor(COLOR_SUB).maxLines(2)
+                    .textOverflow({ overflow: TextOverflow.Ellipsis }).margin({ top: 3 })
+                }
+                .alignItems(HorizontalAlign.Start).layoutWeight(1).margin({ left: 10 })
+
+                Text('检查更新')
+                  .fontSize(14).fontWeight(600).fontColor(COLOR_PRIMARY_DEEP)
+                  .padding({ left: 12, right: 12, top: 8, bottom: 8 })
+                  .backgroundColor(COLOR_PRIMARY_SOFT).borderRadius(12)
+              }
+              .width('100%').alignItems(VerticalAlign.Center)
+            }
+            .width('100%').padding(16).backgroundColor(COLOR_CARD).borderRadius(24)
+            .shadow({ radius: 16, color: '#14263238', offsetX: 0, offsetY: 6 })
+            .alignItems(HorizontalAlign.Start)
+            .onClick(() => {
+              this.onCheckUpdate();
+            })
           }
           .width('100%').padding({ left: 16, right: 16, bottom: 28 })
           }

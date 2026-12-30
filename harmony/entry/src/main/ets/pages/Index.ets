@@ -63,6 +63,7 @@ struct Index {
   @State updateProgress: number = 0;
   @State updateError: string = '';
   @State updateStatus: string = '';
+  @State updateTip: string = '';
   private updateChecked: boolean = false;
 
   private usageQueue: Promise<void> = Promise.resolve();
@@ -98,6 +99,12 @@ struct Index {
     if (this.ready && this.page === 'home') {
       this.refreshIfDayChanged();
     }
+    if (this.page === 'player') {
+      void this.setImmersive(true);
+    }
+    // 回到前台允许再次静默检查，避免首次启动网络失败后永久不再检查
+    this.updateChecked = false;
+    void this.checkUpdate();
   }
 
   private todayKey(): string {
@@ -164,14 +171,31 @@ struct Index {
     }
   }
 
-  private async checkUpdate(): Promise<void> {
-    if (this.updateChecked) {
+  private currentVersionName(): string {
+    try {
+      const info = bundleManager.getBundleInfoForSelfSync(
+        bundleManager.BundleFlag.GET_BUNDLE_INFO_WITH_APPLICATION
+      );
+      return info.versionName;
+    } catch (e) {
+      return '';
+    }
+  }
+
+  private async checkUpdate(manual: boolean = false): Promise<void> {
+    if (!manual && this.updateChecked) {
       return;
     }
     this.updateChecked = true;
     const base: string = this.serverBase;
     if (base.length === 0) {
+      if (manual) {
+        this.updateTip = '请先设置服务端地址后再检查更新';
+      }
       return;
+    }
+    if (manual) {
+      this.updateTip = '正在检查更新…';
     }
     try {
       const res: AppUpdateInfo = await BabyApi.checkUpdate(base, 'harmony', this.currentVersionCode());
@@ -179,10 +203,15 @@ struct Index {
         this.updateProgress = 0;
         this.updateError = '';
         this.updateStatus = '';
+        this.updateTip = '发现新版本 v' + res.latest.versionName;
         this.updateInfo = res;
+      } else if (manual) {
+        this.updateTip = '当前已是最新版本';
       }
     } catch (e) {
-      // 未发布安装包或网络异常时静默忽略，不影响正常使用
+      if (manual) {
+        this.updateTip = '检查更新失败，请检查网络或服务端地址';
+      }
     }
   }
 
@@ -695,6 +724,11 @@ struct Index {
           },
           onChangeBase: (base: string): Promise<string> => {
             return this.changeBase(base);
+          },
+          versionName: this.currentVersionName(),
+          updateTip: this.updateTip,
+          onCheckUpdate: (): void => {
+            void this.checkUpdate(true);
           },
           onBack: (): void => {
             this.page = 'home';
