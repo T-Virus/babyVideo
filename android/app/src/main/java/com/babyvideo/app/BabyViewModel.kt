@@ -77,6 +77,10 @@ class BabyViewModel(app: Application) : AndroidViewModel(app) {
     var parentPinConfigured by mutableStateOf(true)
         private set
 
+    /** 首页选中的分类 id（离开首页后仍保留，返回时恢复上次选择） */
+    var activeCat: String by mutableStateOf(prefs.activeCat)
+        private set
+
     /** 检测到的新版本（null 表示无需更新或已忽略） */
     var updateInfo by mutableStateOf<AppUpdateInfo?>(null)
         private set
@@ -182,6 +186,15 @@ class BabyViewModel(app: Application) : AndroidViewModel(app) {
 
     fun collectionOf(id: String): CollectionItem? = collections.firstOrNull { it.id == id }
     fun episodeOf(id: String): EpisodeItem? = episodes.firstOrNull { it.id == id }
+
+    fun selectCat(catId: String) {
+        activeCat = catId
+        prefs.activeCat = catId
+    }
+
+    /** 某合集手动选中的选集分段索引（null = 按上次播放定位，0 = 全部） */
+    fun activeRangeOf(collectionId: String): Int? = prefs.activeRangeOf(collectionId)
+    fun selectRange(collectionId: String, index: Int) = prefs.selectRange(collectionId, index)
 
     fun episodesOf(collectionId: String): List<EpisodeItem> =
         episodes.filter { it.collectionId == collectionId }.sortedBy { it.no }

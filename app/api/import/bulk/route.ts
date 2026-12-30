@@ -17,6 +17,7 @@ import {
   extractUrlLines,
   formatExpandFailure,
   inferCollectionTitle,
+  isBilibiliHost,
   isExpandablePageUrl,
   normalizeBulkItems,
   parseBulkImportText,
@@ -87,7 +88,11 @@ export async function POST(req: Request) {
       linesOnly: mode === "lines",
     });
     // 旧行为兼容：未指定导入方式时，粘贴单条合集/播放页链接自动展开该页下全部分集
-    if (!mode && items.length === 1 && isExpandablePageUrl(items[0].url)) {
+    if (
+      !mode &&
+      items.length === 1 &&
+      (isExpandablePageUrl(items[0].url) || isBilibiliHost(items[0].url))
+    ) {
       try {
         const expanded = await expandCollectionPage(items[0].url);
         if (expanded.expanded && expanded.items.length > 0) items = expanded.items;

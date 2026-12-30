@@ -40,17 +40,18 @@ export struct CollectionView {
     id: '', title: '', desc: '', cat: [], zones: [], minAge: 0, maxAge: 0, pace: '慢',
     orientation: 'landscape', cover: '', emoji: '🎬', from: '#FFF4D6', to: '#D3E8FF', source: '', playable: false
   };
-  @Watch('onEpisodesChanged') @Prop allEpisodes: EpisodeItem[] = [];
+  @Prop allEpisodes: EpisodeItem[] = [];
   @Prop settings: SettingsProfile = emptySettings();
   @Prop dailyLocked: boolean = false;
   @Prop remainDailySec: number = 0;
   @State descExpanded: boolean = false;
   @State descCut: number = -1;
   @State descWidth: number = 0;
-  @State activeRange: number = 0;
+  @Prop activeRange: number = 0;
   onBack: () => void = () => {};
   onPlay: (episodeId: string) => void = () => {};
   onEnd: (type: string) => void = () => {};
+  onSelectRange: (idx: number) => void = () => {};
 
   private onCollectionChanged(): void {
     this.descExpanded = false;
@@ -58,22 +59,12 @@ export struct CollectionView {
     if (this.descWidth > 0) {
       this.measureDescCut();
     }
-    this.syncRangeToResume();
-  }
-
-  private onEpisodesChanged(): void {
-    this.syncRangeToResume();
   }
 
   aboutToAppear(): void {
-    this.syncRangeToResume();
     // 先按可用宽度估算一次，避免 onAreaChange 未及时回调时缺少「展开」入口
     this.descWidth = Math.max(240, this.winWidth - 64);
     this.measureDescCut();
-  }
-
-  private syncRangeToResume(): void {
-    this.activeRange = 0;
   }
 
   private cls(): ScreenClass {
@@ -381,7 +372,7 @@ export struct CollectionView {
             color: idx === this.safeRange() ? COLOR_PRIMARY : '#D3E8FF'
           })
           .onClick(() => {
-            this.activeRange = idx;
+            this.onSelectRange(idx);
           })
         }, (label: string) => label)
       }

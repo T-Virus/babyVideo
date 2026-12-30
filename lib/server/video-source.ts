@@ -40,6 +40,9 @@ const HLS_EXT = /\.m3u8(?:[?#]|$)/i;
 const DEFAULT_CCTV_API_BASE = "https://vdn.apps.cntv.cn";
 // 仅用于离线自动化测试改写央视上游；生产环境固定为官方接口
 const CCTV_API_BASE = process.env.BABY_CCTV_API_BASE || DEFAULT_CCTV_API_BASE;
+const DEFAULT_BILIBILI_API_BASE = "https://api.bilibili.com";
+// 仅用于离线自动化测试改写 B 站上游；生产环境固定为官方接口
+const BILIBILI_API_BASE = process.env.BABY_BILIBILI_API_BASE || DEFAULT_BILIBILI_API_BASE;
 const MAX_HTML_BYTES = 2 * 1024 * 1024;
 const MAX_PLAYLIST_BYTES = 2 * 1024 * 1024;
 const MAX_COVER_BYTES = 5 * 1024 * 1024;
@@ -605,6 +608,60 @@ interface RawResolution {
   linkNext?: string;
 }
 
+/** B 站图床统一升级 https，避免页面混合内容；其他来源（含本地测试图床）保持原协议 */
+function upgradeBiliImage(raw: string): string {
+  const s = String(raw || "").trim();
+  return /^http:\/\/[^/]*hdslb\.com\//i.test(s) ? s.replace(/^http:\/\//i, "https://") : s;
+}
+
+export interface BilibiliViewPage {
+  cid: number;
+  page: number;
+  part: string;
+  duration: number;
+  firstFrame: string;
+}
+
+export interface BilibiliView {
+  bvid: string;
+  aid: number;
+  title: string;
+  pic: string;
+  videos: number;
+  duration: number;
+  pages: BilibiliViewPage[];
+}
+
+/** 读取 B 站视频信息（含全部分P列表）；接口失败或非多P视频返回 null */
+export async function fetchBilibiliView(
+  query: { bvid?: string; aid?: string }
+): Promise<BilibiliView | null> {
+  const q = query.bvid
+    ? `bvid=${encodeURIComponent(query.bvid)}`
+    : query.aid
+    ? `aid=${encodeURIComponent(query.aid)}`
+    : "";
+  if (!q) return null;
+  const data = await biliJson(`${BILIBILI_API_BASE}/x/web-interface/view?${q}`);
+  if (!data || !Array.isArray(data.pages) || data.pages.length === 0) return null;
+  const pages: BilibiliViewPage[] = (data.pages as Record<string, unknown>[]).map((p, idx) => ({
+    cid: Number(p.cid || 0),
+    page: Number(p.page || idx + 1),
+    part: String(p.part || ""),
+    duration: Number(p.duration || 0),
+    firstFrame: upgradeBiliImage(String(p.first_frame || "")),
+  }));
+  return {
+    bvid: String(data.bvid || query.bvid || ""),
+    aid: Number(data.aid || query.aid || 0),
+    title: String(data.title || ""),
+    pic: upgradeBiliImage(String(data.pic || "")),
+    videos: Number(data.videos || pages.length),
+    duration: Number(data.duration || 0),
+    pages,
+  };
+}
+
 async function resolveBilibili(hint: PlatformHint): Promise<RawResolution | null> {
   if (hint.bangumi) {
     const kind = hint.bangumi.startsWith("ep") ? "ep_id" : "season_id";
@@ -617,25 +674,34 @@ async function resolveBilibili(hint: PlatformHint): Promise<RawResolution | null
     };
   }
   if (!hint.bvid && !hint.avid) return null;
-  const query = hint.bvid ? `bvid=${encodeURIComponent(hint.bvid)}` : `aid=${hint.avid}`;
-  const view = await biliJson(`https://api.bilibili.com/x/web-interface/view?${query}`);
-  const pages = Array.isArray(view?.pages) ? (view?.pages as Record<string, unknown>[]) : [];
+  const view = await fetchBilibiliView({ bvid: hint.bvid, aid: hint.avid });
+  if (!view) return null;
+  const pages = view.pages;
   const p = Math.min(Math.max(1, hint.page || 1), Math.max(1, pages.length));
-  const pageInfo = pages[p - 1] || {};
-  const cid = Number(pageInfo.cid || view?.cid || 0);
-  const bvid = String(view?.bvid || hint.bvid || "");
-  const title = String(view?.title || pageInfo.part || "").slice(0, 120);
-  const durationRaw = Number(pageInfo.duration || view?.duration || 0);
+  const pageInfo = pages[p - 1];
+  const cid = Number(pageInfo?.cid || 0);
+  const bvid = view.bvid;
+  const title = (view.title || pageInfo?.part || "").slice(0, 120);
+  const durationRaw = Number(pageInfo?.duration || view.duration || 0);
   const durationSec = durationRaw > 0 ? Math.round(durationRaw) : null;
-  const pic = String(view?.pic || "").replace(/^http:\/\//i, "https://");
+  const pic = view.pic;
   const embedUrl = bvid
     ? `https://player.bilibili.com/player.html?bvid=${encodeURIComponent(bvid)}&page=${p}&high_quality=1&danmaku=0&autoplay=0`
     : "";
   if (view && bvid && cid) {
-    const playParams = `bvid=${encodeURIComponent(bvid)}&cid=${cid}&qn=64&fnval=1&fnver=0&fourk=0&platform=html5&high_quality=1`;
-    const play = await biliJson(`https://api.bilibili.com/x/player/playurl?${playParams}`);
-    const durl = Array.isArray(play?.durl) ? (play.durl as Record<string, unknown>[]) : [];
-    const stream = String(durl[0]?.url || "");
+    // 优先 HTML5 MP4 直链；部分视频需退回 Web 端 playurl 才能拿到 durl
+    const queryBase = `bvid=${encodeURIComponent(bvid)}&cid=${cid}&qn=64`;
+    const paramSets = [
+      `${queryBase}&fnval=1&fnver=0&fourk=0&platform=html5&high_quality=1`,
+      `${queryBase}&fnval=0&fnver=0&fourk=0`,
+    ];
+    let stream = "";
+    for (const params of paramSets) {
+      const play = await biliJson(`${BILIBILI_API_BASE}/x/player/playurl?${params}`);
+      const durl = Array.isArray(play?.durl) ? (play.durl as Record<string, unknown>[]) : [];
+      stream = String(durl[0]?.url || "");
+      if (stream) break;
+    }
     if (stream) {
       return {
         kind: "page",
@@ -1326,7 +1392,8 @@ async function inspectMediaCandidate(
 
 // ---------- 解析主流程 ----------
 
-async function followRedirects(url: string): Promise<string> {
+/** 跟随短链/跳转地址，返回最终 URL（失败时返回原地址） */
+export async function followLinkRedirects(url: string): Promise<string> {
   try {
     const res = await fetchWithTimeout(
       url,
@@ -1359,7 +1426,7 @@ async function resolveCore(input: string, opts: ResolveOptions = {}): Promise<Re
     (hint.platform === "youku" && !hint.youkuId) ||
     (hint.platform === "tudou" && !hint.youkuId);
   if (needsShortResolve && /^https?:$/.test(u.protocol)) {
-    const finalUrl = await followRedirects(normalized);
+    const finalUrl = await followLinkRedirects(normalized);
     if (finalUrl && finalUrl !== normalized) {
       normalized = finalUrl;
       u = new URL(normalized);

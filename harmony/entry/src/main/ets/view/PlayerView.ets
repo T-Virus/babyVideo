@@ -194,6 +194,13 @@ export struct PlayerView {
     if (embed === undefined || embed.length === 0) {
       return false;
     }
+    // B 站由服务端解析真实视频流并代理输出，不走 player.bilibili.com 跨域内嵌
+    // （其 mbplayer.html 在非 bilibili.com 域名下会向父窗口写 window.player 抛 SecurityError）
+    const platform: string = this.episode.videoPlatform ?? '';
+    const url: string = this.episode.videoUrl ?? '';
+    if (platform === 'bilibili' || url.includes('bilibili.com')) {
+      return false;
+    }
     return kind === 'embed' || this.embedFallback;
   }
 
@@ -583,8 +590,11 @@ export struct PlayerView {
       return;
     }
     // 代理与直连均失败：有内嵌地址则回退纯净内嵌（与 Web / Android 端一致）
+    // B 站例外：签名过期由服务端重解析，不回退跨域内嵌播放器
     const embed: string = this.episode.videoEmbed ?? '';
-    if (!this.embedFallback && (this.episode.videoKind ?? '') !== 'embed' && embed.length > 0) {
+    const isBili: boolean = (this.episode.videoPlatform ?? '') === 'bilibili' ||
+      (this.episode.videoUrl ?? '').includes('bilibili.com');
+    if (!isBili && !this.embedFallback && (this.episode.videoKind ?? '') !== 'embed' && embed.length > 0) {
       this.embedFallback = true;
       this.playing = false;
       this.mediaError = '';

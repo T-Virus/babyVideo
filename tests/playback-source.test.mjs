@@ -48,12 +48,30 @@ test("统一播放源：央视 HLS 分集在后台预览与儿童端得到相同
   assert.match(plan.fallbackSrc, /^https:\/\/hls\.cntv\.lxdns\.com\/.*main\.m3u8/);
 });
 
-test("统一播放源：embed 类型直接纯净内嵌，不再叠加原生回退", () => {
+test("统一播放源：B 站即使标为 embed 也走服务端直链代理，不启用跨域内嵌", () => {
+  const plan = playbackPlan({
+    id: "ep003",
+    file: "/api/video/ep003",
+    videoUrl: "https://www.bilibili.com/video/BV1xx/?p=2",
+    videoKind: "embed",
+    videoPlatform: "bilibili",
+    videoEmbed: "https://player.bilibili.com/player.html?bvid=BV1xx&page=2&autoplay=0",
+    videoStream: "https://example.com/stream.mp4",
+  });
+  assert.equal(plan.initialEmbed, false);
+  assert.equal(plan.hasSource, true);
+  assert.equal(plan.src, "/api/video/ep003");
+  assert.equal(plan.fallbackSrc, "https://example.com/stream.mp4");
+  assert.equal(plan.embedFallbackUrl, "");
+  assert.equal(plan.embedPlatform, "bilibili");
+});
+
+test("统一播放源：其余平台 embed 类型直接纯净内嵌，不再叠加原生回退", () => {
   const plan = playbackPlan({
     file: "/api/video/ep003",
     videoKind: "embed",
-    videoPlatform: "bilibili",
-    videoEmbed: "https://player.bilibili.com/player.html?bvid=BV1xx&autoplay=0",
+    videoPlatform: "youtube",
+    videoEmbed: "https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ?autoplay=0",
     videoStream: "https://example.com/stream.mp4",
   });
   assert.equal(plan.initialEmbed, true);
@@ -61,8 +79,7 @@ test("统一播放源：embed 类型直接纯净内嵌，不再叠加原生回�
   assert.equal(plan.src, "");
   assert.equal(plan.fallbackSrc, "");
   assert.equal(plan.embedFallbackUrl, "");
-  assert.equal(plan.embedPlatform, "bilibili");
-  assert.equal(plan.embedUrl, "https://player.bilibili.com/player.html?bvid=BV1xx&autoplay=0");
+  assert.equal(plan.embedPlatform, "youtube");
 });
 
 test("统一播放源：外部直链不启用代理回退，无内嵌地址时失败仅显示错误", () => {

@@ -130,6 +130,8 @@ export async function runBulkImport(
         duration:
           resolved?.durationSec && resolved.durationSec > 0
             ? resolved.durationSec
+            : item.durationSec && item.durationSec > 0
+            ? item.durationSec
             : DEFAULT_DURATION_SEC,
         pace: opts.collection.pace,
         orientation: opts.collection.orientation ?? "landscape",

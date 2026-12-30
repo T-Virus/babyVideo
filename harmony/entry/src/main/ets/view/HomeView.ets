@@ -32,7 +32,8 @@ export struct HomeView {
   onOpenCollection: (id: string) => void = () => {};
   onEnd: (type: string) => void = () => {};
   onRefresh: () => void = () => {};
-  @State activeCat: string = 'habit';
+  @Prop activeCat: string = 'habit';
+  onSelectCat: (id: string) => void = () => {};
 
   private cls(): ScreenClass {
     return screenClassOf(this.winWidth);
@@ -250,7 +251,7 @@ export struct HomeView {
           .borderRadius(16)
           .border({ width: 2, color: cat.id === this.currentCat() ? COLOR_PRIMARY : Color.Transparent })
           .onClick(() => {
-            this.activeCat = cat.id;
+            this.onSelectCat(cat.id);
           })
         }, (cat: CategoryItem) => cat.id)
       }

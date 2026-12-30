@@ -9,6 +9,9 @@ const KEY_ADMIN_TOKEN: string = 'baby.admin.token';
 const KEY_PARENT_TOKEN: string = 'baby.parent.token';
 const KEY_WATCH_PROGRESS: string = 'baby.watch.progress';
 const KEY_AUTO_NEXT: string = 'baby.auto.next';
+const KEY_ACTIVE_CAT: string = 'baby.active.cat';
+const KEY_ACTIVE_RANGE: string = 'baby.active.range';
+const MAX_ACTIVE_RANGES: number = 100;
 
 /** 服务端地址固定：家庭服务器公网 IP，三端写死，首启无需填写 */
 export const DEFAULT_BASE: string = 'http://47.96.161.5';
@@ -118,6 +121,76 @@ export function setAutoNext(enabled: boolean): void {
     return;
   }
   store.putSync(KEY_AUTO_NEXT, enabled ? '1' : '0');
+  store.flush().then(() => {
+  }).catch(() => {
+  });
+}
+
+/** 首页选中的分类 id，返回首页时恢复（三端统一本机偏好） */
+export function getActiveCat(): string {
+  if (store === null) {
+    return '';
+  }
+  return store.getSync(KEY_ACTIVE_CAT, '') as string;
+}
+
+export function setActiveCat(catId: string): void {
+  if (store === null) {
+    return;
+  }
+  store.putSync(KEY_ACTIVE_CAT, catId);
+  store.flush().then(() => {
+  }).catch(() => {
+  });
+}
+
+function readActiveRanges(): Record<string, number> {
+  const out: Record<string, number> = {};
+  if (store === null) {
+    return out;
+  }
+  const raw: string = store.getSync(KEY_ACTIVE_RANGE, '{}') as string;
+  try {
+    const parsed: Record<string, number> = JSON.parse(raw) as Record<string, number>;
+    if (parsed === null || typeof parsed !== 'object') {
+      return out;
+    }
+    const keys: string[] = Object.keys(parsed);
+    for (let i: number = 0; i < keys.length; i++) {
+      const n: number = Number(parsed[keys[i]]);
+      if (Number.isInteger(n) && n >= 0) {
+        out[keys[i]] = n;
+      }
+    }
+  } catch (e) {
+    // 忽略损坏数据
+  }
+  return out;
+}
+
+/** 某合集手动选中的选集分段索引；null 表示从未手动选过（按上次播放定位），0 表示「全部」 */
+export function getActiveRange(collectionId: string): number | null {
+  if (collectionId.length === 0) {
+    return null;
+  }
+  const map: Record<string, number> = readActiveRanges();
+  const hit: number | undefined = map[collectionId];
+  return hit !== undefined ? hit : null;
+}
+
+export function setActiveRange(collectionId: string, index: number): void {
+  if (store === null || collectionId.length === 0) {
+    return;
+  }
+  const map: Record<string, number> = readActiveRanges();
+  map[collectionId] = Math.max(0, Math.floor(index));
+  const keys: string[] = Object.keys(map);
+  if (keys.length > MAX_ACTIVE_RANGES) {
+    for (let i: number = 0; i < keys.length - MAX_ACTIVE_RANGES; i++) {
+      delete map[keys[i]];
+    }
+  }
+  store.putSync(KEY_ACTIVE_RANGE, JSON.stringify(map));
   store.flush().then(() => {
   }).catch(() => {
   });

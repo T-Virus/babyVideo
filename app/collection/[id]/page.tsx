@@ -10,14 +10,17 @@ import {
   visibleCollection,
   evaluate,
   episodeRanges,
+  episodeRangeIndexOfNo,
   type GateContext,
 } from "@/lib/core";
 import {
   collectionResume,
+  getActiveRange,
   getWatchProgress,
   isProgressCompleted,
   lastPlayedEpisode,
   RESUME_MIN_SEC,
+  setActiveRange,
   type ResumeTarget,
 } from "@/lib/watch-progress";
 import { Cover } from "@/components/Cover";
@@ -42,7 +45,7 @@ export default function CollectionPage() {
   const [progressReady, setProgressReady] = useState(false);
   const [descExpanded, setDescExpanded] = useState(false);
   const [clampedDesc, setClampedDesc] = useState<string | null>(null);
-  const [activeRange, setActiveRange] = useState(0);
+  const [activeRange, setActiveRangeState] = useState(0);
   const descRef = useRef<HTMLParagraphElement>(null);
   const desc = collection?.desc || "适合宝宝的动画合集";
   const eps = useMemo(() => episodesOf(params.id), [episodesOf, params.id]);
@@ -60,6 +63,20 @@ export default function CollectionPage() {
     setDescExpanded(false);
     setClampedDesc(null);
   }, [params.id]);
+
+  // 分段初始定位：手动选过则恢复；否则按上次播放的续播分集定位，无记录则「全部」
+  useEffect(() => {
+    if (!progressReady) return;
+    const saved = getActiveRange(params.id);
+    if (saved !== null) {
+      setActiveRangeState(saved);
+    } else if (lastPlayed && resumeEp) {
+      const idx = episodeRangeIndexOfNo(ranges, resumeEp.no);
+      setActiveRangeState(idx >= 0 ? idx + 1 : 0);
+    } else {
+      setActiveRangeState(0);
+    }
+  }, [params.id, progressReady, lastPlayed, resumeEp, ranges]);
 
   // 按实际可用宽度测量 2 行可容纳的字符数：只有真正被截断时才显示内联「…展开」
   const recalcDesc = useCallback(() => {
@@ -336,7 +353,10 @@ export default function CollectionPage() {
                   <button
                     key={label}
                     type="button"
-                    onClick={() => setActiveRange(idx)}
+                    onClick={() => {
+                      setActiveRangeState(idx);
+                      setActiveRange(params.id, idx);
+                    }}
                     aria-pressed={idx === safeRange}
                     className={`kid-ep-tab ${
                       idx === safeRange

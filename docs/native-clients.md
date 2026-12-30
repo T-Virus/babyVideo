@@ -355,3 +355,32 @@ node <...>/@ohos/hvigor/bin/hvigor.js --no-daemon --mode module -p product=defau
 - 三端 WatchProgress 统一新增 `lastPlayedEpisode / lastPlayed`：Web `lib/watch-progress.ts`、Android `data/WatchProgress.kt`、Harmony `common/WatchProgress.ets`。
 - 选集 Tab 首位新增「全部」并设为默认（取消进入合集自动跳到续播分段），其后保持 `1~10 / 11~20 …`；Web `app/collection/[id]/page.tsx`、Android `ui/Screens.kt`、Harmony `view/CollectionView.ets` 同步。
 - 验证：`npx tsc --noEmit`、生产构建、Android `:app:compileDebugKotlin --offline` 通过；390×844 校验默认「全部」显示 43 集、切 `1~10` 显示 01..10、上次播放胶囊与进度条回显正常。Harmony 仅源码同步，未重打 APK/HAP 发布包。
+
+### 2026-12-30 首页分类选择返回后保留（三端）
+- 三端首页分类 chips 不再把选中类别放在页面局部状态，改为本机持久化偏好 `baby.active.cat`（默认 `habit`）：从选中的分类进入合集详情、播放页或结束页后返回首页，仍高亮并展示进入前选中的分类，而不是回到默认「习惯」。
+- 实现：Web `lib/watch-progress.ts`（`getActiveCat/setActiveCat`）+ `app/page.tsx`（水合后恢复、切换分类即写入）；Android `data/Prefs.kt` + `BabyViewModel.kt`（`activeCat/selectCat`）+ `ui/Screens.kt`；Harmony `common/Prefs.ets`（`getActiveCat/setActiveCat`）+ `pages/Index.ets`（`@State activeCat`）+ `view/HomeView.ets`（`@Prop activeCat` + `onSelectCat`）。
+- 若保存的分类在当前年龄/分区/节奏过滤后已无可见合集，`currentCat` 仍自动回退到首个可见分类，不会出现空态。
+- 本次仅源码同步，未重打 APK/HAP 发布包。
+
+### 2026-12-30 合集页选集分段保留与初始定位（三端）
+- **分段选择保留**：新增本机偏好 `baby.active.range`（JSON map `{ [collectionId]: 分段索引 }`，`0` = 「全部」），点击选集分段 Tab 即写入；返回合集页时恢复上次手动选中的分段，不再跳回「全部」。
+- **初始分段定位**：从未手动选过分段的合集，打开时按「上次播放」对应的续播分集定位到其所在分段（`1~10` / `11~20` …，保证蓝色高亮分集可见）；没有任何观看记录时才落在「全部」并高亮第一集。手动选中优先于自动定位，避免覆盖用户显式选择。
+- 实现：Web `lib/watch-progress.ts`（`getActiveRange/setActiveRange`）+ `app/collection/[id]/page.tsx`（水合后恢复）；Android `data/Prefs.kt` + `BabyViewModel.kt`（`activeRangeOf/selectRange`）+ `ui/Screens.kt`；Harmony `common/Prefs.ets`（`getActiveRange/setActiveRange`）+ `pages/Index.ets`（`@State activeRange` + `initialRangeOf`）+ `view/CollectionView.ets`（`@Prop activeRange` + `onSelectRange`）。
+- 本次仅源码同步，未重打 APK/HAP 发布包。
+
+### 2026-12-30 横竖屏感应仅限播放页
+- 原生端默认固定竖屏，手持重力感应横竖屏仅在播放页生效；离开播放页立即锁回竖屏，首页/合集/设置/结束/首启页不再随手转动。
+- Android：`AndroidManifest.xml` 的 `screenOrientation` 由 `sensor` 改为 `portrait`；`MainActivity.kt` 在 `AppRoot` 按 `screen is Screen.Player` 动态切换 `requestedOrientation`（播放页 `SCREEN_ORIENTATION_SENSOR`，其余 `SCREEN_ORIENTATION_PORTRAIT`）。
+- HarmonyOS：`module.json5` 的 `orientation` 由 `auto_rotation` 改为 `portrait`；`EntryAbility.ets` 移除启动时的全局 `setPreferredOrientation(AUTO_ROTATION)`；`pages/Index.ets` 的 `setImmersive(enable)` 在进入播放页时设 `AUTO_ROTATION`、其余页面设 `PORTRAIT`，并在 `boot()` 显式固定竖屏。
+- Web 端无全局方向感应设置，播放页仍由浏览器全屏 API 决定方向，无需改动。
+- 本次仅源码同步，未重打 APK/HAP 发布包。
+
+### 2026-12-30 后台批量导入支持 B 站视频分P展开
+- 「合集页链接」模式（以及 HTML/逐行方式下粘贴单条 B 站视频链接）现在支持 `https://www.bilibili.com/video/BV.../`（含 `?vd_source`、`spm_id_from` 等分享参数、av 号及 b23.tv 短链）：通过 B 站视频信息接口读取全部分P列表，展开为逐集 `?p=N` 条目，包含分集标题、原始集号、时长与首帧封面；剧名优先取标题中 `【】` / `《》` 内容。
+- 分P链接播放时按 `?p=N` 由现有 B 站解析流程获取对应 cid 的真实视频源，经 `/api/video/<分集ID>` 代理输出，三端均可播放；离线测试通过 `BABY_BILIBILI_API_BASE` 指向模拟上游。
+- 涉及文件：`lib/bulk-import.ts`（`isBilibiliHost` / `isBilibiliVideoUrl` / `isExpandablePageUrl` / `durationSec`）、`lib/server/video-source.ts`（`fetchBilibiliView` / `followLinkRedirects` / `BILIBILI_API_BASE`）、`lib/server/collection-import.ts`（`expandBilibiliVideo`）、`lib/server/bulk-import-jobs.ts`（时长兜底）、`app/api/import/bulk/route.ts`、`components/bulk-import.tsx`、测试 `tests/api.test.mjs` 与 `tests/bulk-import.test.mjs`。
+
+### 2026-12-30 B 站资源播放不走跨域内嵌 iframe
+- 问题：`player.bilibili.com/player.html` 在第三方域名的 iframe 内加载 `mbplayer.html?bvid=...&ku=0&autoplay=1` 时会向父窗口写 `window.player`，触发 `Uncaught SecurityError: Blocked a frame with origin "https://www.bilibili.com" from accessing a cross-origin frame`，导致播放页无法播放。
+- 约定：B 站视频（含历史数据中 `videoKind=embed` 的条目）一律由服务端解析真实直链并经 `/api/video/<分集ID>` 代理输出；客户端不初始启用、也不失败回退到 `player.bilibili.com` 内嵌播放器。直链带 `deadline` 时效签名，临近过期时服务端直接回源重解析并回写 `videoKind=page` / `videoStream`，失败时展示重试提示而非黑屏 iframe。
+- 涉及：`lib/playback-source.ts`（`playbackPlan` 对 B 站豁免 embed 与回退）、`lib/server/video-playback.ts`（B 站 embed 豁免 415、签名过期预判、回写 `videoKind=page`）、`lib/server/video-source.ts`（playurl 双参数回退）、Android `ui/PlayerScreen.kt`、Harmony `view/PlayerView.ets`、测试 `tests/playback-source.test.mjs` 与 `tests/api.test.mjs`。

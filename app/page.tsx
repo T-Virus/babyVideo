@@ -7,6 +7,7 @@ import { useBaby } from "@/lib/baby-context";
 import { CATEGORIES, fmtDuration, type Zone } from "@/lib/data";
 import { useContent } from "@/lib/content-context";
 import { visibleCollection, type GateContext } from "@/lib/core";
+import { getActiveCat, setActiveCat } from "@/lib/watch-progress";
 import { Cover } from "@/components/Cover";
 
 // 分区标签配色（辅助色，浅底深字保证对比度）
@@ -34,7 +35,7 @@ export default function HomePage() {
     newDayNotice,
     dismissNewDay,
   } = useBaby();
-  const [activeCat, setActiveCat] = useState(CATEGORIES[0].id);
+  const [activeCat, setActiveCatState] = useState(CATEGORIES[0].id);
   const {
     collections: allCollections,
     episodesOf,
@@ -42,6 +43,16 @@ export default function HomePage() {
     totalDurationOf,
     refresh,
   } = useContent();
+
+  // 从合集页/播放页返回时恢复上次选中的分类（水合后再读本机偏好，避免 SSR 不一致）
+  useEffect(() => {
+    setActiveCatState(getActiveCat());
+  }, []);
+
+  const selectCat = (catId: string) => {
+    setActiveCatState(catId);
+    setActiveCat(catId);
+  };
 
   // 首次启动只引导填生日；完成后直接进入首页
   useEffect(() => {
@@ -160,7 +171,7 @@ export default function HomePage() {
                 return (
                   <button
                     key={c.id}
-                    onClick={() => setActiveCat(c.id)}
+                    onClick={() => selectCat(c.id)}
                     className={`k-press h-12 px-4 rounded-[16px] flex items-center gap-2 border-2 text-[16px] font-semibold whitespace-nowrap transition-colors ${
                       on
                         ? "bg-[#E6F2FF] border-[#2D8AE8] text-[#1F6CC9]"

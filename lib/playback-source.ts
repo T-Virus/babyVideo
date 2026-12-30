@@ -6,9 +6,13 @@
 //      - HLS 识别：videoKind === "hls"、videoStream/page 源含 .m3u8，或源地址含 .m3u8
 //      - 代理与直连均失败且存在 videoEmbed → 回退纯净内嵌（仅显示视频画面）
 //   3. 都没有 → 无真实片源（儿童端走封面动效，后台预览提示未绑定）
+//   例外：B 站视频始终走原生服务端代理（/api/video/<分集ID>），即使历史数据标为 embed，
+//   也不启用 / 不回退 player.bilibili.com 跨域内嵌（其 mbplayer.html 会抛 SecurityError）
 
 export interface PlaybackSourceFields {
+  id?: string;
   file: string;
+  videoUrl?: string;
   videoKind?: string;
   videoPlatform?: string;
   videoEmbed?: string;
@@ -59,11 +63,23 @@ export function playbackPlan(
   const embed = episode?.videoEmbed || "";
   const stream = episode?.videoStream || "";
 
-  const initialEmbed = kind === "embed" && Boolean(embed);
-  const native = isStreamableFile(file) && !initialEmbed;
+  // B 站视频页由服务端解析真实视频流并代理输出（/api/video/<分集ID>），
+  // 不走 player.bilibili.com 跨域内嵌：其 mbplayer.html 在非 bilibili.com 域名的
+  // iframe 中会向父窗口写 window.player，直接抛 SecurityError 导致无法播放。
+  const bilibiliNative =
+    (platform === "bilibili" ||
+      /^https?:\/\/(?:www\.|m\.)?bilibili\.com\//i.test(episode?.videoUrl || "")) &&
+    Boolean(episode?.videoUrl);
+
+  const initialEmbed = kind === "embed" && Boolean(embed) && !bilibiliNative;
+  const native =
+    (isStreamableFile(file) || (bilibiliNative && Boolean(episode?.id))) &&
+    !initialEmbed;
   // 只有服务端代理分集才需要客户端直连回退（如央视 CDN 拒绝公网主机出口 IP）
   const fallbackSrc =
-    native && file.startsWith("/api/video/") && isHttpUrl(stream) ? stream : "";
+    native && (file || "").startsWith("/api/video/") && isHttpUrl(stream)
+      ? stream
+      : "";
   const isHls =
     kind === "hls" ||
     (kind === "page" && hasHlsHint(stream)) ||
@@ -75,8 +91,9 @@ export function playbackPlan(
     initialEmbed,
     embedUrl: embed,
     embedPlatform: platform,
-    embedFallbackUrl: initialEmbed ? "" : embed,
-    src: native ? file : "",
+    // B 站签名直链过期时由服务端自动重解析，不回退到跨域内嵌播放器
+    embedFallbackUrl: initialEmbed || bilibiliNative ? "" : embed,
+    src: native ? file || `/api/video/${episode?.id}` : "",
     kind: isHls ? "hls" : kind,
     fallbackSrc,
   };

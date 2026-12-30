@@ -18,6 +18,8 @@ export interface ParsedImportItem {
   wrapTemplate?: string;
   /** 列表项对应的来源页面地址（用于解析该集真实 m3u8） */
   pageUrl?: string;
+  /** 已知分集时长（秒），在线解析关闭时作为兜底 */
+  durationSec?: number;
 }
 
 export const BULK_IMPORT_MAX_RAW = 2 * 1024 * 1024;
@@ -296,14 +298,55 @@ export function isWrapperLinkUrl(raw: string): boolean {
   return Boolean(parseWrapperTemplate(normalizeBulkUrl(raw)));
 }
 
+/** 是否为 B 站系域名（含 b23.tv 短链与 bilibili.tv） */
+export function isBilibiliHost(raw: string): boolean {
+  const url = normalizeBulkUrl(raw);
+  if (!url) return false;
+  try {
+    const host = new URL(url).hostname.toLowerCase();
+    return (
+      host === "b23.tv" ||
+      host === "bilibili.com" ||
+      host.endsWith(".bilibili.com") ||
+      host === "bilibili.tv" ||
+      host.endsWith(".bilibili.tv")
+    );
+  } catch {
+    return false;
+  }
+}
+
+/** 是否为 B 站视频页（BV / av 号，含分P链接与短链需重定向后识别） */
+export function isBilibiliVideoUrl(raw: string): boolean {
+  const url = normalizeBulkUrl(raw);
+  if (!url || !isBilibiliHost(url)) return false;
+  try {
+    const u = new URL(url);
+    return (
+      /\/video\/(?:BV[0-9A-Za-z]{8,}|av\d+)/i.test(u.pathname) ||
+      /(?:[?&])(?:bvid=BV[0-9A-Za-z]{8,}|aid=\d+)/i.test(u.search)
+    );
+  } catch {
+    return false;
+  }
+}
+
 /**
  * 哪类单条链接可作为「合集/播放页」自动展开成全部分集：
- * http(s) 网页链接、不是包装链接、不是已知平台单页（央视/B站等已有专用解析）、不是媒体直链或静态资源。
+ * http(s) 网页链接、不是包装链接、不是已知平台单页（央视等已有专用解析）、不是媒体直链或静态资源；
+ * B 站 BV/av 视频页按分P列表展开（已定位到具体分P ?p=N 的链接不再二次展开）。
  */
 export function isExpandablePageUrl(raw: string): boolean {
   const url = normalizeBulkUrl(raw);
   if (!url) return false;
   if (parseWrapperTemplate(url)) return false;
+  if (isBilibiliVideoUrl(url)) {
+    try {
+      return !/[?&]p=\d+/.test(new URL(url).search);
+    } catch {
+      return false;
+    }
+  }
   if (platformOfUrl(url)) return false;
   let u: URL;
   try {
@@ -931,6 +974,11 @@ export function normalizeBulkItems(
     const wrapTemplate =
       typeof r.wrapTemplate === "string" ? normalizeBulkUrl(r.wrapTemplate) : "";
     const pageUrl = typeof r.pageUrl === "string" ? normalizeBulkUrl(r.pageUrl) : "";
+    const rawDuration = Number(r.durationSec);
+    const durationSec =
+      Number.isFinite(rawDuration) && rawDuration > 0 && rawDuration < 24 * 3600
+        ? Math.round(rawDuration)
+        : undefined;
     result.push({
       url,
       title: title || fullTitle || url.split("/").pop() || url,
@@ -939,6 +987,7 @@ export function normalizeBulkItems(
       no,
       coverUrl,
       platform,
+      ...(durationSec ? { durationSec } : {}),
       ...(wrapTemplate && pageUrl ? { wrapTemplate, pageUrl } : {}),
     });
     if (result.length >= BULK_IMPORT_MAX_ITEMS) break;
@@ -1024,7 +1073,7 @@ export function formatExpandFailure(reason?: string): string {
   const detail = (reason || "").trim();
   const base = `未能从该页面识别出合集分集列表${
     detail ? `：${detail}` : ""
-  }（仅支持带剧集列表的采集站播放页）`;
+  }（仅支持带剧集列表的采集站播放页与 B 站多P视频页）`;
   if (!detail) return base;
   const networkBlocked =
     /请求超时|ETIMEDOUT|ECONNREFUSED|ECONNRESET|ENOTFOUND|EAI_AGAIN|UND_ERR|Connect Timeout|ETIMEOUT|网络|fetch failed|socket/i.test(

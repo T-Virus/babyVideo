@@ -1,11 +1,14 @@
 package com.babyvideo.app
 
+import android.app.Activity
+import android.content.pm.ActivityInfo
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -57,6 +60,16 @@ private fun backTarget(vm: BabyViewModel, s: Screen): Screen = when (s) {
 @Composable
 fun AppRoot(vm: BabyViewModel) {
     var screen by remember { mutableStateOf<Screen>(Screen.Home) }
+
+    // 仅在播放页开启重力感应横竖屏，其余页面固定竖屏（Manifest 默认 portrait）
+    val activity = LocalContext.current as? Activity
+    val isPlayer = screen is Screen.Player
+    DisposableEffect(isPlayer) {
+        activity?.requestedOrientation =
+            if (isPlayer) ActivityInfo.SCREEN_ORIENTATION_SENSOR
+            else ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+        onDispose { }
+    }
 
     // 回到前台时检查是否跨天（跨零点后重新拉取，今日用量清零）
     val lifecycleOwner = LocalLifecycleOwner.current

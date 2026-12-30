@@ -7,6 +7,7 @@ import {
   extractCollectionEpisodes,
   extractUrlLines,
   formatExpandFailure,
+  isBilibiliVideoUrl,
   isExpandablePageUrl,
   isWrapperLinkUrl,
   normalizeBulkUrl,
@@ -369,6 +370,22 @@ test("HTML/逐行方式下只粘贴一条合集页链接时识别为可自动展
   assert.equal(expandablePageFromItems(direct), "");
 });
 
+test("B站视频链接识别为可分P展开入口，已定位分P的链接不再二次展开", () => {
+  const bili =
+    "https://www.bilibili.com/video/BV1gJkHYZEbp/?vd_source=264297a806caf8f6a81393bdc530547b&spm_id_from=333.788.videopod.episodes";
+  assert.equal(isBilibiliVideoUrl(bili), true);
+  assert.equal(isExpandablePageUrl(bili), true);
+  assert.equal(
+    expandablePageFromItems(parseBulkImportText(bili, "", { linesOnly: true })),
+    "https://www.bilibili.com/video/BV1gJkHYZEbp/?vd_source=264297a806caf8f6a81393bdc530547b&spm_id_from=333.788.videopod.episodes"
+  );
+  const part = "https://www.bilibili.com/video/BV1gJkHYZEbp/?p=3";
+  assert.equal(isBilibiliVideoUrl(part), true);
+  assert.equal(isExpandablePageUrl(part), false);
+  assert.equal(isBilibiliVideoUrl("https://evilbilibili.com/video/BV1gJkHYZEbp"), false);
+  assert.equal(isBilibiliVideoUrl("https://www.bilibili.com/bangumi/play/ep12345"), false);
+});
+
 test("合集页展开：多线路页面按入口页的线路前缀选择对应剧集列表", () => {
   const html = [
     '<ul class="anthology-list-play size">',
@@ -413,6 +430,6 @@ test("合集展开失败提示：服务器网络不可达时附带本地采集�
   assert.ok(!plain.includes("服务器无法访问"));
   assert.equal(
     formatExpandFailure(),
-    "未能从该页面识别出合集分集列表（仅支持带剧集列表的采集站播放页）"
+    "未能从该页面识别出合集分集列表（仅支持带剧集列表的采集站播放页与 B 站多P视频页）"
   );
 });

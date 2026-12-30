@@ -22,6 +22,20 @@ function originOf(raw: string): string {
   }
 }
 
+/** B 站直链带 deadline 时效签名，临近过期时直接回源重解析，避免先发必然失败的请求拖慢起播 */
+function streamNearExpiry(raw: string, bufferSec = 180): boolean {
+  try {
+    const deadline = Number(new URL(raw).searchParams.get("deadline"));
+    return (
+      Number.isFinite(deadline) &&
+      deadline > 0 &&
+      deadline * 1000 - Date.now() < bufferSec * 1000
+    );
+  } catch {
+    return false;
+  }
+}
+
 /** 播放器包装链接（如 dqplayer `?v=<m3u8>&next=<来源页>`）的来源页 Origin 作 Referer */
 function wrapperRefererOf(raw: string): string {
   try {
@@ -48,11 +62,15 @@ export async function handleEpisodeVideo(req: Request, id: string): Promise<Resp
   if (!ep.videoUrl) return fail("该分集不是外链视频", 404);
 
   const kind = ep.videoKind || "page";
-  if (kind === "embed") {
+  const platform = ep.videoPlatform || "";
+  // B 站视频（含历史数据中标为 embed 的条目）统一由服务端解析真实视频流代理输出，
+  // 不再让客户端加载 player.bilibili.com 跨域内嵌播放器（会触发 mbplayer SecurityError）
+  const isBilibili =
+    platform === "bilibili" ||
+    /^https?:\/\/(?:www\.|m\.)?bilibili\.com\//i.test(ep.videoUrl || "");
+  if (kind === "embed" && !isBilibili) {
     return fail("该分集为平台内嵌视频，请在播放页面内嵌播放器中观看", 415);
   }
-
-  const platform = ep.videoPlatform || "";
   // 平台解析出的流（央视等）按平台约定补 Referer；通用网页解析出的流用来源页做 Referer，
   // 用 CDN 自身当 Referer 最容易被防盗链判成盗链（站点通常只放行来源页或空 Referer）
   const refererFor = (stream: string): string => {
@@ -73,9 +91,12 @@ export async function handleEpisodeVideo(req: Request, id: string): Promise<Resp
     return proxyRemote(stream, req, refererFor(stream));
   }
 
-  // page：优先使用已保存的视频源，避免每次播放都回源抓页面
+  // page / B 站 embed：优先使用已保存的视频源，避免每次播放都回源抓页面
   // （外站限流 / 改版 / 页面慢都会让播放直接失败或超过播放器加载超时）
-  const saved = /^https?:\/\//i.test(ep.videoStream || "") ? ep.videoStream || "" : "";
+  const saved =
+    !streamNearExpiry(ep.videoStream || "") && /^https?:\/\//i.test(ep.videoStream || "")
+      ? ep.videoStream || ""
+      : "";
   if (saved) {
     const res = await proxyRemote(saved, req, refererFor(saved));
     if (res.status !== 502) return res;
@@ -87,7 +108,7 @@ export async function handleEpisodeVideo(req: Request, id: string): Promise<Resp
       fresh = "";
     }
     if (fresh && fresh !== saved) {
-      updateEpisode(ep.id, { videoStream: fresh });
+      updateEpisode(ep.id, { videoStream: fresh, videoKind: "page" });
       return proxyRemote(fresh, req, refererFor(fresh));
     }
     return res;
@@ -99,9 +120,14 @@ export async function handleEpisodeVideo(req: Request, id: string): Promise<Resp
   } catch {
     stream = "";
   }
-  if (stream) updateEpisode(ep.id, { videoStream: stream });
+  if (stream) updateEpisode(ep.id, { videoStream: stream, videoKind: "page" });
   if (!stream) {
-    return fail("暂时无法解析该外链的视频源，请稍后重试或改用内嵌播放", 502);
+    return fail(
+      isBilibili
+        ? "暂时无法解析 B 站视频源，请稍后重试"
+        : "暂时无法解析该外链的视频源，请稍后重试或改用内嵌播放",
+      502
+    );
   }
   return proxyRemote(stream, req, refererFor(stream));
 }

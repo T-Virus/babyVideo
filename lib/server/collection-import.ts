@@ -1,17 +1,20 @@
 // ============================================================
-// 采集站合集页展开：给一个合集/播放页链接（如 iysdq2 的
-// https://www.iysdq2.com/vodplay/179837-1-1.html），
-// 1) 抓取入口页 HTML，提取剧集列表里所有分集页面链接；
-// 2) 逐集访问分集页，读取 macCMS player_aaaa 里的真实视频源、
-//    下一集链接与页面标题；
-// 3) 拼成逐集包装链接（analysis.php?v=<m3u8>&next=<下一页>&tittle=...）
-//    作为待导入条目返回（解析预览 / 批量导入共用）。
+// 合集/多P视频页展开：
+// - 采集站合集页（如 https://www.iysdq2.com/vodplay/179837-1-1.html）：
+//   1) 抓取入口页 HTML，提取剧集列表里所有分集页面链接；
+//   2) 逐集访问分集页，读取 macCMS player_aaaa 里的真实视频源、
+//      下一集链接与页面标题；
+//   3) 拼成逐集包装链接（analysis.php?v=<m3u8>&next=<下一页>&tittle=...）
+//      作为待导入条目返回（解析预览 / 批量导入共用）。
+// - B 站视频页（如 https://www.bilibili.com/video/BV1gJkHYZEbp/）：
+//   读取视频信息接口的分P列表，展开为逐集 ?p=N 链接，播放时按分P解析真实视频源。
 // ============================================================
 
 import {
   BULK_IMPORT_MAX_ITEMS,
   buildWrapperLink,
   extractCollectionEpisodes,
+  isBilibiliHost,
   isExpandablePageUrl,
   normalizeBulkUrl,
   parseBulkTitle,
@@ -21,8 +24,10 @@ import {
 } from "@/lib/bulk-import";
 import {
   extractMacPageTitle,
+  fetchBilibiliView,
   fetchHtmlDocument,
   fetchHtmlDocumentDetail,
+  followLinkRedirects,
   parseMacPlayerPage,
   type MacPlayerPageInfo,
 } from "@/lib/server/video-source";
@@ -64,6 +69,110 @@ async function mapLimit<T, R>(
 
 function padNo(no: number): string {
   return `第${String(no).padStart(2, "0")}集`;
+}
+
+// ---------- B 站多P视频展开 ----------
+
+function httpsCover(raw: string): string {
+  const s = String(raw || "").trim();
+  return /^http:\/\/[^/]*hdslb\.com\//i.test(s) ? s.replace(/^http:\/\//i, "https://") : s;
+}
+
+/** 从 B 站视频标题提取剧名：优先取【】或《》中的短名 */
+function bilibiliSeriesOf(title: string): string {
+  const t = String(title || "").trim();
+  const bracket = t.match(/^【([^】]{1,40})】/);
+  if (bracket) return bracket[1].trim();
+  const book = t.match(/《([^》]{1,40})》/);
+  if (book) return book[1].trim();
+  return t.replace(/[_|]+.*$/, "").trim().slice(0, 60);
+}
+
+/** 解析 B 站分P标题（如「小老虎丹尼尔 第002 丹尼尔的野餐_高清 720P」） */
+function parseBilibiliPart(
+  part: string,
+  pageNo: number,
+  series: string
+): { title: string; fullTitle: string; no: number } {
+  let text = String(part || "")
+    .replace(/[_\s\-|]+(?:高清|超清|蓝光|720P|1080P|480P|360P|4K|mp4|flv).*$/i, "")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (series && text.startsWith(series)) text = text.slice(series.length).trim();
+  text = text.replace(/^[\s\-_:：·.|/]+/, "").trim();
+  const ep = text.match(/第\s*(\d+)(?:\s*集)?\s*(.*)$/);
+  let no = pageNo;
+  let name = text;
+  if (ep) {
+    const parsed = Number(ep[1]);
+    if (Number.isInteger(parsed) && parsed > 0) no = parsed;
+    name = ep[2] || "";
+  }
+  name = name.replace(/^[\s\-_:：·.|/]+/, "").trim();
+  const title = name || padNo(no);
+  const fullTitle = series ? `《${series}》${padNo(no)} ${title}` : `${padNo(no)} ${title}`;
+  return { title, fullTitle, no };
+}
+
+function bilibiliIdFromUrl(url: string): { bvid: string; avid: string } {
+  const bvid = url.match(/BV[0-9A-Za-z]{8,}/)?.[0] || "";
+  const avid =
+    url.match(/\/video\/av(\d+)/i)?.[1] || url.match(/[?&]aid=(\d+)/)?.[1] || "";
+  return { bvid, avid };
+}
+
+/** 展开 B 站视频页的全部分P为待导入条目 */
+async function expandBilibiliVideo(inputUrl: string): Promise<ExpandedCollectionPage> {
+  const empty: ExpandedCollectionPage = {
+    expanded: false,
+    collectionTitle: "",
+    coverUrl: "",
+    items: [],
+  };
+  let url = normalizeBulkUrl(inputUrl);
+  if (!url) return { ...empty, reason: "链接不合法" };
+  let { bvid, avid } = bilibiliIdFromUrl(url);
+  if (!bvid && !avid) {
+    // b23.tv 短链等高跳转地址：跟随重定向后再提取 BV / av 号
+    const final = await followLinkRedirects(url);
+    url = normalizeBulkUrl(final) || url;
+    ({ bvid, avid } = bilibiliIdFromUrl(url));
+  }
+  if (!bvid && !avid) {
+    return { ...empty, reason: "未能从 B 站链接中识别 BV / av 号" };
+  }
+  const view = await fetchBilibiliView({ bvid, aid: avid });
+  if (!view) {
+    return { ...empty, reason: "B 站视频信息接口未返回分P列表（可能视频已下架或接口受限）" };
+  }
+  const series = bilibiliSeriesOf(view.title);
+  const collectionTitle = series || view.title.slice(0, 120);
+  const coverUrl = httpsCover(view.pic);
+  const finalBvid = view.bvid || bvid;
+  const items: ParsedImportItem[] = view.pages.slice(0, BULK_IMPORT_MAX_ITEMS).map((p, idx) => {
+    const epUrl = finalBvid
+      ? `https://www.bilibili.com/video/${finalBvid}/?p=${p.page}`
+      : `https://www.bilibili.com/video/av${view.aid}/?p=${p.page}`;
+    const parsed = parseBilibiliPart(p.part, idx + 1, series);
+    const durationSec =
+      p.duration > 0 && p.duration < 24 * 3600 ? Math.round(p.duration) : undefined;
+    return {
+      url: epUrl,
+      title: parsed.title,
+      fullTitle: parsed.fullTitle,
+      series,
+      no: parsed.no,
+      coverUrl: httpsCover(p.firstFrame) || coverUrl,
+      platform: "bilibili",
+      ...(durationSec ? { durationSec } : {}),
+    };
+  });
+  return {
+    expanded: items.length > 0,
+    collectionTitle,
+    coverUrl,
+    items,
+  };
 }
 
 function buildEpisodeItem(opts: {
@@ -116,7 +225,13 @@ export async function expandCollectionPage(
     items: [],
   };
   const pageUrl = normalizeBulkUrl(inputUrl);
-  if (!pageUrl || !isExpandablePageUrl(pageUrl)) {
+  if (!pageUrl) {
+    return { ...empty, reason: "链接不是可识别的播放页地址" };
+  }
+  if (isBilibiliHost(pageUrl)) {
+    return expandBilibiliVideo(pageUrl);
+  }
+  if (!isExpandablePageUrl(pageUrl)) {
     return { ...empty, reason: "链接不是可识别的播放页地址" };
   }
 

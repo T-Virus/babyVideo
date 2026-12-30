@@ -127,12 +127,16 @@ fun PlayerScreen(
     val context = LocalContext.current
     val view = LocalView.current
     val lifecycleOwner = LocalLifecycleOwner.current
-    // 平台内嵌（B站 / YouTube / 腾讯 / 优酷 / 土豆 / 抖音等）走纯净 WebView，与 Web 端一致
-    val isEmbed = episode.videoKind == "embed" && episode.videoEmbed.isNotEmpty()
+    // B 站由服务端解析真实视频流并代理输出，不走 player.bilibili.com 跨域内嵌
+    // （其 mbplayer.html 在非 bilibili.com 域名下会向父窗口写 window.player 抛 SecurityError）
+    val isBilibili = episode.videoPlatform.equals("bilibili", ignoreCase = true) ||
+        episode.videoUrl.contains("bilibili.com", ignoreCase = true)
+    // 其余平台内嵌（YouTube / 腾讯 / 优酷 / 土豆 / 抖音等）走纯净 WebView，与 Web 端一致
+    val isEmbed = !isBilibili && episode.videoKind == "embed" && episode.videoEmbed.isNotEmpty()
     // 服务端代理与客户端直连均失败时回退纯净内嵌（与 Web / Harmony 端一致）
     var embedFallback by remember(episodeId) { mutableStateOf(false) }
     val embedFallbackState = rememberUpdatedState(embedFallback)
-    val showEmbed = isEmbed || (embedFallback && episode.videoEmbed.isNotEmpty())
+    val showEmbed = isEmbed || (!isBilibili && embedFallback && episode.videoEmbed.isNotEmpty())
     val real = Core.isStreamable(episode.file) && !showEmbed
 
     // 平台内嵌无法观测 / 控制播放位置：不记录中途位置，仅在播完时标记已看完
@@ -304,7 +308,10 @@ fun PlayerScreen(
                         return
                     }
                     // 代理与直连均失败：有内嵌地址则回退纯净内嵌（与 Web / Harmony 端一致）
-                    if (!embedFallbackState.value &&
+                    // B 站例外：签名过期由服务端重解析，不回退跨域内嵌播放器
+                    val isBili = episode.videoPlatform.equals("bilibili", ignoreCase = true) ||
+                        episode.videoUrl.contains("bilibili.com", ignoreCase = true)
+                    if (!isBili && !embedFallbackState.value &&
                         episode.videoKind != "embed" && episode.videoEmbed.isNotEmpty()
                     ) {
                         embedFallback = true

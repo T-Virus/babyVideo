@@ -68,6 +68,7 @@ import com.babyvideo.app.data.Core
 import com.babyvideo.app.data.EpisodeItem
 import com.babyvideo.app.data.EpisodeRange
 import com.babyvideo.app.data.WatchProgress
+import com.babyvideo.app.data.episodeRangeIndex
 import com.babyvideo.app.data.episodeRanges
 import com.babyvideo.app.data.fmtDuration
 import kotlinx.coroutines.launch
@@ -222,8 +223,7 @@ fun HomeScreen(
 
     val visibleCollections = vm.collections.filter { Core.visibleCollection(it, age, zone, paceOnly) }
     val visibleCats = CATEGORIES.filter { cat -> visibleCollections.any { it.cat.contains(cat.id) } }
-    var activeCat by remember { mutableStateOf(CATEGORIES[0].id) }
-    val currentCat = if (visibleCats.any { it.id == activeCat }) activeCat else visibleCats.firstOrNull()?.id
+    val currentCat = if (visibleCats.any { it.id == vm.activeCat }) vm.activeCat else visibleCats.firstOrNull()?.id
     val shown = visibleCollections.filter { currentCat != null && it.cat.contains(currentCat) }
     val compact = screenClass() == ScreenClass.Compact
 
@@ -267,7 +267,7 @@ fun HomeScreen(
                                 .clip(RoundedCornerShape(16.dp))
                                 .background(if (on) BrandBlueSoft else Color.White)
                                 .border(2.dp, if (on) BrandBlue else Color.Transparent, RoundedCornerShape(16.dp))
-                                .clickable { activeCat = cat.id }
+                                .clickable { vm.selectCat(cat.id) }
                                 .padding(horizontal = 14.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
@@ -575,9 +575,16 @@ fun CollectionScreen(
                 val lastPct = if (lastPlayed != null && lastPlayed.durationSec > 0)
                     (lastPlayed.posSec.toFloat() / lastPlayed.durationSec).coerceIn(0f, 1f) else 0f
                 val ranges = episodeRanges<EpisodeItem>(eps) { it.no }
-                // 选集 Tab：全部（默认）+ 1~10 / 11~20……
+                // 选集 Tab：全部 + 1~10 / 11~20……；手动选过则恢复，否则按上次播放的续播分集定位，无记录则「全部」
                 val tabLabels = listOf("全部") + ranges.map { it.label }
-                var activeRange by remember(c.id) { mutableStateOf(0) }
+                var activeRange by remember(c.id) {
+                    val saved = vm.activeRangeOf(c.id)
+                    val initial = saved ?: if (lastPlayed != null && resumeEp != null) {
+                        val idx = episodeRangeIndex(ranges, resumeEp.no)
+                        if (idx >= 0) idx + 1 else 0
+                    } else 0
+                    mutableStateOf(initial)
+                }
                 val safeRange = activeRange.coerceIn(0, ranges.size)
                 val gridEps = if (safeRange == 0) eps else ranges[safeRange - 1].items
                 val compactInfo = screenClass() == ScreenClass.Compact
@@ -758,7 +765,10 @@ fun CollectionScreen(
                                         .clip(RoundedCornerShape(16.dp))
                                         .background(if (selected) BrandBlue else CardColor)
                                         .border(2.dp, if (selected) BrandBlue else Color(0xFFD3E8FF), RoundedCornerShape(16.dp))
-                                        .clickable { activeRange = idx }
+                                        .clickable {
+                                            activeRange = idx
+                                            vm.selectRange(c.id, idx)
+                                        }
                                         .padding(horizontal = 18.dp),
                                     contentAlignment = Alignment.Center
                                 ) {

@@ -1,6 +1,7 @@
 package com.babyvideo.app.data
 
 import android.content.Context
+import org.json.JSONObject
 
 /** 本地轻量配置：服务端地址与授权令牌（全部终端共享家庭额度） */
 class Prefs(context: Context) {
@@ -32,6 +33,44 @@ class Prefs(context: Context) {
         get() = sp.getBoolean(KEY_AUTO_NEXT, true)
         set(value) { sp.edit().putBoolean(KEY_AUTO_NEXT, value).commit() }
 
+    /** 首页选中的分类 id，返回首页时恢复（三端统一本机偏好） */
+    var activeCat: String
+        get() = sp.getString(KEY_ACTIVE_CAT, "") ?: ""
+        set(value) { sp.edit().putString(KEY_ACTIVE_CAT, value).commit() }
+
+    /** 各合集选中的选集分段索引（JSON map，键名与 Web / HarmonyOS 一致） */
+    var activeRangeJson: String
+        get() = sp.getString(KEY_ACTIVE_RANGE, "{}") ?: "{}"
+        set(value) { sp.edit().putString(KEY_ACTIVE_RANGE, value).commit() }
+
+    /** 某合集手动选中的选集分段索引；null 表示从未手动选过（按上次播放定位），0 表示「全部」 */
+    fun activeRangeOf(collectionId: String): Int? {
+        if (collectionId.isBlank()) return null
+        return try {
+            val obj = JSONObject(activeRangeJson)
+            if (obj.has(collectionId)) obj.optInt(collectionId, 0).coerceAtLeast(0) else null
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    fun selectRange(collectionId: String, index: Int) {
+        if (collectionId.isBlank()) return
+        val map = try {
+            JSONObject(activeRangeJson)
+        } catch (e: Exception) {
+            JSONObject()
+        }
+        map.put(collectionId, index.coerceAtLeast(0))
+        if (map.length() > MAX_ACTIVE_RANGES) {
+            val keys = mutableListOf<String>()
+            val it = map.keys()
+            while (it.hasNext()) keys.add(it.next())
+            keys.take(map.length() - MAX_ACTIVE_RANGES).forEach { map.remove(it) }
+        }
+        activeRangeJson = map.toString()
+    }
+
     companion object {
         /** 服务端地址固定：家庭服务器公网 IP，三端写死，首启无需填写 */
         const val DEFAULT_BASE = "http://47.96.161.5"
@@ -40,6 +79,9 @@ class Prefs(context: Context) {
         private const val KEY_PARENT_TOKEN = "baby.parent.token"
         private const val KEY_WATCH_PROGRESS = "baby.watch.progress"
         private const val KEY_AUTO_NEXT = "baby.auto.next"
+        private const val KEY_ACTIVE_CAT = "baby.active.cat"
+        private const val KEY_ACTIVE_RANGE = "baby.active.range"
+        private const val MAX_ACTIVE_RANGES = 100
 
         fun normalizeBase(raw: String): String {
             var s = raw.trim()

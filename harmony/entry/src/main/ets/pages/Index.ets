@@ -16,11 +16,17 @@ import {
   emptySettings
 } from '../common/Models';
 import { BabyApi } from '../common/Api';
+import { EpisodeRange, episodeRangeIndex, episodeRanges, visibleEpisode } from '../common/Core';
+import { collectionResume, lastPlayedEpisode, ResumeTarget } from '../common/WatchProgress';
 import {
+  getActiveCat,
+  getActiveRange,
   getAdminToken,
   getParentToken,
   getServerBase,
   initPrefs,
+  setActiveCat,
+  setActiveRange,
   setAdminToken,
   setParentToken,
   setServerBase
@@ -56,6 +62,8 @@ struct Index {
   @State collectionId: string = '';
   @State episodeId: string = '';
   @State endType: string = 'done';
+  @State activeCat: string = 'habit';
+  @State activeRange: number = 0;
 
   // 在线更新状态
   @State updateInfo: AppUpdateInfo | null = null;
@@ -121,9 +129,11 @@ struct Index {
   private async boot(): Promise<void> {
     const ctx: common.UIAbilityContext = getContext(this) as common.UIAbilityContext;
     await initPrefs(ctx);
+    void this.setImmersive(false);
     this.serverBase = getServerBase();
     this.adminToken = getAdminToken();
     this.parentToken = getParentToken();
+    this.activeCat = getActiveCat();
     await this.refresh();
   }
 
@@ -614,18 +624,23 @@ struct Index {
     return this.findCollection(this.collectionId);
   }
 
-  // 进入播放页即沉浸全屏：隐藏系统栏并铺满窗口；离开播放页恢复
+  // 仅播放页开启手持感应横竖屏 + 沉浸全屏；其余页面固定竖屏并恢复系统栏
   private async setImmersive(enable: boolean): Promise<void> {
     try {
       if (this.win === undefined) {
         const ctx: common.UIAbilityContext = getContext(this) as common.UIAbilityContext;
         this.win = await window.getLastWindow(ctx);
       }
+      if (enable) {
+        await this.win.setPreferredOrientation(window.Orientation.AUTO_ROTATION);
+      } else {
+        await this.win.setPreferredOrientation(window.Orientation.PORTRAIT);
+      }
       await this.win.setWindowLayoutFullScreen(enable);
       const bars: Array<'status' | 'navigation'> = enable ? [] : ['status', 'navigation'];
       await this.win.setWindowSystemBarEnable(bars);
     } catch (e) {
-      // 预览环境不支持窗口系统栏控制时保持默认布局
+      // 预览环境不支持窗口方向/系统栏控制时保持默认布局
     }
   }
 
@@ -640,7 +655,49 @@ struct Index {
       return;
     }
     this.collectionId = id;
+    this.activeRange = this.initialRangeOf(id, this.currentCollection());
     this.page = 'collection';
+  }
+
+  /** 分段初始定位：手动选过则恢复；否则按上次播放的续播分集定位，无记录则「全部」 */
+  private initialRangeOf(id: string, c: CollectionItem): number {
+    const saved: number | null = getActiveRange(id);
+    if (saved !== null) {
+      return saved;
+    }
+    const eps: EpisodeItem[] = [];
+    for (let i: number = 0; i < this.episodes.length; i++) {
+      if (this.episodes[i].collectionId === id) {
+        eps.push(this.episodes[i]);
+      }
+    }
+    eps.sort((a: EpisodeItem, b: EpisodeItem) => a.no - b.no);
+    if (lastPlayedEpisode(id, eps) === null) {
+      return 0;
+    }
+    const visible: EpisodeItem[] = [];
+    for (let i: number = 0; i < eps.length; i++) {
+      if (visibleEpisode(eps[i], c, this.settings.age, this.settings.zone, this.settings.paceOnly)) {
+        visible.push(eps[i]);
+      }
+    }
+    const r: ResumeTarget | null = collectionResume(id, visible);
+    if (r === null) {
+      return 0;
+    }
+    let ep: EpisodeItem | null = null;
+    for (let i: number = 0; i < visible.length; i++) {
+      if (visible[i].id === r.episodeId) {
+        ep = visible[i];
+        break;
+      }
+    }
+    if (ep === null) {
+      return 0;
+    }
+    const ranges: EpisodeRange<EpisodeItem>[] = episodeRanges<EpisodeItem>(eps, (e: EpisodeItem) => e.no);
+    const idx: number = episodeRangeIndex(ranges, ep.no);
+    return idx >= 0 ? idx + 1 : 0;
   }
 
   private openPlayer(eid: string): void {
@@ -742,6 +799,11 @@ struct Index {
           settings: this.settings,
           dailyLocked: this.dailyLocked,
           remainDailySec: this.remainDailySec,
+          activeRange: this.activeRange,
+          onSelectRange: (idx: number): void => {
+            this.activeRange = idx;
+            setActiveRange(this.collectionId, idx);
+          },
           onBack: (): void => {
             this.page = 'home';
           },
@@ -795,6 +857,11 @@ struct Index {
           dailyUsedSec: this.dailyUsedSec,
           dailyLocked: this.dailyLocked,
           remainDailySec: this.remainDailySec,
+          activeCat: this.activeCat,
+          onSelectCat: (id: string): void => {
+            this.activeCat = id;
+            setActiveCat(id);
+          },
           onOpenSettings: (): void => {
             this.page = 'settings';
           },

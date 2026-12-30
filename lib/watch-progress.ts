@@ -2,6 +2,8 @@
 // 仅保存在本机，不参与家庭共享时长的服务端记账；用于「上次看到哪里」和断点续播。
 //   localStorage["baby.watch.progress"] = { [episodeId]: WatchProgressEntry }
 //   localStorage["baby.auto.next"] = "1" | "0"（默认 "1"）
+//   localStorage["baby.active.cat"] = 首页选中的分类 id（默认 "habit"）
+//   localStorage["baby.active.range"] = { [collectionId]: 选集分段索引 }（0 = 全部，未记录 = 跟随上次播放）
 
 export interface WatchProgressEntry {
   collectionId: string;
@@ -39,7 +41,10 @@ export interface LastPlayed {
 
 const PROGRESS_KEY = "baby.watch.progress";
 const AUTO_NEXT_KEY = "baby.auto.next";
+const ACTIVE_CAT_KEY = "baby.active.cat";
+const ACTIVE_RANGE_KEY = "baby.active.range";
 const MAX_ENTRIES = 500;
+const MAX_ACTIVE_RANGES = 100;
 
 /** 少于 3 秒不视为有效续播点，避免刚打开就跳走 */
 export const RESUME_MIN_SEC = 3;
@@ -180,6 +185,74 @@ export function setAutoNext(enabled: boolean): void {
   if (!s) return;
   try {
     s.setItem(AUTO_NEXT_KEY, enabled ? "1" : "0");
+  } catch {
+    /* ignore */
+  }
+}
+
+/** 首页选中的分类 id；未保存时返回空串，由调用方回退默认分类 */
+export function getActiveCat(): string {
+  const s = storage();
+  if (!s) return "";
+  try {
+    return s.getItem(ACTIVE_CAT_KEY) || "";
+  } catch {
+    return "";
+  }
+}
+
+export function setActiveCat(catId: string): void {
+  const s = storage();
+  if (!s) return;
+  try {
+    s.setItem(ACTIVE_CAT_KEY, catId);
+  } catch {
+    /* ignore */
+  }
+}
+
+function readActiveRanges(): Record<string, number> {
+  const s = storage();
+  if (!s) return {};
+  let raw: string | null;
+  try {
+    raw = s.getItem(ACTIVE_RANGE_KEY);
+  } catch {
+    return {};
+  }
+  const out: Record<string, number> = {};
+  try {
+    const parsed: unknown = JSON.parse(raw || "{}");
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+      for (const [id, value] of Object.entries(parsed as Record<string, unknown>)) {
+        const n = Number(value);
+        if (Number.isInteger(n) && n >= 0) out[id] = n;
+      }
+    }
+  } catch {
+    /* ignore */
+  }
+  return out;
+}
+
+/** 某合集手动选中的选集分段索引；null 表示从未手动选过（由调用方按上次播放定位），0 表示「全部」 */
+export function getActiveRange(collectionId: string): number | null {
+  if (!collectionId) return null;
+  const map = readActiveRanges();
+  return Object.prototype.hasOwnProperty.call(map, collectionId) ? map[collectionId] : null;
+}
+
+export function setActiveRange(collectionId: string, index: number): void {
+  const s = storage();
+  if (!s || !collectionId) return;
+  const map = readActiveRanges();
+  map[collectionId] = Math.max(0, Math.floor(index));
+  const keys = Object.keys(map);
+  if (keys.length > MAX_ACTIVE_RANGES) {
+    keys.slice(0, keys.length - MAX_ACTIVE_RANGES).forEach((k) => delete map[k]);
+  }
+  try {
+    s.setItem(ACTIVE_RANGE_KEY, JSON.stringify(map));
   } catch {
     /* ignore */
   }

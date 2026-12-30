@@ -19,7 +19,15 @@ const WRONG_KEY = crypto.randomBytes(64).toString("base64url");
 let server = null;
 let cctvMock = null;
 let cctvMockBase = "";
+let biliMockBase = "";
 let adminToken = "";
+
+// B 站分P离线模拟数据（对应真实链接 BV1gJkHYZEbp 的 59 集中的 3 集样本）
+const BILI_PAGES = [
+  { cid: 27394508236, page: 1, part: "小老虎丹尼尔 第002 丹尼尔的野餐_高清 720P", duration: 738, first_frame: "/bili/frame-1.jpg" },
+  { cid: 27394508842, page: 2, part: "小老虎丹尼尔 第003 丹尼尔参观学校_高清 720P", duration: 738, first_frame: "/bili/frame-2.jpg" },
+  { cid: 27394771595, page: 3, part: "小老虎丹尼尔 第060 沙滩安全_高清 720P", duration: 738, first_frame: "/bili/frame-3.jpg" },
+];
 
 async function req(urlPath, { method = "GET", body, headers = {} } = {}) {
   const h = { "User-Agent": "babyvideo-api-test", ...headers };
@@ -197,6 +205,43 @@ async function startCctvMock() {
       );
       return;
     }
+    if (p === "/x/web-interface/view") {
+      rs.setHeader("Content-Type", "application/json; charset=utf-8");
+      rs.end(JSON.stringify({
+        code: 0,
+        message: "OK",
+        data: {
+          bvid: u.searchParams.get("bvid") || "BV1gJkHYZEbp",
+          aid: 113669228728317,
+          title: "【小老虎丹尼尔】 中文版育儿动画 中文动画 儿童动画片",
+          pic: `${cctvMockBase}/bili/cover.jpg`,
+          videos: BILI_PAGES.length,
+          duration: BILI_PAGES.length * 738,
+          pages: BILI_PAGES.map((pg) => ({ ...pg, first_frame: `${cctvMockBase}${pg.first_frame}` })),
+        },
+      }));
+      return;
+    }
+    if (p === "/x/player/playurl") {
+      const cid = u.searchParams.get("cid") || "";
+      rs.setHeader("Content-Type", "application/json; charset=utf-8");
+      rs.end(JSON.stringify({
+        code: 0,
+        message: "OK",
+        data: { durl: [{ order: 1, url: `${cctvMockBase}/bili/part-${cid}.mp4`, size: 1024 }] },
+      }));
+      return;
+    }
+    if (/^\/bili\/part-\d+\.mp4$/.test(p)) {
+      rs.setHeader("Content-Type", "video/mp4");
+      rs.end(Buffer.from("000000186674797069736f6d", "hex"));
+      return;
+    }
+    if (/^\/bili\/(?:cover|frame-\d+)\.jpg$/.test(p)) {
+      rs.setHeader("Content-Type", "image/jpeg");
+      rs.end(Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46]));
+      return;
+    }
     rs.statusCode = 404;
     rs.end("not found");
   });
@@ -207,6 +252,7 @@ async function startCctvMock() {
 
 before(async () => {
   cctvMock = await startCctvMock();
+  biliMockBase = cctvMockBase;
   server = spawn(
     process.execPath,
     [path.join(root, "node_modules", "next", "dist", "bin", "next"), "start", "-p", String(port)],
@@ -220,6 +266,7 @@ before(async () => {
         BABY_ADMIN_SECRET: "integration-test-secret",
         BABY_CCTV_API_BASE: cctvMockBase,
         BABY_CCTV_ALTERNATE_BASES: `${cctvMockBase}/alt`,
+        BABY_BILIBILI_API_BASE: biliMockBase,
       },
       stdio: "ignore",
     }
@@ -1839,6 +1886,129 @@ test("采集站合集页链接：自动采集该页全部分集并生成逐集�
     assert.equal(res.status, 200);
     assert.match(await res.text(), /#EXTM3U/);
   }
+});
+
+test("B站视频链接：自动展开分P列表并逐集解析视频源导入", async () => {
+  const biliUrl =
+    "https://www.bilibili.com/video/BV1gJkHYZEbp/?vd_source=264297a806caf8f6a81393bdc530547b&spm_id_from=333.788.videopod.episodes";
+  const headers = { ...adminHeaders(), "X-Forwarded-For": "127.0.0.10" };
+
+  const unauth = await req("/api/import/expand", {
+    method: "POST",
+    body: { url: biliUrl },
+  });
+  assert.equal(unauth.status, 401);
+
+  const expand = await req("/api/import/expand", {
+    method: "POST",
+    headers,
+    body: { url: biliUrl },
+  });
+  assert.equal(expand.status, 200);
+  assert.equal(expand.json.data.expanded, true);
+  assert.equal(expand.json.data.collectionTitle, "小老虎丹尼尔");
+  assert.equal(expand.json.data.coverUrl, `${biliMockBase}/bili/cover.jpg`);
+  const items = expand.json.data.items;
+  assert.equal(items.length, 3);
+  assert.equal(items[0].url, "https://www.bilibili.com/video/BV1gJkHYZEbp/?p=1");
+  assert.equal(items[0].no, 2);
+  assert.equal(items[0].title, "丹尼尔的野餐");
+  assert.equal(items[0].series, "小老虎丹尼尔");
+  assert.equal(items[0].durationSec, 738);
+  assert.equal(items[0].platform, "bilibili");
+  assert.equal(items[2].url, "https://www.bilibili.com/video/BV1gJkHYZEbp/?p=3");
+  assert.equal(items[2].no, 60);
+  assert.equal(items[2].title, "沙滩安全");
+
+  // 逐行模式粘贴单条 B 站链接也会自动展开全部分P
+  const expandLines = await req("/api/import/expand", {
+    method: "POST",
+    headers,
+    body: { raw: biliUrl },
+  });
+  assert.equal(expandLines.status, 200);
+  assert.equal(expandLines.json.data.items.length, 3);
+
+  // 直接粘贴链接调用批量导入：自动展开并按分P逐集入库、逐集解析真实视频源
+  const r = await req("/api/import/bulk", {
+    method: "POST",
+    headers,
+    body: {
+      raw: biliUrl,
+      newCollection: {
+        title: "B站分P测试",
+        cat: ["habit"],
+        zones: ["启蒙"],
+        minAge: 12,
+        maxAge: 72,
+      },
+      resolveVideos: true,
+    },
+  });
+  assert.equal(r.status, 200);
+  assert.equal(r.json.data.created, 3);
+  assert.equal(r.json.data.failed, 0);
+
+  const list = await req(
+    `/api/episodes?collectionId=${encodeURIComponent(r.json.data.collection.id)}`
+  );
+  assert.equal(list.status, 200);
+  const eps = list.json.data.sort((a, b) => a.no - b.no);
+  assert.deepEqual(eps.map((e) => e.no), [2, 3, 60]);
+  for (const ep of eps) {
+    const p = Number(new URL(ep.videoUrl).searchParams.get("p"));
+    assert.equal(ep.videoPlatform, "bilibili");
+    assert.equal(ep.duration, 738);
+    assert.equal(ep.videoStream, `${biliMockBase}/bili/part-${BILI_PAGES[p - 1].cid}.mp4`);
+    const res = await fetch(`${base}/api/video/${ep.id}`);
+    assert.equal(res.status, 200);
+    assert.match(res.headers.get("content-type") || "", /video\/mp4/);
+  }
+});
+
+test("B站历史 embed 条目也走服务端直链代理，不返回 415 或回退跨域内嵌", async () => {
+  const headers = { ...adminHeaders(), "X-Forwarded-For": "127.0.0.11" };
+  const col = await req("/api/collections", {
+    method: "POST",
+    headers,
+    body: {
+      title: "B站兼容合集",
+      cat: ["habit"],
+      zones: ["启蒙"],
+      minAge: 12,
+      maxAge: 72,
+      playable: true,
+    },
+  });
+  assert.equal(col.status, 201);
+  const ep = await req("/api/episodes", {
+    method: "POST",
+    headers,
+    body: {
+      collectionId: col.json.data.id,
+      title: "历史 embed 分集",
+      duration: 738,
+      videoUrl: "https://www.bilibili.com/video/BV1gJkHYZEbp/?p=2",
+      videoKind: "embed",
+      videoPlatform: "bilibili",
+      videoEmbed:
+        "https://player.bilibili.com/player.html?bvid=BV1gJkHYZEbp&page=2&high_quality=1&danmaku=0&autoplay=0",
+      videoStream: "",
+      playable: true,
+    },
+  });
+  assert.equal(ep.status, 201);
+  const eid = ep.json.data.id;
+
+  const res = await fetch(`${base}/api/video/${eid}`);
+  assert.equal(res.status, 200);
+  assert.match(res.headers.get("content-type") || "", /video\/mp4/);
+  await res.body?.cancel().catch(() => {});
+
+  const after = await fetch(`${base}/api/episodes?collectionId=${encodeURIComponent(col.json.data.id)}`);
+  const detail = (await after.json()).data.find((x) => x.id === eid);
+  assert.equal(detail.videoKind, "page");
+  assert.equal(detail.videoStream, `${biliMockBase}/bili/part-${BILI_PAGES[1].cid}.mp4`);
 });
 
 test("批量导入按导入方式解析：逐行链接模式与剧集列表 HTML（模板独立传入）模式", async () => {
