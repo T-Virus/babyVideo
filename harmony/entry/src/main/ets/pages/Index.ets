@@ -451,6 +451,26 @@ struct Index {
     }
   }
 
+  private async recoverParentPin(adminKey: string, newPin: string): Promise<string> {
+    const next: string = newPin.trim();
+    if (adminKey.trim().length === 0) {
+      return '请输入后台授权密钥';
+    }
+    if (next.length < 6) {
+      return '新访问密码至少 6 位';
+    }
+    try {
+      const token: string = await BabyApi.parentAuth(this.serverBase, 'change', '', next, adminKey.trim());
+      if (token.length === 0) {
+        return '访问密码重设失败';
+      }
+      this.saveParentToken(token);
+      return '';
+    } catch (e) {
+      return (e as Error).message;
+    }
+  }
+
   private logoutParent(): void {
     this.parentToken = '';
     setParentToken('');
@@ -663,6 +683,9 @@ struct Index {
           },
           onChangePin: (pin: string, newPin: string): Promise<string> => {
             return this.changeParentPin(pin, newPin);
+          },
+          onRecoverPin: (adminKey: string, newPin: string): Promise<string> => {
+            return this.recoverParentPin(adminKey, newPin);
           },
           onLock: (): void => {
             this.logoutParent();

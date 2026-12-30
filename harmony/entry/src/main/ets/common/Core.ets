@@ -13,12 +13,45 @@ export interface ZoneRule {
 export const HARD_DAILY_CAP_SEC: number = 60 * 60;
 export const MIN_DAILY_LIMIT_SEC: number = 5 * 60;
 
+export const ZONE_ORDER: string[] = ['启蒙', '探索', '进阶', '成长'];
+
+// 分区对应的固定月龄区间（maxAge = 0 表示不限上限）
+export const ZONE_AGE_RANGES: Record<string, number[]> = {
+  '启蒙': [0, 35],
+  '探索': [36, 47],
+  '进阶': [48, 59],
+  '成长': [60, 0],
+};
+
+export function ageRangeOfZones(zones: string[]): number[] {
+  const valid: string[] = zones.filter((z: string) => ZONE_AGE_RANGES[z] !== undefined);
+  if (valid.length === 0) {
+    return [0, 0];
+  }
+  let minAge: number = Number.MAX_SAFE_INTEGER;
+  let unbounded: boolean = false;
+  let maxAge: number = 0;
+  for (let i = 0; i < valid.length; i++) {
+    const range: number[] = ZONE_AGE_RANGES[valid[i]];
+    minAge = Math.min(minAge, range[0]);
+    if (range[1] === 0) {
+      unbounded = true;
+    } else {
+      maxAge = Math.max(maxAge, range[1]);
+    }
+  }
+  return [minAge, unbounded ? 0 : maxAge];
+}
+
 export function ruleOf(zone: string): ZoneRule {
   if (zone === '探索') {
     return { onceSec: 15 * 60, dailySec: 30 * 60 };
   }
   if (zone === '进阶') {
     return { onceSec: 20 * 60, dailySec: 45 * 60 };
+  }
+  if (zone === '成长') {
+    return { onceSec: 25 * 60, dailySec: 60 * 60 };
   }
   return { onceSec: 10 * 60, dailySec: 20 * 60 };
 }
@@ -53,7 +86,10 @@ export function zoneOf(age: Age): string {
   if (age.years === 3) {
     return '探索';
   }
-  return '进阶';
+  if (age.years === 4) {
+    return '进阶';
+  }
+  return '成长';
 }
 
 export function clampDailyLimit(sec: number): number {
@@ -183,10 +219,44 @@ export function fmtDuration(sec: number): string {
 
 export function zoneColor(zone: string): string {
   if (zone === '启蒙') {
-    return '#2E8B62';
+    return '#247A55';
   }
   if (zone === '探索') {
-    return '#2F80ED';
+    return '#1F6CC9';
   }
-  return '#6A5AE0';
+  if (zone === '成长') {
+    return '#B45309';
+  }
+  return '#5B4BC4';
+}
+
+/** 选集分段：每 10 集一组，标签按真实集号生成（1~10、11~20……），三端统一 */
+export const EPISODE_TAB_SIZE: number = 10;
+
+export interface EpisodeRange<T> {
+  label: string;
+  from: number;
+  to: number;
+  items: T[];
+}
+
+export function episodeRanges<T>(eps: T[], noOf: (e: T) => number): EpisodeRange<T>[] {
+  const sorted: T[] = eps.slice().sort((a: T, b: T) => noOf(a) - noOf(b));
+  const out: EpisodeRange<T>[] = [];
+  for (let i: number = 0; i < sorted.length; i += EPISODE_TAB_SIZE) {
+    const items: T[] = sorted.slice(i, Math.min(i + EPISODE_TAB_SIZE, sorted.length));
+    const from: number = noOf(items[0]);
+    const to: number = noOf(items[items.length - 1]);
+    out.push({ label: from.toString() + '~' + to.toString(), from: from, to: to, items: items });
+  }
+  return out;
+}
+
+export function episodeRangeIndex<T>(ranges: EpisodeRange<T>[], no: number): number {
+  for (let i: number = 0; i < ranges.length; i++) {
+    if (ranges[i].from <= no && no <= ranges[i].to) {
+      return i;
+    }
+  }
+  return 0;
 }

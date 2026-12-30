@@ -6,7 +6,8 @@
 import fs from "node:fs";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import type { Collection, Episode } from "@/lib/data";
+import { ZONE_ORDER, type Collection, type Episode } from "@/lib/data";
+import { ageRangeOfZones, type Zone } from "@/lib/core";
 import type { AppPlatform, AppRelease, AppReleaseStorage } from "@/lib/app-release";
 
 export const DEFAULT_BIRTHDAY = "2023-06-01";
@@ -132,8 +133,8 @@ function openDb(): DatabaseSync {
       orientation TEXT NOT NULL DEFAULT 'landscape',
       cover TEXT NOT NULL DEFAULT '',
       emoji TEXT NOT NULL DEFAULT '🎬',
-      from_color TEXT NOT NULL DEFAULT '#fff0dc',
-      to_color TEXT NOT NULL DEFAULT '#ffd39e',
+      from_color TEXT NOT NULL DEFAULT '#FFF4D6',
+      to_color TEXT NOT NULL DEFAULT '#FFE4C4',
       source TEXT NOT NULL DEFAULT '本地媒体库',
       playable INTEGER NOT NULL DEFAULT 1,
       sort_order INTEGER NOT NULL DEFAULT 0,
@@ -215,6 +216,36 @@ function openDb(): DatabaseSync {
   const settingsCols = db.prepare("PRAGMA table_info(settings)").all() as unknown as { name: string }[];
   if (!settingsCols.some((c) => c.name === "birthday_set")) {
     db.exec("ALTER TABLE settings ADD COLUMN birthday_set INTEGER NOT NULL DEFAULT 0");
+  }
+  // 渐进迁移：将 0.2.13 之前旧默认封面渐变升级为婴幼儿柔和配色，保留自定义色值
+  db.prepare("UPDATE collections SET from_color = '#FFF4D6' WHERE LOWER(from_color) = '#fff0dc'").run();
+  db.prepare("UPDATE collections SET to_color = '#FFE4C4' WHERE LOWER(to_color) = '#ffd39e'").run();
+  db.prepare("UPDATE episodes SET from_color = '#FFF4D6' WHERE LOWER(from_color) = '#fff0dc'").run();
+  db.prepare("UPDATE episodes SET to_color = '#FFE4C4' WHERE LOWER(to_color) = '#ffd39e'").run();
+  // 渐进迁移：新增「成长」分区（5 岁+）后，原本面向 5 岁及以上的合集补上该分区，
+  // 并按所选分区重新派生月龄范围，保证「适用规则由分区自动决定」全局一致
+  const oldCols = db.prepare("SELECT id, zones, min_age, max_age FROM collections").all() as unknown as
+    Array<{ id: string; zones: string; min_age: number; max_age: number }>;
+  const syncCol = db.prepare(
+    "UPDATE collections SET zones = ?, min_age = ?, max_age = ? WHERE id = ?"
+  );
+  for (const row of oldCols) {
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(row.zones);
+    } catch {
+      parsed = [];
+    }
+    const valid = Array.isArray(parsed)
+      ? parsed.filter((z): z is Zone => typeof z === "string" && (ZONE_ORDER as string[]).includes(z))
+      : [];
+    if (valid.length === 0) continue;
+    const addGrowth = (row.max_age === 0 || row.max_age >= 60) && !valid.includes("成长");
+    const nextZones = addGrowth ? [...valid, "成长" as Zone] : valid;
+    const range = ageRangeOfZones(nextZones);
+    if (addGrowth || range.minAge !== row.min_age || range.maxAge !== row.max_age) {
+      syncCol.run(JSON.stringify(nextZones), range.minAge, range.maxAge, row.id);
+    }
   }
   return db;
 }

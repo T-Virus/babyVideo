@@ -5,7 +5,7 @@
 
 import type { Collection, Episode } from "@/lib/data";
 
-export type Zone = "启蒙" | "探索" | "进阶";
+export type Zone = "启蒙" | "探索" | "进阶" | "成长";
 export type Pace = "极慢" | "慢" | "正常";
 
 export interface Age {
@@ -26,11 +26,39 @@ export interface ZoneRule {
   dailySec: number;
 }
 
+export const ZONE_ORDER: Zone[] = ["启蒙", "探索", "进阶", "成长"];
+
 export const ZONE_RULES: Record<Zone, ZoneRule> = {
   启蒙: { name: "启蒙", onceSec: 10 * 60, dailySec: 20 * 60 },
   探索: { name: "探索", onceSec: 15 * 60, dailySec: 30 * 60 },
   进阶: { name: "进阶", onceSec: 20 * 60, dailySec: 45 * 60 },
+  成长: { name: "成长", onceSec: 25 * 60, dailySec: 60 * 60 },
 };
+
+// 分区对应的固定月龄区间（maxAge = 0 表示不限上限）
+// 启蒙 ≤2 岁 / 探索 3 岁 / 进阶 4 岁 / 成长 ≥5 岁
+export interface ZoneAgeRange {
+  minAge: number;
+  maxAge: number;
+}
+
+export const ZONE_AGE_RANGES: Record<Zone, ZoneAgeRange> = {
+  启蒙: { minAge: 0, maxAge: 35 },
+  探索: { minAge: 36, maxAge: 47 },
+  进阶: { minAge: 48, maxAge: 59 },
+  成长: { minAge: 60, maxAge: 0 },
+};
+
+// 适用规则由所选分区自动派生：最小月龄取最小值、最大月龄取最大值（含不限则不限）
+export function ageRangeOfZones(zones: readonly Zone[]): ZoneAgeRange {
+  const valid = zones.filter((z) => z in ZONE_AGE_RANGES);
+  if (valid.length === 0) return { minAge: 0, maxAge: 0 };
+  const minAge = Math.min(...valid.map((z) => ZONE_AGE_RANGES[z].minAge));
+  const maxAge = valid.some((z) => ZONE_AGE_RANGES[z].maxAge === 0)
+    ? 0
+    : Math.max(...valid.map((z) => ZONE_AGE_RANGES[z].maxAge));
+  return { minAge, maxAge };
+}
 
 // 每日上限硬顶：60 分钟（文档「每日调60→仍≤60硬顶」）
 export const HARD_DAILY_CAP_SEC = 60 * 60;
@@ -61,11 +89,12 @@ export function computeAge(birth: string, today: Date = new Date()): Age {
   return { years: Math.floor(months / 12), months: months % 12 };
 }
 
-// ≤2 岁启蒙 / 3 岁探索 / ≥4 岁进阶
+// ≤2 岁启蒙 / 3 岁探索 / 4 岁进阶 / ≥5 岁成长
 export function zoneOf(age: Age): Zone {
   if (age.years <= 2) return "启蒙";
   if (age.years === 3) return "探索";
-  return "进阶";
+  if (age.years === 4) return "进阶";
+  return "成长";
 }
 
 export function ruleOf(zone: Zone): ZoneRule {
@@ -129,4 +158,36 @@ export function evaluate(
 
 export function isDailyLocked(dailyUsedSec: number, dailyLimitSec: number): boolean {
   return dailyUsedSec >= dailyLimitSec;
+}
+
+// ---------- 选集分段：1~10、11~20…… 依次分组（三端统一） ----------
+export const EPISODE_TAB_SIZE = 10;
+
+export interface EpisodeRange<T> {
+  label: string;
+  from: number;
+  to: number;
+  items: T[];
+}
+
+export function episodeRanges<T extends { no: number }>(
+  eps: readonly T[]
+): EpisodeRange<T>[] {
+  const sorted = [...eps].sort((a, b) => a.no - b.no);
+  const out: EpisodeRange<T>[] = [];
+  for (let i = 0; i < sorted.length; i += EPISODE_TAB_SIZE) {
+    const items = sorted.slice(i, i + EPISODE_TAB_SIZE);
+    const from = items[0].no;
+    const to = items[items.length - 1].no;
+    out.push({ label: `${from}~${to}`, from, to, items });
+  }
+  return out;
+}
+
+export function episodeRangeIndexOfNo<T>(
+  ranges: readonly EpisodeRange<T>[],
+  no: number
+): number {
+  const idx = ranges.findIndex((r) => r.from <= no && no <= r.to);
+  return idx >= 0 ? idx : 0;
 }

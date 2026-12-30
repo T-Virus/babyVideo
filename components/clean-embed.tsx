@@ -60,7 +60,7 @@ export function CleanEmbed({
 
   return (
     <div
-      className={`absolute inset-0 overflow-hidden bg-[#0E141A] ${rounded} ${className}`}
+      className={`absolute inset-0 overflow-hidden bg-[#141A21] ${rounded} ${className}`}
     >
       {poster && !playing && (
         <img
@@ -85,8 +85,8 @@ export function CleanEmbed({
             onLoad={() => setLoaded(true)}
           />
           {!loaded && (
-            <span className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-[#0E141A]/85 text-white pointer-events-none">
-              <span className="k-spinner" style={{ borderTopColor: "#4DA8FF" }} />
+            <span className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-[#141A21]/85 text-white pointer-events-none">
+              <span className="k-spinner" style={{ borderTopColor: "#2D8AE8" }} />
               <span className="text-[14px] font-semibold text-white/80">
                 正在加载视频源…
               </span>
@@ -102,26 +102,26 @@ export function CleanEmbed({
         (strictMask ? (
           <>
             <span
-              className="pointer-events-none absolute inset-x-0 top-0 h-11 bg-gradient-to-b from-[#0E141A] via-[#0E141A]/85 to-transparent"
+              className="pointer-events-none absolute inset-x-0 top-0 h-11 bg-gradient-to-b from-[#141A21] via-[#141A21]/85 to-transparent"
               aria-hidden
             />
             <span
-              className="pointer-events-none absolute inset-x-0 bottom-0 h-14 bg-gradient-to-t from-[#0E141A] via-[#0E141A]/85 to-transparent"
+              className="pointer-events-none absolute inset-x-0 bottom-0 h-14 bg-gradient-to-t from-[#141A21] via-[#141A21]/85 to-transparent"
               aria-hidden
             />
           </>
         ) : (
           <>
             <span
-              className="pointer-events-none absolute left-0 top-0 h-9 w-28 rounded-br-[14px] bg-[#0E141A]"
+              className="pointer-events-none absolute left-0 top-0 h-9 w-28 rounded-br-[14px] bg-[#141A21]"
               aria-hidden
             />
             <span
-              className="pointer-events-none absolute right-0 top-0 h-9 w-24 rounded-bl-[14px] bg-[#0E141A]"
+              className="pointer-events-none absolute right-0 top-0 h-9 w-24 rounded-bl-[14px] bg-[#141A21]"
               aria-hidden
             />
             <span
-              className="pointer-events-none absolute bottom-0 right-0 h-9 w-24 rounded-tl-[14px] bg-[#0E141A]"
+              className="pointer-events-none absolute bottom-0 right-0 h-9 w-24 rounded-tl-[14px] bg-[#141A21]"
               aria-hidden
             />
           </>

@@ -56,7 +56,19 @@ class CoreTest {
         assertEquals("启蒙", Core.zoneOf(Age(2, 11)))
         assertEquals("探索", Core.zoneOf(Age(3, 0)))
         assertEquals("进阶", Core.zoneOf(Age(4, 0)))
-        assertEquals("进阶", Core.zoneOf(Age(9, 0)))
+        assertEquals("进阶", Core.zoneOf(Age(4, 11)))
+        assertEquals("成长", Core.zoneOf(Age(5, 0)))
+        assertEquals("成长", Core.zoneOf(Age(9, 0)))
+    }
+
+    @Test
+    fun ageRangeDerivedFromZones() {
+        assertEquals(0 to 35, Core.ageRangeOfZones(listOf("启蒙")))
+        assertEquals(36 to 47, Core.ageRangeOfZones(listOf("探索")))
+        assertEquals(48 to 59, Core.ageRangeOfZones(listOf("进阶")))
+        assertEquals(60 to 0, Core.ageRangeOfZones(listOf("成长")))
+        assertEquals(0 to 47, Core.ageRangeOfZones(listOf("启蒙", "探索")))
+        assertEquals(48 to 0, Core.ageRangeOfZones(listOf("成长", "进阶")))
     }
 
     @Test
@@ -75,6 +87,7 @@ class CoreTest {
         assertEquals(600, Core.clampOnceLimit(1200, "启蒙"))
         assertEquals(900, Core.clampOnceLimit(1200, "探索"))
         assertEquals(1200, Core.clampOnceLimit(3600, "进阶"))
+        assertEquals(1500, Core.clampOnceLimit(1800, "成长"))
     }
 
     @Test

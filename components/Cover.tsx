@@ -1,3 +1,6 @@
+"use client";
+
+import { useEffect, useState } from "react";
 import type { CoverSpec, Orientation } from "@/lib/data";
 import { aspectOfOrientation } from "@/lib/media-aspect";
 
@@ -6,9 +9,11 @@ import { aspectOfOrientation } from "@/lib/media-aspect";
  * - 默认 16:9（竖屏视频按 9:16），圆角由外层容器控制
  * - badge 放左上角（集数/状态），duration 放右下角半透明深色胶囊（时长）
  * - footer 保留给后台管理缩略图展示绑定信息
+ * - 图片回退链：当前封面（分集）→ fallbackCover（合集）→ 默认渐变 + 主视觉
  */
 export function Cover({
   spec,
+  fallbackCover,
   badge,
   duration,
   footer,
@@ -19,6 +24,7 @@ export function Cover({
   fit = "cover",
 }: {
   spec: Partial<CoverSpec> | undefined;
+  fallbackCover?: string;
   badge?: string;
   duration?: string;
   footer?: string;
@@ -28,10 +34,18 @@ export function Cover({
   aspect?: string;
   fit?: "cover" | "contain";
 }) {
-  const from = spec?.from || "#FFF3E4";
-  const to = spec?.to || "#D9EBFF";
+  const from = spec?.from || "#FFF4D6";
+  const to = spec?.to || "#D3E8FF";
   const emoji = spec?.emoji || "🎬";
   const ratio = aspect || aspectOfOrientation(orientation);
+  const chain = Array.from(
+    new Set([spec?.cover || "", fallbackCover || ""].filter(Boolean))
+  );
+  const [idx, setIdx] = useState(0);
+  useEffect(() => {
+    setIdx(0);
+  }, [spec?.cover, fallbackCover]);
+  const activeCover = chain[idx] || "";
 
   return (
     <div
@@ -41,12 +55,14 @@ export function Cover({
         background: `linear-gradient(135deg, ${from}, ${to})`,
       }}
     >
-      {spec?.cover ? (
-        // 真实封面图：保留原图比例，按方向/预览容器自适应展示
+      {activeCover ? (
+        // 真实封面图：保留原图比例，按方向/预览容器自适应展示；加载失败自动回退下一级
         <img
-          src={spec.cover}
+          key={activeCover}
+          src={activeCover}
           alt=""
           className={`absolute inset-0 w-full h-full object-${fit}`}
+          onError={() => setIdx((i) => Math.min(i + 1, chain.length))}
         />
       ) : (
         <>

@@ -387,6 +387,23 @@ class BabyViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** 忘记访问密码：凭后台授权密钥重设并解锁（与 Web 家长门禁一致） */
+    suspend fun recoverParentPin(adminKey: String, newPin: String): String? {
+        val next = newPin.trim()
+        if (adminKey.isBlank()) return "请输入后台授权密钥"
+        if (next.length < 6) return "新访问密码至少 6 位"
+        return try {
+            val token = withContext(Dispatchers.IO) {
+                api.parentAuth("change", newPin = next, adminKey = adminKey.trim())
+            }
+            if (token.isEmpty()) return "访问密码重设失败"
+            saveParentToken(token)
+            null
+        } catch (e: Exception) {
+            e.message ?: "访问密码重设失败"
+        }
+    }
+
     /** 锁定家长中心门禁，不影响后台授权令牌 */
     fun logoutParent() {
         prefs.parentToken = ""

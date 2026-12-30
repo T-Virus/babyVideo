@@ -1,16 +1,22 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
 import { useBaby } from "@/lib/baby-context";
-import { coverOf, fmtDuration, getCategory } from "@/lib/data";
+import { fmtDuration } from "@/lib/data";
 import { useContent } from "@/lib/content-context";
-import { visibleCollection, evaluate, type GateContext } from "@/lib/core";
+import {
+  visibleCollection,
+  evaluate,
+  episodeRanges,
+  type GateContext,
+} from "@/lib/core";
 import {
   collectionResume,
   getWatchProgress,
   isProgressCompleted,
+  lastPlayedEpisode,
   RESUME_MIN_SEC,
   type ResumeTarget,
 } from "@/lib/watch-progress";
@@ -34,6 +40,74 @@ export default function CollectionPage() {
   // 本地观看记录只在客户端读取，避免 SSR 水合不一致
   const [resume, setResume] = useState<ResumeTarget | null>(null);
   const [progressReady, setProgressReady] = useState(false);
+  const [descExpanded, setDescExpanded] = useState(false);
+  const [clampedDesc, setClampedDesc] = useState<string | null>(null);
+  const [activeRange, setActiveRange] = useState(0);
+  const descRef = useRef<HTMLParagraphElement>(null);
+  const desc = collection?.desc || "适合宝宝的动画合集";
+  const eps = useMemo(() => episodesOf(params.id), [episodesOf, params.id]);
+  const ranges = useMemo(() => episodeRanges(eps), [eps]);
+  // 最近一次播放回显（首屏水合前不读 localStorage）
+  const lastPlayed = useMemo(
+    () => (progressReady && collection ? lastPlayedEpisode(collection.id, eps) : null),
+    [collection, eps, progressReady]
+  );
+  const resumeEp = resume
+    ? eps.find((e) => e.id === resume.episodeId && e.file && e.playable)
+    : null;
+
+  useEffect(() => {
+    setDescExpanded(false);
+    setClampedDesc(null);
+  }, [params.id]);
+
+  // 按实际可用宽度测量 2 行可容纳的字符数：只有真正被截断时才显示内联「…展开」
+  const recalcDesc = useCallback(() => {
+    const el = descRef.current;
+    if (!el || descExpanded) return;
+    const w = el.clientWidth;
+    if (w <= 0) return;
+    const style = getComputedStyle(el);
+    const canvas = document.createElement("canvas");
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+    ctx.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+    const suffixW = ctx.measureText("…展开").width;
+    let line = 0;
+    let used = 0;
+    let cut = 0;
+    for (let i = 0; i < desc.length; i++) {
+      const ch = desc[i];
+      if (ch === "\n") {
+        line += 1;
+        used = 0;
+        if (line >= 2) break;
+        cut = i + 1;
+        continue;
+      }
+      const cw = ctx.measureText(ch).width;
+      const limit = line === 1 ? w - suffixW : w;
+      if (used + cw > limit) {
+        if (line === 1) break;
+        line += 1;
+        used = cw;
+        if (used > w - suffixW) break;
+      } else {
+        used += cw;
+      }
+      cut = i + 1;
+    }
+    setClampedDesc(cut < desc.length ? desc.slice(0, cut).trimEnd() : null);
+  }, [desc, descExpanded]);
+
+  useEffect(() => {
+    const el = descRef.current;
+    if (!el) return;
+    recalcDesc();
+    const ro = new ResizeObserver(() => recalcDesc());
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [recalcDesc]);
 
   // 每日锁定后深链进入合集页，统一跳「今天看完啦」
   useEffect(() => {
@@ -90,11 +164,11 @@ export default function CollectionPage() {
     return (
       <main className="min-h-[100dvh] bg-[#FFF9F0] flex items-center justify-center p-5">
         <div className="kid-card kid-card-lg w-full max-w-sm px-6 py-10 text-center animate-pop">
-          <div className="mx-auto w-20 h-20 rounded-full bg-[#E8F3FF] flex items-center justify-center text-[38px]">
+          <div className="mx-auto w-20 h-20 rounded-full bg-[#E6F2FF] flex items-center justify-center text-[38px]">
             😕
           </div>
           <p className="mt-4 text-[22px] font-bold text-[#263238]">找不到这个合集</p>
-          <p className="mt-2 text-[16px] text-[#5B6470]">可能已被删除或链接有误</p>
+          <p className="mt-2 text-[16px] text-[#52606D]">可能已被删除或链接有误</p>
           <Link href="/" className="k-btn k-btn-primary k-btn-block mt-6">
             返回首页
           </Link>
@@ -107,11 +181,11 @@ export default function CollectionPage() {
     return (
       <main className="min-h-[100dvh] bg-[#FFF9F0] flex items-center justify-center p-5">
         <div className="kid-card kid-card-lg w-full max-w-sm px-6 py-10 text-center animate-pop">
-          <div className="mx-auto w-20 h-20 rounded-full bg-[#E8F3FF] flex items-center justify-center text-[38px]">
+          <div className="mx-auto w-20 h-20 rounded-full bg-[#E6F2FF] flex items-center justify-center text-[38px]">
             🔒
           </div>
           <p className="mt-4 text-[22px] font-bold text-[#263238]">这个合集暂时不能看</p>
-          <p className="mt-2 text-[16px] text-[#5B6470]">
+          <p className="mt-2 text-[16px] text-[#52606D]">
             换个适合宝宝的动画吧
           </p>
           <Link href="/" className="k-btn k-btn-primary k-btn-block mt-6">
@@ -122,240 +196,225 @@ export default function CollectionPage() {
     );
   }
 
-  const cat = getCategory(collection.cat[0]);
-  const eps = episodesOf(collection.id);
   const totalSec = totalDurationOf(collection.id);
-  const resumeEp = resume
-    ? eps.find((e) => e.id === resume.episodeId && e.file && e.playable)
-    : null;
-  // 首屏（水合完成前）不读 localStorage，避免与服务端 HTML 不一致
-  const resumeEntry =
-    progressReady && resume ? getWatchProgress(resume.episodeId) : null;
-  const resumePct =
-    resumeEntry && resumeEntry.durationSec > 0
-      ? Math.min(100, Math.round((resumeEntry.posSec / resumeEntry.durationSec) * 100))
+  // 选集 Tab：全部（默认）+ 1~10 / 11~20……
+  const tabLabels = ["全部", ...ranges.map((r) => r.label)];
+  const safeRange = Math.min(Math.max(0, activeRange), ranges.length);
+  const visibleEps = safeRange === 0 ? eps : ranges[safeRange - 1].items;
+  const lastPct =
+    lastPlayed && lastPlayed.durationSec > 0
+      ? Math.min(100, Math.round((lastPlayed.posSec / lastPlayed.durationSec) * 100))
       : 0;
-  const resumeLabel =
-    resume?.reason === "continue"
-      ? "继续观看"
-      : resume?.reason === "next"
-      ? "接着看下一集"
-      : resume?.reason === "rewatch"
-      ? "再看一遍"
-      : "开始观看";
-  const resumeSub =
-    resume?.reason === "continue" && resume.posSec > 0
-      ? `上次看到 ${fmtDuration(resume.posSec)}`
-      : resume?.reason === "continue"
-      ? "从头开始看这一集"
-      : resume?.reason === "next"
-      ? "上一集已看完，从这一集开始"
-      : resume?.reason === "rewatch"
-      ? "这个合集已全部看完啦"
-      : "从第一集开始看吧";
 
   return (
     <main className="kid-shell bg-[#FFF9F0] text-[#263238]">
       <div className="mx-auto w-full max-w-[1120px] h-full flex flex-col px-4 sm:px-6 lg:px-8 pt-3 sm:pt-4 pb-[max(0.875rem,env(safe-area-inset-bottom))]">
-        {/* 顶栏 */}
+        {/* 顶栏：返回 + 右对齐合集名称 */}
         <header className="shrink-0 flex items-center gap-3">
           <Link href="/" className="k-icon-btn" aria-label="返回首页">
             ←
           </Link>
-          <div className="min-w-0">
-            <div className="text-[13px] font-semibold text-[#9AA3AF]">合集详情</div>
-            <div className="text-[15px] sm:text-[17px] font-semibold text-[#5B6470] truncate">
-              {cat?.emoji} {cat?.name}
-            </div>
-          </div>
+          <h1 className="flex-1 min-w-0 text-right text-[18px] sm:text-[21px] font-bold text-[#263238] truncate">
+            {collection.title}
+          </h1>
         </header>
 
-        {/* 紧凑合集信息：封面铺满左侧整块容器，右侧保留标题、简介与集数 */}
-        <section className="shrink-0 kid-card mt-3 p-0 flex items-stretch min-h-[140px] sm:min-h-[172px] overflow-hidden">
-          <div className="shrink-0 w-[128px] sm:w-[176px] self-stretch overflow-hidden">
-            <Cover
-              spec={collection}
-              orientation={collection.orientation}
-              aspect="auto"
-              fit="cover"
-              className="!h-full !w-full"
-              emojiSize="text-4xl sm:text-5xl"
-            />
-          </div>
-          <div className="flex-1 min-w-0 px-3 sm:px-5 py-3 flex flex-col justify-center gap-1.5">
-            <h1 className="text-[20px] sm:text-[26px] font-bold leading-tight line-clamp-2">
-              {collection.title}
-            </h1>
-            <p className="text-[13px] sm:text-[15px] leading-snug text-[#5B6470] line-clamp-2">
-              {collection.desc || "适合宝宝的动画合集"}
-            </p>
-            <span
-              className="k-tag self-start !text-[13px] !px-2.5"
-              style={{ background: "#F4F7FB", color: "#5B6470" }}
-            >
-              共 {eps.length} 集{totalSec > 0 ? ` · ${fmtDuration(totalSec)}` : ""}
-            </span>
+        {/* 合集信息卡：仅上半部分（封面区）点击即续播 / 看第一集；下半部分信息区与展开按钮不触发播放 */}
+        <section className="relative shrink-0 kid-card overflow-hidden mt-3">
+          <div className="relative z-10 pointer-events-none">
+            <div className="relative h-[132px] sm:h-[200px] w-full">
+              <Cover
+                spec={collection}
+                orientation={collection.orientation}
+                aspect="auto"
+                fit={collection.orientation === "portrait" ? "contain" : "cover"}
+                className="!h-full !w-full"
+                emojiSize="text-5xl sm:text-6xl"
+              />
+              <Link
+                href={resumeEp ? `/player/${resumeEp.id}` : "#"}
+                onClick={(e) => {
+                  if (dailyLocked) {
+                    e.preventDefault();
+                    router.push("/end?type=daily");
+                  } else if (!resumeEp) {
+                    e.preventDefault();
+                  }
+                }}
+                aria-label="播放合集"
+                className="absolute inset-0 z-10 pointer-events-auto"
+              />
+              {lastPlayed && (
+                <span className="absolute bottom-4 left-3 max-w-[calc(100%-88px)] px-2.5 py-1 rounded-[12px] bg-[#263238]/65 text-white text-[12px] font-semibold leading-none backdrop-blur-sm truncate">
+                  上次播放 第 {lastPlayed.no} 集
+                  {lastPlayed.posSec > 0 ? ` · ${fmtDuration(lastPlayed.posSec)}` : ""}
+                </span>
+              )}
+              {resumeEp && (
+                <span className="absolute bottom-4 right-3 w-14 h-14 rounded-full bg-[#2D8AE8] border-[3px] border-white text-white text-[22px] flex items-center justify-center pl-0.5 shadow-[0_6px_18px_rgba(31,108,201,0.42)]">
+                  ▶
+                </span>
+              )}
+              {lastPlayed && lastPct > 0 && (
+                <span className="absolute bottom-0 left-0 right-0 h-[3px] bg-white/45">
+                  <span
+                    className="block h-full bg-[#2D8AE8]"
+                    style={{ width: `${lastPct}%` }}
+                  />
+                </span>
+              )}
+            </div>
+            <div className="px-4 sm:px-5 py-3.5 sm:py-4">
+              <div className="flex flex-wrap items-center gap-2 mb-2.5">
+                <span className="k-tag bg-[#FFFDF9] border border-[#E9E2D6] text-[#52606D]">
+                  📺 共 {eps.length} 集
+                </span>
+                {totalSec > 0 && (
+                  <span className="k-tag bg-[#FFFDF9] border border-[#E9E2D6] text-[#52606D]">
+                    ⏱ {fmtDuration(totalSec)}
+                  </span>
+                )}
+              </div>
+              <p
+                ref={descRef}
+                className={`text-[15px] sm:text-[16px] leading-[1.5] text-[#52606D] whitespace-pre-line ${
+                  descExpanded ? "" : "line-clamp-2"
+                }`}
+              >
+                {descExpanded ? desc : (clampedDesc ?? desc)}
+                {clampedDesc !== null && !descExpanded && (
+                  <>
+                    <span aria-hidden="true">…</span>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setDescExpanded(true);
+                      }}
+                      className="pointer-events-auto relative z-20 ml-0.5 inline align-baseline bg-transparent p-0 text-[14px] font-semibold text-[#1F6CC9] hover:underline"
+                      aria-expanded={false}
+                    >
+                      展开
+                    </button>
+                  </>
+                )}
+                {clampedDesc !== null && descExpanded && (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setDescExpanded(false);
+                    }}
+                    className="pointer-events-auto relative z-20 ml-1 inline align-baseline bg-transparent p-0 text-[14px] font-semibold text-[#1F6CC9] hover:underline"
+                    aria-expanded={true}
+                  >
+                    收起
+                  </button>
+                )}
+              </p>
+            </div>
           </div>
         </section>
 
-        {/* 继续观看：本机记录上次看到哪一集、哪一秒，一键直达 */}
-        {resumeEp && (
-          <Link
-            href={`/player/${resumeEp.id}`}
-            onClick={(e) => {
-              if (dailyLocked) {
-                e.preventDefault();
-                router.push("/end?type=daily");
-              }
-            }}
-            className="shrink-0 kid-card k-press mt-3 p-3 flex items-center gap-3 bg-[#E8F3FF] border-2 border-[#4DA8FF]"
-          >
-            <div
-              className={`shrink-0 ${
-                (resumeEp.orientation || collection.orientation) === "portrait"
-                  ? "w-[46px]"
-                  : "w-[82px] sm:w-[104px]"
-              }`}
-            >
-              <Cover
-                spec={coverOf(collection, resumeEp)}
-                orientation={resumeEp.orientation || collection.orientation}
-                className="rounded-[12px]"
-                emojiSize="text-2xl sm:text-3xl"
-              />
-            </div>
-            <div className="flex-1 min-w-0">
-              <div className="text-[12px] sm:text-[13px] font-bold text-[#2F80ED]">
-                ⏱ {resumeLabel}
-              </div>
-              <div className="text-[17px] sm:text-[20px] font-bold leading-snug text-[#263238] truncate">
-                第 {resumeEp.no} 集 · {resumeEp.title}
-              </div>
-              <div className="text-[13px] sm:text-[14px] font-semibold text-[#5B6470]">
-                {resumeSub}
-              </div>
-              {resumePct > 0 && (
-                <div className="mt-1.5 h-1.5 rounded-full bg-white/80 overflow-hidden">
-                  <div
-                    className="h-full bg-[#4DA8FF] rounded-full"
-                    style={{ width: `${resumePct}%` }}
-                  />
-                </div>
-              )}
-            </div>
-            <span className="w-12 h-12 sm:w-14 sm:h-14 rounded-full bg-[#4DA8FF] text-white flex items-center justify-center text-[22px] shrink-0 shadow-[0_6px_16px_rgba(77,168,255,0.28)]">
-              ▶
-            </span>
-          </Link>
-        )}
-
-        {/* 选集：紧凑卡片 + 固定区域内部滚动，避免整页列表过长 */}
+        {/* 选集：全部（默认）+ 1~10、11~20…… 分段 Tab + 数字方块 */}
         <section className="mt-4 flex-1 min-h-0 flex flex-col">
-          <div className="shrink-0 flex items-baseline justify-between gap-2 mb-2">
-            <h2 className="text-[18px] sm:text-[22px] font-bold leading-tight text-[#263238]">
-              选一集
+          <div className="shrink-0 flex items-baseline justify-between gap-2 mb-2.5">
+            <h2 className="text-[18px] sm:text-[20px] font-bold leading-tight text-[#263238]">
+              选集
             </h2>
-            <span className="text-[13px] sm:text-[14px] font-semibold text-[#5B6470]">
-              共 {eps.length} 集 · 可拖动进度 / 自动下一集
+            <span className="text-[14px] font-semibold text-[#52606D]">
+              {safeRange > 0
+                ? `第 ${ranges[safeRange - 1].label} 集 · 共 ${eps.length} 集`
+                : `共 ${eps.length} 集`}
             </span>
           </div>
 
           {eps.length > 0 ? (
-            <div className="flex-1 min-h-0 overflow-y-auto no-scrollbar">
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 pb-1">
-                {eps.map((ep) => {
-                  const canPlay = Boolean(ep.file && ep.playable);
-                  const saved = progressReady ? getWatchProgress(ep.id) : null;
-                  const done = isProgressCompleted(saved);
-                  const inProgress = Boolean(
-                    saved && !done && saved.posSec >= RESUME_MIN_SEC
-                  );
-                  const epPct =
-                    saved && saved.durationSec > 0
-                      ? Math.min(100, Math.round((saved.posSec / saved.durationSec) * 100))
-                      : 0;
-                  return (
-                    <Link
-                      key={ep.id}
-                      href={`/player/${ep.id}`}
-                      onClick={(e) => {
-                        if (dailyLocked) {
-                          e.preventDefault();
-                          router.push("/end?type=daily");
-                        } else if (!canPlay) {
-                          e.preventDefault();
-                        }
-                      }}
-                      className={`kid-card k-press relative flex items-center gap-2.5 p-2 ${
-                        dailyLocked || !canPlay ? "opacity-60" : ""
-                      } ${inProgress ? "border-2 border-[#4DA8FF] bg-[#F5FAFF]" : ""}`}
-                    >
-                      <div
-                        className={`shrink-0 ${
-                          (ep.orientation || collection.orientation) === "portrait"
-                            ? "w-[42px]"
-                            : "w-[76px] sm:w-[92px]"
-                        }`}
-                      >
-                        <Cover
-                          spec={coverOf(collection, ep)}
-                          orientation={ep.orientation || collection.orientation}
-                          className="rounded-[12px]"
-                          emojiSize="text-2xl"
-                        />
-                      </div>
-                      <div className="flex-1 min-w-0">
-                        <div className="text-[15px] sm:text-[17px] font-semibold leading-snug text-[#263238] truncate">
-                          {ep.title}
-                        </div>
-                        <div className="mt-0.5 text-[12px] sm:text-[13px] font-semibold text-[#5B6470] flex flex-wrap items-center gap-1.5">
-                          <span>第 {ep.no} 集</span>
-                          <span>
-                            {canPlay ? fmtDuration(ep.duration) : "还没有内容"}
-                          </span>
-                          {done && (
-                            <span className="text-[#2E8B62]">✓ 已看完</span>
-                          )}
-                          {inProgress && (
-                            <span className="text-[#2F80ED]">
-                              上次看到 {fmtDuration(saved!.posSec)}
-                            </span>
-                          )}
-                        </div>
-                        {inProgress && (
-                          <div className="mt-1 h-1.5 rounded-full bg-[#E8F3FF] overflow-hidden">
-                            <div
-                              className="h-full bg-[#4DA8FF] rounded-full"
-                              style={{ width: `${epPct}%` }}
-                            />
-                          </div>
-                        )}
-                      </div>
-                      <span
-                        className={`w-10 h-10 sm:w-11 sm:h-11 rounded-full flex items-center justify-center text-[18px] shrink-0 ${
-                          canPlay
-                            ? "bg-[#4DA8FF] text-white shadow-[0_4px_12px_rgba(77,168,255,0.28)]"
-                            : "bg-[#F1F5F9] text-[#9AA3AF]"
-                        }`}
-                        aria-hidden
-                      >
-                        {canPlay ? "▶" : "🔒"}
-                      </span>
-                    </Link>
-                  );
-                })}
+            <>
+              <div className="shrink-0 kid-ep-tabs mb-3">
+                {tabLabels.map((label, idx) => (
+                  <button
+                    key={label}
+                    type="button"
+                    onClick={() => setActiveRange(idx)}
+                    aria-pressed={idx === safeRange}
+                    className={`kid-ep-tab ${
+                      idx === safeRange
+                        ? "bg-[#2D8AE8] text-white shadow-[0_6px_16px_rgba(45,138,232,0.28)]"
+                        : "bg-white text-[#1F6CC9] border-[#D3E8FF] shadow-[0_2px_10px_rgba(38,50,56,0.06)] hover:bg-[#E6F2FF]"
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
               </div>
-            </div>
+              <div className="flex-1 min-h-0 overflow-y-auto no-scrollbar">
+                <div className="kid-ep-grid pb-1">
+                  {visibleEps.map((ep) => {
+                    const canPlay = Boolean(ep.file && ep.playable);
+                    const saved = progressReady ? getWatchProgress(ep.id) : null;
+                    const done = isProgressCompleted(saved);
+                    const inProgress = Boolean(
+                      saved && !done && saved.posSec >= RESUME_MIN_SEC
+                    );
+                    const current = resumeEp?.id === ep.id;
+                    return (
+                      <Link
+                        key={ep.id}
+                        href={`/player/${ep.id}`}
+                        onClick={(e) => {
+                          if (dailyLocked) {
+                            e.preventDefault();
+                            router.push("/end?type=daily");
+                          } else if (!canPlay) {
+                            e.preventDefault();
+                          }
+                        }}
+                        aria-label={`第 ${ep.no} 集 · ${ep.title}`}
+                        className={`kid-ep-cell ${
+                          current
+                            ? "bg-[#2D8AE8] text-white border-[#1F6CC9] shadow-[0_6px_16px_rgba(45,138,232,0.35)]"
+                            : inProgress
+                            ? "bg-[#E6F2FF] text-[#1F6CC9] border-[#2D8AE8]"
+                            : canPlay
+                            ? "bg-[#E6F2FF] text-[#1F6CC9] border-[#D3E8FF] hover:bg-[#D3E8FF]"
+                            : "bg-[#FFFDF9] text-[#647283] border-[#E8E4DC] opacity-70"
+                        } ${dailyLocked || !canPlay ? "opacity-60" : ""}`}
+                      >
+                        <span className="kid-ep-no">{String(ep.no).padStart(2, "0")}</span>
+                        {inProgress && (
+                          <span
+                            className={`absolute bottom-1.5 w-1.5 h-1.5 rounded-full ${
+                              current ? "bg-white" : "bg-[#2D8AE8]"
+                            }`}
+                          />
+                        )}
+                        {done && (
+                          <span className="absolute top-1 right-1 text-[10px] leading-none text-[#247A55]">
+                            ✓
+                          </span>
+                        )}
+                        {!canPlay && (
+                          <span className="absolute top-1 right-1 text-[10px] leading-none">
+                            🔒
+                          </span>
+                        )}
+                      </Link>
+                    );
+                  })}
+                </div>
+              </div>
+            </>
           ) : (
             <div className="flex-1 min-h-0 overflow-y-auto no-scrollbar">
               <div className="kid-card kid-card-lg px-6 py-10 sm:py-12 text-center">
-                <div className="mx-auto w-20 h-20 rounded-full bg-[#E8F3FF] flex items-center justify-center text-[38px]">
+                <div className="mx-auto w-20 h-20 rounded-full bg-[#E6F2FF] flex items-center justify-center text-[38px]">
                   📼
                 </div>
                 <p className="mt-4 text-[20px] sm:text-[22px] font-semibold text-[#263238]">
                   还没有分集
                 </p>
-                <p className="mt-1.5 text-[15px] sm:text-[16px] text-[#5B6470]">
+                <p className="mt-1.5 text-[15px] sm:text-[16px] text-[#52606D]">
                   请前往管理后台添加分集并绑定本地视频
                 </p>
                 <Link href="/settings" className="k-btn k-btn-primary mt-6">

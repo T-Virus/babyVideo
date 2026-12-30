@@ -26,6 +26,14 @@ export interface ResumeTarget {
   reason: string; // continue | next | start | rewatch
 }
 
+export interface LastPlayed {
+  episodeId: string;
+  no: number;
+  posSec: number;
+  durationSec: number;
+  updatedAt: number;
+}
+
 const RESUME_MIN_SEC: number = 3;
 const COMPLETE_TAIL_SEC: number = 5;
 const MAX_ENTRIES: number = 500;
@@ -113,6 +121,32 @@ export function nextPlayableEpisode(eps: EpisodeItem[], currentId: string): Epis
     }
   }
   return null;
+}
+
+/** 合集最近一次播放的分集与进度（用于信息卡上「上次播放」回显） */
+export function lastPlayedEpisode(collectionId: string, eps: EpisodeItem[]): LastPlayed | null {
+  const inCollection: EpisodeItem[] = [];
+  for (let i = 0; i < eps.length; i++) {
+    if (eps[i].collectionId === collectionId) {
+      inCollection.push(eps[i]);
+    }
+  }
+  const ordered: EpisodeItem[] = playableEpisodes(inCollection);
+  const map: Map<string, WatchProgressEntry> = readMap();
+  let best: LastPlayed | null = null;
+  for (let i = 0; i < ordered.length; i++) {
+    const entry: WatchProgressEntry | undefined = map.get(ordered[i].id);
+    if (entry !== undefined && (best === null || entry.updatedAt > best.updatedAt)) {
+      best = {
+        episodeId: ordered[i].id,
+        no: ordered[i].no,
+        posSec: entry.posSec,
+        durationSec: entry.durationSec,
+        updatedAt: entry.updatedAt
+      };
+    }
+  }
+  return best;
 }
 
 /** 合集「继续观看」目标：未完成续播 → 已看完推下一集 → 从头开始 */

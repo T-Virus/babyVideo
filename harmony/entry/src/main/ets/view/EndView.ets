@@ -55,10 +55,10 @@ export struct EndView {
 
   private bubbleColor(): string {
     if (this.endType === 'daily') {
-      return '#EDE9FF';
+      return '#EFEDFF';
     }
     if (this.endType === 'done') {
-      return '#E6F8EE';
+      return '#E8F7EE';
     }
     return '#FFF4D6';
   }
@@ -78,7 +78,7 @@ export struct EndView {
             ceilMinutes(this.remainDailySec).toString() + ' 分钟')
             .fontSize(14).fontWeight(600).fontColor(COLOR_SUB)
         }
-        .backgroundColor('#F7F3EA').borderRadius(14)
+        .backgroundColor('#FFFDF9').borderRadius(14)
         .padding({ left: 14, right: 14, top: 8, bottom: 8 }).margin({ top: 16 })
         Button(this.btn())
           .width('100%').height(60).borderRadius(20).margin({ top: 26 })

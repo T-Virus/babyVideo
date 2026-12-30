@@ -145,36 +145,56 @@ export function verifyMediaSignature(payload: string, signature: string): boolea
 }
 
 // ---------- 登录失败限流（进程内，阻止自动化脚本暴力试探） ----------
+// 安全要点：X-Forwarded-For / X-Real-IP 可由外部任意伪造，绝不能作为唯一限流键。
+// 采用「全局桶 + 来源桶」双轨计数：伪造来源 IP 仍会命中全局桶，无法绕过限流。
 
 const attempts = new Map<string, { count: number; resetAt: number }>();
+const MAX_TRACKED_KEYS = 2000;
 
-function clientKey(req: Request): string {
+function clientKeys(req: Request): string[] {
   const xff = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim();
-  return xff || req.headers.get("x-real-ip")?.trim() || "local";
+  const source = xff || req.headers.get("x-real-ip")?.trim() || "";
+  return source ? ["local", source] : ["local"];
+}
+
+function pruneExpired(now: number): void {
+  if (attempts.size <= MAX_TRACKED_KEYS) return;
+  for (const [k, v] of attempts) {
+    if (v.resetAt <= now) attempts.delete(k);
+  }
+  // 全部未过期时仍超限：丢弃最旧的来源桶，始终保留全局桶
+  while (attempts.size > MAX_TRACKED_KEYS) {
+    for (const k of attempts.keys()) {
+      if (k !== "local") {
+        attempts.delete(k);
+        break;
+      }
+    }
+    if (!attempts.has("local")) break;
+  }
 }
 
 export function loginThrottled(req: Request): boolean {
-  const key = clientKey(req);
   const now = Date.now();
-  const rec = attempts.get(key);
-  if (!rec || rec.resetAt <= now) {
-    attempts.set(key, { count: 0, resetAt: now + FAILURE_WINDOW_MS });
-    return false;
-  }
-  return rec.count >= MAX_FAILURES;
+  return clientKeys(req).some((k) => {
+    const rec = attempts.get(k);
+    return Boolean(rec && rec.resetAt > now && rec.count >= MAX_FAILURES);
+  });
 }
 
 export function recordLoginFailure(req: Request): void {
-  const key = clientKey(req);
   const now = Date.now();
-  const rec = attempts.get(key);
-  if (!rec || rec.resetAt <= now) {
-    attempts.set(key, { count: 1, resetAt: now + FAILURE_WINDOW_MS });
-    return;
+  for (const k of clientKeys(req)) {
+    const rec = attempts.get(k);
+    if (!rec || rec.resetAt <= now) {
+      attempts.set(k, { count: 1, resetAt: now + FAILURE_WINDOW_MS });
+    } else {
+      rec.count += 1;
+    }
   }
-  rec.count += 1;
+  pruneExpired(now);
 }
 
 export function clearLoginFailures(req: Request): void {
-  attempts.delete(clientKey(req));
+  for (const k of clientKeys(req)) attempts.delete(k);
 }

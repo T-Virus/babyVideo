@@ -7,8 +7,8 @@ import {
   zoneOf,
 } from "@/lib/core";
 import { requireAdmin } from "@/lib/server/auth";
-import { dayKeyOf, deviceIdOf, fail, ok, readJson } from "@/lib/server/api";
-import { getDailyUsage, getSettings, patchSettings } from "@/lib/server/db";
+import { dayKeyOf, deviceIdOf, fail, ok, readJson, validateBirthday } from "@/lib/server/api";
+import { getDailyUsage, getSettings, patchSettings, resetDailyUsage } from "@/lib/server/db";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -50,19 +50,18 @@ export async function PATCH(req: Request) {
   if (!body) return fail("请求体必须为合法 JSON 对象");
   const deviceId = deviceIdOf(req);
   const dayKey = dayKeyOf(req, body);
+  // 后台重置今日已看时长：仅清零当天记录，不改动时长上限设置
+  if (body.resetDailyUsage === true) {
+    resetDailyUsage(dayKeyOf(req), deviceId);
+    return ok(buildProfile(deviceId, dayKey));
+  }
   const prev = getSettings(deviceId);
 
   let birthday = prev.birthday;
   if (body.birthday !== undefined) {
-    if (typeof body.birthday !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(body.birthday)) {
-      return fail("生日格式必须为 YYYY-MM-DD");
-    }
-    const [y, m, d] = body.birthday.split("-").map(Number);
-    const dt = new Date(y, m - 1, d);
-    if (dt.getFullYear() !== y || dt.getMonth() !== m - 1 || dt.getDate() !== d) {
-      return fail("生日日期无效");
-    }
-    birthday = body.birthday;
+    const valid = validateBirthday(body.birthday);
+    if (!valid) return fail("请选择宝宝的真实出生日期（YYYY-MM-DD）");
+    birthday = valid;
   }
 
   const zone = zoneOf(computeAge(birthday, new Date(`${dayKey}T12:00:00`)));

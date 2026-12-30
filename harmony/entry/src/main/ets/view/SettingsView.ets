@@ -3,6 +3,8 @@ import { ruleOf } from '../common/Core';
 import {
   COLOR_BG,
   COLOR_CARD,
+  COLOR_ERROR,
+  COLOR_ERROR_SOFT,
   COLOR_FIELD,
   COLOR_INK,
   COLOR_LINE,
@@ -10,7 +12,9 @@ import {
   COLOR_PRIMARY,
   COLOR_PRIMARY_DEEP,
   COLOR_PRIMARY_SOFT,
-  COLOR_SUB
+  COLOR_SUB,
+  COLOR_SUCCESS,
+  COLOR_SUCCESS_SOFT
 } from '../common/Theme';
 
 // ============================================================
@@ -19,7 +23,7 @@ import {
 // ============================================================
 
 const DAILY_OPTIONS: number[] = [5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55, 60];
-const ONCE_OPTIONS: number[] = [1, 2, 3, 5, 10, 15, 20];
+const ONCE_OPTIONS: number[] = [1, 2, 3, 5, 10, 15, 20, 25, 30];
 
 function chunk(list: number[], size: number): number[][] {
   const out: number[][] = [];
@@ -47,6 +51,7 @@ export struct SettingsView {
   onSetupPin: (pin: string) => Promise<string> = (): Promise<string> => Promise.resolve('');
   onUnlockPin: (pin: string) => Promise<string> = (): Promise<string> => Promise.resolve('');
   onChangePin: (pin: string, newPin: string) => Promise<string> = (): Promise<string> => Promise.resolve('');
+  onRecoverPin: (adminKey: string, newPin: string) => Promise<string> = (): Promise<string> => Promise.resolve('');
   onLock: () => void = () => {};
   onPatch: (patch: SettingsPatch) => Promise<string> = () => Promise.resolve('');
   onChangeBase: (base: string) => Promise<string> = () => Promise.resolve('');
@@ -64,6 +69,8 @@ export struct SettingsView {
   @State newPinInput: string = '';
   @State confirmPinInput: string = '';
   @State editingPin: boolean = false;
+  @State showRecover: boolean = false;
+  @State showAdminEntry: boolean = false;
 
   aboutToAppear(): void {
     this.onRefreshGate();
@@ -191,6 +198,27 @@ export struct SettingsView {
     }
   }
 
+  private async recoverPin(): Promise<void> {
+    if (this.busy || this.keyInput.trim().length === 0 ||
+      this.newPinInput.trim().length < 6 || this.newPinInput !== this.confirmPinInput) {
+      return;
+    }
+    this.busy = true;
+    this.errMsg = '';
+    this.okMsg = '';
+    const msg: string = await this.onRecoverPin(this.keyInput, this.newPinInput);
+    this.busy = false;
+    if (msg.length > 0) {
+      this.errMsg = msg;
+    } else {
+      this.okMsg = '访问密码已重设';
+      this.showRecover = false;
+      this.keyInput = '';
+      this.newPinInput = '';
+      this.confirmPinInput = '';
+    }
+  }
+
   private async saveBase(): Promise<void> {
     if (this.busy) {
       return;
@@ -221,8 +249,8 @@ export struct SettingsView {
       Row() {
         Text(emoji).fontSize(20)
       }
-      .width(40).height(40).justifyContent(FlexAlign.Center)
-      .backgroundColor(COLOR_PRIMARY_SOFT).borderRadius(20)
+      .width(48).height(48).justifyContent(FlexAlign.Center)
+      .backgroundColor(COLOR_PRIMARY_SOFT).borderRadius(24)
 
       Text(title)
         .fontSize(18).fontWeight(600).fontColor(COLOR_INK)
@@ -244,8 +272,8 @@ export struct SettingsView {
       Row() {
         Text(emoji).fontSize(20)
       }
-      .width(40).height(40).justifyContent(FlexAlign.Center)
-      .backgroundColor(bg).borderRadius(20)
+      .width(48).height(48).justifyContent(FlexAlign.Center)
+      .backgroundColor(bg).borderRadius(24)
 
       Column() {
         Text(title).fontSize(18).fontWeight(600).fontColor(COLOR_INK)
@@ -290,7 +318,7 @@ export struct SettingsView {
       Text(text).fontSize(15).fontWeight(600).fontColor(COLOR_PRIMARY_DEEP)
     }
     .height(48).padding({ left: 16, right: 16 }).justifyContent(FlexAlign.Center)
-    .backgroundColor(COLOR_FIELD).borderRadius(16).margin({ left: 8 })
+    .backgroundColor(COLOR_PRIMARY_SOFT).borderRadius(16).margin({ left: 8 })
     .onClick(() => {
       onTap();
     })
@@ -304,6 +332,7 @@ export struct SettingsView {
     }
     .layoutWeight(1).height(52).justifyContent(FlexAlign.Center)
     .backgroundColor(selected ? COLOR_PRIMARY : COLOR_FIELD)
+    .border({ width: 1, color: selected ? COLOR_PRIMARY : COLOR_LINE })
     .borderRadius(16)
     .shadow({
       radius: selected ? 10 : 0,
@@ -327,7 +356,7 @@ export struct SettingsView {
         .width(28).height(28).borderRadius(14).backgroundColor(Color.White)
       }
       .width(58).height(34).borderRadius(17).padding(3)
-      .backgroundColor(checked ? COLOR_PRIMARY : '#DDE3EA')
+      .backgroundColor(checked ? COLOR_PRIMARY : '#E8E4DC')
       .justifyContent(checked ? FlexAlign.End : FlexAlign.Start)
       .alignItems(VerticalAlign.Center)
     }
@@ -372,25 +401,53 @@ export struct SettingsView {
           if (!this.hasParentToken) {
             Column({ space: 12 }) {
               if (this.errMsg.length > 0) {
-                this.Banner('⚠️ ' + this.errMsg, '#FFF0F0', '#C94A4A')
+                this.Banner('⚠️ ' + this.errMsg, COLOR_ERROR_SOFT, COLOR_ERROR)
               }
               if (this.okMsg.length > 0) {
-                this.Banner('✓ ' + this.okMsg, '#EAF8F0', '#2E7D55')
+                this.Banner('✓ ' + this.okMsg, COLOR_SUCCESS_SOFT, COLOR_SUCCESS)
               }
               Column() {
                 if (this.parentPinConfigured) {
                   this.SectionTitle('🔒', '请输入访问密码', '')
-                  Text('家长中心仅限大人进入，输入访问密码后才能查看和操作')
+                  Text('家长设置仅限大人进入，输入访问密码后才能查看与操作')
                     .fontSize(14).fontColor(COLOR_SUB).lineHeight(20).margin({ top: 10 })
-                  this.Field('访问密码（6~32 位）', this.pinInput, true, (v: string) => {
+                  this.Field('请输入访问密码', this.pinInput, true, (v: string) => {
                     this.pinInput = v;
                   })
-                  this.PrimaryButton('解锁家长中心', !this.busy && this.pinInput.trim().length >= 6, () => {
+                  this.PrimaryButton('解锁', !this.busy && this.pinInput.trim().length >= 6, () => {
                     this.unlockPin();
                   })
+                  Text(this.showRecover ? '取消重设' : '忘记密码？用后台授权密钥重设')
+                    .fontSize(14).fontWeight(600)
+                    .fontColor(this.showRecover ? COLOR_MUTED : COLOR_PRIMARY_DEEP)
+                    .width('100%').textAlign(TextAlign.Center).margin({ top: 12 })
+                    .onClick(() => {
+                      this.showRecover = !this.showRecover;
+                    })
+                  if (this.showRecover) {
+                    Row() {}.width('100%').height(1).backgroundColor(COLOR_LINE).margin({ top: 12 })
+                    Text('后台授权密钥')
+                      .fontSize(14).fontWeight(600).fontColor(COLOR_SUB)
+                      .width('100%').margin({ top: 12 })
+                    this.Field('粘贴 data/admin-key.txt 中的密钥', this.keyInput, false, (v: string) => {
+                      this.keyInput = v;
+                    })
+                    this.Field('新访问密码（6~32 位）', this.newPinInput, true, (v: string) => {
+                      this.newPinInput = v;
+                    })
+                    this.Field('确认新访问密码', this.confirmPinInput, true, (v: string) => {
+                      this.confirmPinInput = v;
+                    })
+                    this.PrimaryButton('重设访问密码并进入',
+                      !this.busy && this.keyInput.trim().length > 0 &&
+                      this.newPinInput.trim().length >= 6 && this.newPinInput === this.confirmPinInput,
+                      () => {
+                        this.recoverPin();
+                      })
+                  }
                 } else {
                   this.SectionTitle('🔑', '设置家长中心访问密码', '')
-                  Text('设置 6~32 位访问密码，之后进入家长中心都需要输入，可随时在家长中心内修改')
+                  Text('设置 6~32 位访问密码，之后进入家长中心都需要输入；可随时在家长中心内修改')
                     .fontSize(14).fontColor(COLOR_SUB).lineHeight(20).margin({ top: 10 })
                   this.Field('访问密码（6~32 位）', this.newPinInput, true, (v: string) => {
                     this.newPinInput = v;
@@ -404,6 +461,12 @@ export struct SettingsView {
                       this.setupPin();
                     })
                 }
+                Text('返回儿童端')
+                  .fontSize(14).fontWeight(600).fontColor(COLOR_MUTED)
+                  .width('100%').textAlign(TextAlign.Center).margin({ top: 12 })
+                  .onClick(() => {
+                    this.onBack();
+                  })
               }
               .width('100%').padding(16).backgroundColor(COLOR_CARD).borderRadius(24)
               .shadow({ radius: 16, color: '#14263238', offsetX: 0, offsetY: 6 })
@@ -413,67 +476,69 @@ export struct SettingsView {
           } else {
           Column({ space: 12 }) {
             if (this.errMsg.length > 0) {
-              this.Banner('⚠️ ' + this.errMsg, '#FFF0F0', '#C94A4A')
+              this.Banner('⚠️ ' + this.errMsg, COLOR_ERROR_SOFT, COLOR_ERROR)
             }
             if (this.okMsg.length > 0) {
-              this.Banner('✓ ' + this.okMsg, '#EAF8F0', '#2E7D55')
+              this.Banner('✓ ' + this.okMsg, COLOR_SUCCESS_SOFT, COLOR_SUCCESS)
             }
 
-            // 访问密码管理（宝宝端家长中心内可修改）
+            // 后台管理：与 Web 端一致，只显示「需后台授权密钥」；原生端按需展开授权与服务端地址
             Column() {
-              this.SectionTitle('🔑', '家长中心访问密码', this.parentPinConfigured ? '已开启' : '未设置')
-              Text('孩子进入家长中心需输入访问密码；修改密码需验证当前密码')
-                .fontSize(14).fontColor(COLOR_SUB).lineHeight(20).margin({ top: 10 })
-              Row({ space: 8 }) {
-                this.SmallButton(this.editingPin ? '取消' : '修改密码', () => {
-                  this.editingPin = !this.editingPin;
-                  this.pinInput = '';
-                  this.newPinInput = '';
-                  this.confirmPinInput = '';
-                })
-                this.SmallButton('锁定', () => {
-                  this.onLock();
-                  this.editingPin = false;
+              Row() {
+                Row() {
+                  Text('🔒').fontSize(20)
+                }
+                .width(48).height(48).justifyContent(FlexAlign.Center)
+                .backgroundColor(COLOR_PRIMARY_SOFT).borderRadius(24)
+
+                Column() {
+                  Text('后台管理').fontSize(18).fontWeight(600).fontColor(COLOR_INK)
+                  Text(this.hasAdminToken ? '已授权，可修改生日与观看时长' : '需后台授权密钥')
+                    .fontSize(14).fontColor(COLOR_SUB).maxLines(1)
+                    .textOverflow({ overflow: TextOverflow.Ellipsis }).margin({ top: 3 })
+                }
+                .alignItems(HorizontalAlign.Start).layoutWeight(1).margin({ left: 10 })
+
+                this.SmallButton(this.showAdminEntry ? '收起' : '进入后台', () => {
+                  this.showAdminEntry = !this.showAdminEntry;
                 })
               }
-              .margin({ top: 10 })
-              if (this.editingPin) {
-                this.Field('当前访问密码', this.pinInput, true, (v: string) => {
-                  this.pinInput = v;
-                })
-                this.Field('新访问密码（6~32 位）', this.newPinInput, true, (v: string) => {
-                  this.newPinInput = v;
-                })
-                this.Field('确认新密码', this.confirmPinInput, true, (v: string) => {
-                  this.confirmPinInput = v;
-                })
-                this.PrimaryButton('保存新密码',
-                  !this.busy && this.pinInput.trim().length > 0 &&
-                  this.newPinInput.trim().length >= 6 && this.newPinInput === this.confirmPinInput,
-                  () => {
-                    this.changePin();
+              .width('100%').alignItems(VerticalAlign.Center)
+
+              if (this.showAdminEntry) {
+                Row() {}.width('100%').height(1).backgroundColor(COLOR_LINE).margin({ top: 10 })
+                if (this.hasAdminToken) {
+                  Text('已授权，可修改生日与观看时长')
+                    .fontSize(14).fontWeight(600).fontColor(COLOR_SUCCESS).margin({ top: 10 })
+                } else {
+                  this.Field('粘贴 data/admin-key.txt 中的密钥', this.keyInput, true, (v: string) => {
+                    this.keyInput = v;
                   })
-              }
-            }
-            .width('100%').padding(16).backgroundColor(COLOR_CARD).borderRadius(24)
-            .shadow({ radius: 16, color: '#14263238', offsetX: 0, offsetY: 6 })
-            .alignItems(HorizontalAlign.Start)
+                  this.PrimaryButton('验证授权密钥', !this.busy && this.keyInput.trim().length > 0, () => {
+                    this.unlock();
+                  })
+                }
+                Row() {
+                  Text('🌐').fontSize(16)
+                  Text('服务端 ' + this.serverBase)
+                    .fontSize(13).fontColor(COLOR_SUB).maxLines(1)
+                    .textOverflow({ overflow: TextOverflow.Ellipsis })
+                    .layoutWeight(1).margin({ left: 8 })
+                  this.SmallButton(this.editingBase ? '取消' : '更改', () => {
+                    this.editingBase = !this.editingBase;
+                    this.baseInput = this.serverBase;
+                  })
+                }
+                .width('100%').alignItems(VerticalAlign.Center).margin({ top: 10 })
 
-            // 后台授权（修改生日/时长等设置沿用后台授权密钥约定）
-            Column() {
-              this.SectionTitle('🔒', '后台授权', '')
-              if (this.hasAdminToken) {
-                Text('已授权，可修改生日与观看时长')
-                  .fontSize(15).fontWeight(600).fontColor('#2E7D55').margin({ top: 10 })
-              } else {
-                Text('修改生日与观看时长需粘贴后台授权密钥（见服务端 data/admin-key.txt）')
-                  .fontSize(14).fontColor(COLOR_SUB).lineHeight(20).margin({ top: 10 })
-                this.Field('粘贴后台授权密钥', this.keyInput, true, (v: string) => {
-                  this.keyInput = v;
-                })
-                this.PrimaryButton('验证授权密钥', !this.busy && this.keyInput.trim().length > 0, () => {
-                  this.unlock();
-                })
+                if (this.editingBase) {
+                  this.Field('http://47.96.161.5', this.baseInput, false, (v: string) => {
+                    this.baseInput = v;
+                  })
+                  this.PrimaryButton('保存并重新连接', !this.busy, () => {
+                    this.saveBase();
+                  })
+                }
               }
             }
             .width('100%').padding(16).backgroundColor(COLOR_CARD).borderRadius(24)
@@ -510,7 +575,7 @@ export struct SettingsView {
             Column() {
               this.SectionTitle('📅', '每日观看时长',
                 Math.floor(this.settings.dailyLimitSec / 60).toString() + ' 分钟')
-              Text('今天已看 ' + Math.floor(this.dailyUsedSec / 60).toString() + ' 分钟 · 最高 60 分钟')
+              Text('今天已看 ' + Math.floor(this.dailyUsedSec / 60).toString() + ' 分钟')
                 .fontSize(14).fontColor(COLOR_SUB).width('100%').margin({ top: 8 })
 
               Column({ space: 8 }) {
@@ -538,7 +603,7 @@ export struct SettingsView {
                 Math.floor(this.settings.onceLimitSec / 60).toString() + ' 分钟')
               Text(this.settings.zone + '档默认 ' +
                 Math.floor(ruleOf(this.settings.zone).onceSec / 60).toString() +
-                ' 分钟，最多不超过档位上限')
+                ' 分钟')
                 .fontSize(14).fontColor(COLOR_SUB).width('100%').margin({ top: 8 })
 
               Column({ space: 8 }) {
@@ -562,8 +627,7 @@ export struct SettingsView {
 
             // 只看慢节奏
             Row() {
-              this.IconRow('🐢', '#EAF8F0', '只看慢节奏',
-                '仅显示「极慢 / 慢」的动画 · ' + (this.settings.paceOnly ? '已开启' : '已关闭'))
+              this.IconRow('🐢', '#E8F7EE', '只看慢节奏', this.settings.paceOnly ? '已开启' : '已关闭')
               this.SettingSwitch(this.settings.paceOnly, !this.busy, () => {
                 const p: SettingsPatch = { paceOnly: !this.settings.paceOnly };
                 this.patch(p, !this.settings.paceOnly ? '已开启只看慢节奏' : '已关闭只看慢节奏');
@@ -573,33 +637,60 @@ export struct SettingsView {
             .shadow({ radius: 16, color: '#14263238', offsetX: 0, offsetY: 6 })
             .alignItems(VerticalAlign.Center)
 
-            // 服务端地址
+            Text('时长调小后不会补回，也不会退回已看时长；每天 0 点自动重新开始。')
+              .fontSize(14).fontColor(COLOR_MUTED).width('100%').textAlign(TextAlign.Center)
+              .lineHeight(20).padding({ left: 16, right: 16 }).margin({ top: 14 })
+
+            // 访问密码：与 Web ParentPinGate 底部卡片一致，置于末尾
             Column() {
               Row() {
-                this.IconRow('🌐', COLOR_PRIMARY_SOFT, '服务端地址', this.serverBase)
-                this.SmallButton(this.editingBase ? '取消' : '更改', () => {
-                  this.editingBase = !this.editingBase;
-                  this.baseInput = this.serverBase;
-                })
+                Row() {
+                  Text('🔑').fontSize(20)
+                }
+                .width(48).height(48).justifyContent(FlexAlign.Center)
+                .backgroundColor(COLOR_PRIMARY_SOFT).borderRadius(24)
+
+                Text('访问密码')
+                  .fontSize(18).fontWeight(600).fontColor(COLOR_INK)
+                  .layoutWeight(1).margin({ left: 10 })
+
+                Row({ space: 8 }) {
+                  this.SmallButton(this.editingPin ? '取消' : '修改密码', () => {
+                    this.editingPin = !this.editingPin;
+                    this.pinInput = '';
+                    this.newPinInput = '';
+                    this.confirmPinInput = '';
+                  })
+                  this.SmallButton('锁定', () => {
+                    this.onLock();
+                    this.editingPin = false;
+                  })
+                }
               }
               .width('100%').alignItems(VerticalAlign.Center)
 
-              if (this.editingBase) {
-                this.Field('http://192.168.1.10:3000', this.baseInput, false, (v: string) => {
-                  this.baseInput = v;
+              if (this.editingPin) {
+                Row() {}.width('100%').height(1).backgroundColor(COLOR_LINE).margin({ top: 10 })
+                this.Field('当前访问密码', this.pinInput, true, (v: string) => {
+                  this.pinInput = v;
                 })
-                this.PrimaryButton('保存并重新连接', !this.busy, () => {
-                  this.saveBase();
+                this.Field('新访问密码（6~32 位）', this.newPinInput, true, (v: string) => {
+                  this.newPinInput = v;
                 })
+                this.Field('确认新密码', this.confirmPinInput, true, (v: string) => {
+                  this.confirmPinInput = v;
+                })
+                this.PrimaryButton('保存新密码',
+                  !this.busy && this.pinInput.trim().length > 0 &&
+                  this.newPinInput.trim().length >= 6 && this.newPinInput === this.confirmPinInput,
+                  () => {
+                    this.changePin();
+                  })
               }
             }
             .width('100%').padding(16).backgroundColor(COLOR_CARD).borderRadius(24)
             .shadow({ radius: 16, color: '#14263238', offsetX: 0, offsetY: 6 })
             .alignItems(HorizontalAlign.Start)
-
-            Text('时长调小后不会补回，也不会退回已看时长；每天 0 点自动重新开始。')
-              .fontSize(14).fontColor(COLOR_MUTED).width('100%').textAlign(TextAlign.Center)
-              .lineHeight(20).margin({ top: 6 })
           }
           .width('100%').padding({ left: 16, right: 16, bottom: 28 })
           }

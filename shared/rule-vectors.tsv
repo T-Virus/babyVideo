@@ -12,7 +12,9 @@ ZONE	2	11	启蒙
 ZONE	3	0	探索
 ZONE	3	11	探索
 ZONE	4	0	进阶
-ZONE	9	0	进阶
+ZONE	4	11	进阶
+ZONE	5	0	成长
+ZONE	9	0	成长
 # DAILY	inputSec	expectedSec
 DAILY	0	300
 DAILY	300	300
@@ -26,6 +28,9 @@ ONCE	900	启蒙	600
 ONCE	1200	探索	900
 ONCE	1500	进阶	1200
 ONCE	900	进阶	900
+ONCE	600	成长	600
+ONCE	1500	成长	1500
+ONCE	1800	成长	1500
 # GATE	zone	minAge	maxAge	colPace	colPlayable	epPace	epPlayable	epFile	paceOnly	dailyUsed	dailyLimit	sessionUsed	onceLimit	dailyLocked	expected
 GATE	启蒙	12	48	慢	1	慢	1	/data/baby/a.mp4	0	0	1200	0	600	0	Allow
 GATE	启蒙	12	48	慢	1	慢	1	/data/baby/a.mp4	0	1199	1200	599	600	0	Allow
@@ -39,3 +44,4 @@ GATE	启蒙	12	48	慢	1	慢	1		0	100	1200	0	600	0	NotVisible
 GATE	启蒙	60	48	慢	1	慢	1	/data/baby/a.mp4	0	100	1200	0	600	0	NotVisible
 GATE	启蒙	12	48	慢	0	慢	1	/data/baby/a.mp4	0	100	1200	0	600	0	NotVisible
 GATE	启蒙	12	48	慢	1	慢	0	/data/baby/a.mp4	0	100	1200	0	600	0	NotVisible
+GATE	成长	0	0	慢	1	慢	1	/data/baby/a.mp4	0	0	3600	0	1500	0	Allow

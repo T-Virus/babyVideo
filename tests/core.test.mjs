@@ -9,6 +9,9 @@ import {
   clampDailyLimit,
   clampOnceLimit,
   evaluate,
+  ageRangeOfZones,
+  episodeRanges,
+  episodeRangeIndexOfNo,
 } from "../lib/core.ts";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -93,4 +96,37 @@ test("跨端规则向量：年龄 / 分区 / 钳制 / 闸门", () => {
     checked += 1;
   }
   assert.ok(checked >= 30, "向量数量异常");
+});
+
+test("选集分段：按 10 集依次生成 1~10、11~20…… 并定位指定集", () => {
+  const eps = Array.from({ length: 43 }, (_, i) => ({ no: i + 1 }));
+  const ranges = episodeRanges(eps);
+  assert.deepEqual(
+    ranges.map((r) => r.label),
+    ["1~10", "11~20", "21~30", "31~40", "41~43"]
+  );
+  assert.equal(ranges[0].items.length, 10);
+  assert.equal(ranges[4].items.length, 3);
+  assert.equal(episodeRangeIndexOfNo(ranges, 1), 0);
+  assert.equal(episodeRangeIndexOfNo(ranges, 10), 0);
+  assert.equal(episodeRangeIndexOfNo(ranges, 11), 1);
+  assert.equal(episodeRangeIndexOfNo(ranges, 43), 4);
+  // 乱序输入也能按集号排序后分组
+  const shuffled = [...eps].reverse();
+  assert.deepEqual(
+    episodeRanges(shuffled).map((r) => r.label),
+    ["1~10", "11~20", "21~30", "31~40", "41~43"]
+  );
+  assert.deepEqual(episodeRanges([]), []);
+});
+
+test("适用月龄由所选分区自动派生（含 5 岁+ 成长分区）", () => {
+  assert.deepEqual(ageRangeOfZones(["启蒙"]), { minAge: 0, maxAge: 35 });
+  assert.deepEqual(ageRangeOfZones(["探索"]), { minAge: 36, maxAge: 47 });
+  assert.deepEqual(ageRangeOfZones(["进阶"]), { minAge: 48, maxAge: 59 });
+  assert.deepEqual(ageRangeOfZones(["成长"]), { minAge: 60, maxAge: 0 });
+  assert.deepEqual(ageRangeOfZones(["启蒙", "探索"]), { minAge: 0, maxAge: 47 });
+  assert.deepEqual(ageRangeOfZones(["成长", "进阶"]), { minAge: 48, maxAge: 0 });
+  assert.deepEqual(ageRangeOfZones([]), { minAge: 0, maxAge: 0 });
+  assert.equal(zoneOf({ years: 5, months: 0 }), "成长");
 });

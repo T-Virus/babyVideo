@@ -74,11 +74,12 @@ class BabyApi(
     /** 家长中心访问密码门禁状态（configured / authenticated / lockedSec） */
     fun parentAuthStatus(): JSONObject = request("/api/parent-auth", "GET")
 
-    /** 访问密码设置 / 解锁 / 修改，返回家长门禁令牌 */
-    fun parentAuth(action: String, pin: String = "", newPin: String = ""): String {
+    /** 访问密码设置 / 解锁 / 修改 / 凭后台授权密钥重设，返回家长门禁令牌 */
+    fun parentAuth(action: String, pin: String = "", newPin: String = "", adminKey: String = ""): String {
         val body = JSONObject().put("action", action)
         if (pin.isNotEmpty()) body.put("pin", pin)
         if (newPin.isNotEmpty()) body.put("newPin", newPin)
+        if (adminKey.isNotEmpty()) body.put("adminKey", adminKey)
         return request("/api/parent-auth", "POST", body).optString("token", "")
     }
 

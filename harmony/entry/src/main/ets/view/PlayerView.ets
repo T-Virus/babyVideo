@@ -1,6 +1,9 @@
 import webview from '@ohos.web.webview';
 import { CollectionItem, EpisodeItem, GateContext, GateData, SettingsProfile, emptySettings } from '../common/Models';
-import { fmtClock, fmtDuration, fmtMinutesCn, isStreamable } from '../common/Core';
+import {
+  fmtClock, fmtMinutesCn, isStreamable,
+  episodeRanges, episodeRangeIndex, EpisodeRange
+} from '../common/Core';
 import { ApiError, BabyApi } from '../common/Api';
 import {
   getAutoNext,
@@ -11,7 +14,6 @@ import {
   saveWatchProgress,
   setAutoNext
 } from '../common/WatchProgress';
-import { CoverTile } from './Adaptive';
 import {
   COLOR_CARD,
   COLOR_DARK_STAGE,
@@ -52,7 +54,7 @@ export struct PlayerView {
   };
   @Prop collection: CollectionItem = {
     id: '', title: '', desc: '', cat: [], zones: [], minAge: 0, maxAge: 0, pace: '慢',
-    orientation: 'landscape', cover: '', emoji: '🎬', from: '#FFF3E4', to: '#D9EBFF', source: '', playable: false
+    orientation: 'landscape', cover: '', emoji: '🎬', from: '#FFF4D6', to: '#D3E8FF', source: '', playable: false
   };
   @Prop allEpisodes: EpisodeItem[] = [];
   @Prop settings: SettingsProfile = emptySettings();
@@ -77,17 +79,14 @@ export struct PlayerView {
   @State localSessionUsed: number = 0;
   @State dailyLimitSec: number = 0;
   @State onceLimitSec: number = 0;
-  @State stageAreaW: number = 0;
-  @State stageAreaH: number = 0;
-  @State orientation: string = 'landscape';
   @State showEpisodes: boolean = false;
+  @State sheetRange: number = 0;
   @State autoNext: boolean = true;
   @State seeking: boolean = false;
   @State resumeHint: string = '';
   @State mediaDurationSec: number = 0;
   @State controlsVisible: boolean = true;
-  @State tipVisible: boolean = false;
-  @State tipText: string = '';
+  @State embedPosterStage: number = 0;
 
   private hideTimerId: number = -1;
   private timerId: number = -1;
@@ -105,9 +104,6 @@ export struct PlayerView {
     // 先复位回退标记，避免上一集的内嵌回退状态影响本集的续播与起播判断
     this.embedFallback = false;
     this.directFallback = false;
-    this.orientation = this.episode.orientation !== undefined && this.episode.orientation.length > 0
-      ? this.episode.orientation
-      : this.collection.orientation;
     this.autoNext = getAutoNext();
     // 本机上次观看位置：仅未完成且超过 3 秒时续播；平台内嵌无法定位，跳过续播
     const saved = this.isEmbed() ? null : getWatchProgress(this.episode.id);
@@ -128,6 +124,7 @@ export struct PlayerView {
   // 自动连播切换分集时，父组件 episodeId 变更会触发这里重新走闸门与起播流程
   private onEpisodeIdChanged(): void {
     this.clearTimer();
+    this.embedPosterStage = 0;
     if (this.isReal()) {
       this.videoController.pause();
     }
@@ -283,27 +280,6 @@ export struct PlayerView {
     return '';
   }
 
-  private ratio(): number {
-    return this.orientation === 'portrait' ? 9 / 16 : 16 / 9;
-  }
-
-  // 按可用区域等比缩放画面（横屏手机 / 平板 / 竖屏都不溢出顶栏与底部控制条）
-  private fitWidth(): number {
-    const ratio: number = this.ratio();
-    if (this.stageAreaW <= 0 || this.stageAreaH <= 0) {
-      return 0;
-    }
-    const maxW: number = this.stageAreaW - 16;
-    const maxH: number = this.stageAreaH - 8;
-    const w: number = Math.min(maxW, maxH * ratio);
-    return w > 1 ? w : 1;
-  }
-
-  private fitHeight(): number {
-    const w: number = this.fitWidth();
-    return w > 0 ? w / this.ratio() : 0;
-  }
-
   private stageFrom(): string {
     const f: string | undefined = this.episode.from;
     return (f !== undefined && f.length > 0) ? f : this.collection.from;
@@ -331,7 +307,7 @@ export struct PlayerView {
 
   private timeTipText(): string {
     return '单次还能看 ' + fmtMinutesCn(this.onceRemainSec()) +
-      ' · 今日剩余 ' + fmtMinutesCn(this.remainSec());
+      '\n今日剩余 ' + fmtMinutesCn(this.remainSec());
   }
 
   private showControls(): void {
@@ -341,7 +317,6 @@ export struct PlayerView {
     }
     this.hideTimerId = setTimeout(() => {
       this.controlsVisible = false;
-      this.tipVisible = false;
       this.hideTimerId = -1;
     }, 3000);
   }
@@ -349,7 +324,6 @@ export struct PlayerView {
   private toggleControls(): void {
     if (this.controlsVisible) {
       this.controlsVisible = false;
-      this.tipVisible = false;
       if (this.hideTimerId >= 0) {
         clearTimeout(this.hideTimerId);
         this.hideTimerId = -1;
@@ -711,19 +685,17 @@ export struct PlayerView {
       } else {
         Column() {
           Row() {
-            Text('▶').fontSize(30).fontWeight(FontWeight.Bold).fontColor(Color.White)
+            Text('▶').fontSize(20).fontWeight(FontWeight.Bold).fontColor(Color.White)
           }
-          .width(76).height(76).justifyContent(FlexAlign.Center)
-          .backgroundColor(COLOR_PRIMARY).borderRadius(38)
+          .width(48).height(48).justifyContent(FlexAlign.Center)
+          .backgroundColor('#73000000').borderRadius(24)
         }
         .width('100%').height('100%').justifyContent(FlexAlign.Center)
-        .backgroundColor('#59000000')
+        .backgroundColor('#40000000')
       }
     }
-    .width(this.fitWidth())
-    .height(this.fitHeight())
-    .borderRadius(24)
-    .clip(true)
+    .width('100%')
+    .height('100%')
     .linearGradient({ angle: 135, colors: [[this.stageFrom(), 0.0], [this.stageTo(), 1.0]] })
     .onClick(() => {
       this.toggleControls();
@@ -731,14 +703,23 @@ export struct PlayerView {
   }
 
   private embedPoster(): string {
-    const c: string | undefined = this.episode.cover;
-    if (c === undefined || c.length === 0) {
+    const epCover: string = this.episode.cover ?? '';
+    const colCover: string = this.collection.cover ?? '';
+    const chain: string[] = [];
+    if (epCover.length > 0) {
+      chain.push(epCover);
+    }
+    if (colCover.length > 0 && colCover !== epCover) {
+      chain.push(colCover);
+    }
+    const raw: string = chain[this.embedPosterStage] ?? '';
+    if (raw.length === 0) {
       return '';
     }
-    if (c.startsWith('http://') || c.startsWith('https://')) {
-      return c;
+    if (raw.startsWith('http://') || raw.startsWith('https://')) {
+      return raw;
     }
-    return this.serverBase.replace(/\/+$/, '') + (c.startsWith('/') ? c : '/' + c);
+    return this.serverBase.replace(/\/+$/, '') + (raw.startsWith('/') ? raw : '/' + raw);
   }
 
   @Builder
@@ -761,20 +742,18 @@ export struct PlayerView {
           .onLoadIntercept((event: OnLoadInterceptEvent) => {
             return !this.sameSite(this.embedUrl(), event.data.getRequestUrl());
           })
-          .width(this.fitWidth())
-          .height(this.fitHeight())
-          .borderRadius(24)
-          .clip(true)
+          .width('100%')
+          .height('100%')
 
         // 上下渐变遮罩覆盖平台标题与底栏（与 Web strictMask 一致）
         Column() {}
           .width('100%').height(44)
           .align(Alignment.Top)
-          .linearGradient({ angle: 180, colors: [['#FF0E141A', 1], ['#000E141A', 0]] })
+          .linearGradient({ angle: 180, colors: [['#E6000000', 1], ['#00000000', 0]] })
         Column() {}
           .width('100%').height(56)
           .align(Alignment.Bottom)
-          .linearGradient({ angle: 180, colors: [['#000E141A', 0], ['#FF0E141A', 1]] })
+          .linearGradient({ angle: 180, colors: [['#00000000', 0], ['#E6000000', 1]] })
 
         // 透明点击层：禁止操作平台 UI，点击画面仅切换暂停/继续
         Column() {}
@@ -786,6 +765,9 @@ export struct PlayerView {
         if (this.embedPoster().length > 0) {
           Image(this.embedPoster())
             .width('100%').height('100%').objectFit(ImageFit.Cover)
+            .onError(() => {
+              this.embedPosterStage += 1;
+            })
         } else {
           Column() {}
             .width('100%').height('100%')
@@ -794,19 +776,17 @@ export struct PlayerView {
         }
         Column() {
           Row() {
-            Text('▶').fontSize(30).fontWeight(FontWeight.Bold).fontColor(Color.White)
+            Text('▶').fontSize(20).fontWeight(FontWeight.Bold).fontColor(Color.White)
           }
-          .width(76).height(76).justifyContent(FlexAlign.Center)
-          .backgroundColor(COLOR_PRIMARY).borderRadius(38)
+          .width(48).height(48).justifyContent(FlexAlign.Center)
+          .backgroundColor('#73000000').borderRadius(24)
         }
         .width('100%').height('100%').justifyContent(FlexAlign.Center)
-        .backgroundColor('#59000000')
+        .backgroundColor('#40000000')
       }
     }
-    .width(this.fitWidth())
-    .height(this.fitHeight())
-    .borderRadius(24)
-    .clip(true)
+    .width('100%')
+    .height('100%')
     .onClick(() => {
       this.toggleControls();
     })
@@ -815,7 +795,7 @@ export struct PlayerView {
   @Builder
   Stage() {
     Stack({ alignContent: Alignment.Center }) {
-      if (this.gate === 'allow' && this.stageAreaW > 0) {
+      if (this.gate === 'allow') {
         if (this.isEmbed()) {
           this.EmbedStage()
         } else if (this.isReal()) {
@@ -824,14 +804,12 @@ export struct PlayerView {
               src: this.videoSrc,
               controller: this.videoController
             })
-              .width(this.fitWidth())
-              .height(this.fitHeight())
+              .width('100%')
+              .height('100%')
               .autoPlay(true)
               .controls(false)
               .loop(false)
               .objectFit(ImageFit.Contain)
-              .borderRadius(24)
-              .clip(true)
               .onPrepared((event?: PreparedTimeEvent) => {
                 this.mediaReady = true;
                 if (event !== undefined && event.duration > 0) {
@@ -876,13 +854,10 @@ export struct PlayerView {
                 this.toggleControls();
               })
           }
-          .width(this.fitWidth()).height(this.fitHeight()).borderRadius(24).clip(true)
+          .width('100%').height('100%')
 
           if (this.mediaError.length > 0) {
-            Column() {
-              this.MediaErrorOverlay()
-            }
-            .width(this.fitWidth()).height(this.fitHeight()).borderRadius(24).clip(true)
+            this.MediaErrorOverlay()
           } else if (this.playing && !this.mediaReady) {
             LoadingProgress().width(44).height(44).color(COLOR_PRIMARY)
           }
@@ -893,15 +868,7 @@ export struct PlayerView {
         this.GateOverlay()
       }
     }
-    .width('100%').layoutWeight(1)
-    .onAreaChange((_oldValue: Area, newValue: Area) => {
-      const w: number = typeof newValue.width === 'number' ? newValue.width : 0;
-      const h: number = typeof newValue.height === 'number' ? newValue.height : 0;
-      if (w > 0 && h > 0 && (w !== this.stageAreaW || h !== this.stageAreaH)) {
-        this.stageAreaW = w;
-        this.stageAreaH = h;
-      }
-    })
+    .width('100%').height('100%')
   }
 
   private collectionEpisodes(): EpisodeItem[] {
@@ -915,16 +882,49 @@ export struct PlayerView {
     return out;
   }
 
-  private sheetOrientation(e: EpisodeItem): string {
-    return e.orientation !== undefined && e.orientation.length > 0 ? e.orientation : this.collection.orientation;
-  }
-
-  private sheetCoverWidth(e: EpisodeItem): number {
-    return this.sheetOrientation(e) === 'portrait' ? 42 : 76;
-  }
-
   private sheetCanPlay(e: EpisodeItem): boolean {
     return e.playable && e.file.length > 0;
+  }
+
+  private sheetRanges(): EpisodeRange<EpisodeItem>[] {
+    return episodeRanges<EpisodeItem>(this.collectionEpisodes(), (e: EpisodeItem) => e.no);
+  }
+
+  private safeSheetRange(): number {
+    const rs: EpisodeRange<EpisodeItem>[] = this.sheetRanges();
+    if (rs.length === 0) {
+      return 0;
+    }
+    return Math.min(Math.max(0, this.sheetRange), rs.length - 1);
+  }
+
+  @Builder
+  SheetRangeTabs() {
+    Scroll() {
+      Row({ space: 8 }) {
+        ForEach(this.sheetRanges(), (r: EpisodeRange<EpisodeItem>, idx: number) => {
+          Row() {
+            Text(r.label)
+              .fontSize(16).fontWeight(800)
+              .fontColor(idx === this.safeSheetRange() ? Color.White : COLOR_PRIMARY_DEEP)
+          }
+          .height(48).padding({ left: 18, right: 18 })
+          .justifyContent(FlexAlign.Center)
+          .backgroundColor(idx === this.safeSheetRange() ? COLOR_PRIMARY : COLOR_CARD)
+          .borderRadius(16)
+          .border({
+            width: 2,
+            color: idx === this.safeSheetRange() ? COLOR_PRIMARY : '#D3E8FF'
+          })
+          .onClick(() => {
+            this.sheetRange = idx;
+          })
+        }, (r: EpisodeRange<EpisodeItem>) => r.label)
+      }
+    }
+    .scrollable(ScrollDirection.Horizontal)
+    .scrollBar(BarState.Off)
+    .width('100%')
   }
 
   @Builder
@@ -933,12 +933,15 @@ export struct PlayerView {
       Column() {
         Row() {
           Column() {
-            Text('选集').fontSize(14).fontWeight(600).fontColor(COLOR_MUTED)
-            Text(this.collection.title).fontSize(20).fontWeight(FontWeight.Bold).fontColor(COLOR_INK)
-              .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
-            Text('共 ' + this.collectionEpisodes().length.toString() + ' 集 · 点击分集立即切换' +
-              (this.autoNext ? ' · 播完自动下一集' : ' · 自动下一集已关闭'))
-              .fontSize(14).fontWeight(600).fontColor(COLOR_SUB).margin({ top: 2 })
+            Row() {
+              Text('分集').fontSize(20).fontWeight(FontWeight.Bold).fontColor(COLOR_INK)
+              Blank()
+              Text('共 ' + this.collectionEpisodes().length.toString() + ' 集')
+                .fontSize(14).fontWeight(600).fontColor(COLOR_SUB)
+            }
+            .width('100%').alignItems(VerticalAlign.Bottom)
+            Text(this.collection.title).fontSize(14).fontWeight(600).fontColor(COLOR_MUTED)
+              .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).margin({ top: 4 })
           }
           .alignItems(HorizontalAlign.Start).layoutWeight(1)
 
@@ -946,75 +949,65 @@ export struct PlayerView {
             Text('✕').fontSize(18).fontWeight(FontWeight.Bold).fontColor(COLOR_SUB)
           }
           .width(48).height(48).justifyContent(FlexAlign.Center)
-          .backgroundColor('#F1F5F9').borderRadius(24)
+          .backgroundColor('#E6F2FF').borderRadius(24)
           .onClick(() => {
             this.showEpisodes = false;
           })
         }
         .width('100%').alignItems(VerticalAlign.Center)
 
-        Scroll() {
-          Column({ space: 10 }) {
-            if (this.collectionEpisodes().length === 0) {
-              Text('📼 这个合集还没有分集')
-                .fontSize(16).fontColor(COLOR_SUB).padding({ top: 24, bottom: 24 })
-            }
-            ForEach(this.collectionEpisodes(), (e: EpisodeItem) => {
-              Row() {
-                Stack({ alignContent: Alignment.Center }) {
-                  CoverTile({
-                    serverBase: this.serverBase,
-                    cover: e.cover !== undefined && e.cover.length > 0 ? e.cover : this.collection.cover,
-                    emoji: e.emoji !== undefined && e.emoji.length > 0 ? e.emoji : this.collection.emoji,
-                    from: e.from !== undefined ? e.from : this.collection.from,
-                    to: e.to !== undefined ? e.to : this.collection.to,
-                    orientation: this.sheetOrientation(e),
-                    emojiSize: 18,
-                    radius: 12
-                  })
-                }
-                .width(this.sheetCoverWidth(e))
-
-                Column() {
-                  Text('第 ' + e.no.toString() + ' 集 · ' + e.title)
-                    .fontSize(16).fontWeight(600).fontColor(COLOR_INK)
-                    .maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis }).lineHeight(22)
-                  Text(this.sheetCanPlay(e) ? fmtDuration(e.duration) : '还没有内容')
-                    .fontSize(14).fontWeight(600).fontColor(COLOR_SUB).margin({ top: 3 })
-                }
-                .alignItems(HorizontalAlign.Start).layoutWeight(1).margin({ left: 12 })
-
-                if (e.id === this.episode.id) {
-                  Text('● 播放中')
-                    .fontSize(14).fontWeight(600).fontColor(COLOR_PRIMARY_DEEP).margin({ left: 8 })
-                } else if (this.sheetCanPlay(e)) {
-                  Row() {
-                    Text('▶').fontSize(16).fontWeight(FontWeight.Bold).fontColor(Color.White)
-                  }
-                  .width(44).height(44).justifyContent(FlexAlign.Center)
-                  .backgroundColor(COLOR_PRIMARY).borderRadius(22).margin({ left: 8 })
-                } else {
-                  Text('🔒').fontSize(18).fontColor(COLOR_MUTED).margin({ left: 8 })
-                }
-              }
-              .width('100%').padding(10).borderRadius(20)
-              .backgroundColor(e.id === this.episode.id ? COLOR_PRIMARY_SOFT : COLOR_CARD)
-              .border({ width: 2, color: e.id === this.episode.id ? COLOR_PRIMARY : COLOR_LINE })
-              .opacity(this.sheetCanPlay(e) ? 1 : 0.6)
-              .alignItems(VerticalAlign.Center)
-              .onClick(() => {
-                if (this.sheetCanPlay(e) && e.id !== this.episode.id) {
-                  this.showEpisodes = false;
-                  // 手动切集前先保存本集当前进度，避免丢失最近几秒
-                  if (!this.finished) {
-                    this.saveProgress(false);
-                  }
-                  this.onSwitch(e.id);
-                }
-              })
-            }, (e: EpisodeItem) => e.id)
+        if (this.collectionEpisodes().length > 0) {
+          Column() {
+            this.SheetRangeTabs()
           }
-          .width('100%')
+          .width('100%').margin({ top: 12, bottom: 10 })
+        }
+        Scroll() {
+          if (this.collectionEpisodes().length === 0) {
+            Text('📼 这个合集还没有分集')
+              .fontSize(16).fontColor(COLOR_SUB).padding({ top: 24, bottom: 24 })
+          } else {
+            // 数字方块卡片：按可用宽度自动换行，全尺寸适配不溢出
+            Flex({ direction: FlexDirection.Row, wrap: FlexWrap.Wrap, alignItems: ItemAlign.Start }) {
+              ForEach(this.sheetRanges()[this.safeSheetRange()].items, (e: EpisodeItem) => {
+                Stack({ alignContent: Alignment.Center }) {
+                  Text(e.no < 10 ? '0' + e.no.toString() : e.no.toString())
+                    .fontSize(26).fontWeight(800)
+                    .fontColor(e.id === this.episode.id ? Color.White :
+                      (this.sheetCanPlay(e) ? COLOR_PRIMARY_DEEP : COLOR_MUTED))
+                  if (e.id === this.episode.id) {
+                    Row() {}
+                      .width(6).height(6).borderRadius(3).backgroundColor(Color.White)
+                      .align(Alignment.Bottom).margin({ bottom: 6 })
+                  }
+                  if (!this.sheetCanPlay(e)) {
+                    Text('🔒').fontSize(10).align(Alignment.TopEnd).margin({ top: 4, right: 4 })
+                  }
+                }
+                .width(78).height(78).borderRadius(20)
+                .backgroundColor(e.id === this.episode.id ? COLOR_PRIMARY :
+                  (this.sheetCanPlay(e) ? COLOR_PRIMARY_SOFT : '#E6F2FF'))
+                .border({
+                  width: 2,
+                  color: e.id === this.episode.id ? COLOR_PRIMARY_DEEP :
+                    (this.sheetCanPlay(e) ? '#D3E8FF' : COLOR_LINE)
+                })
+                .opacity(this.sheetCanPlay(e) || e.id === this.episode.id ? 1 : 0.7)
+                .margin({ right: 12, bottom: 12 })
+                .onClick(() => {
+                  if (this.sheetCanPlay(e) && e.id !== this.episode.id) {
+                    this.showEpisodes = false;
+                    // 手动切集前先保存本集当前进度，避免丢失最近几秒
+                    if (!this.finished) {
+                      this.saveProgress(false);
+                    }
+                    this.onSwitch(e.id);
+                  }
+                })
+              }, (e: EpisodeItem) => e.id)
+            }
+            .width('100%')
+          }
         }
         .width('100%').height(360).scrollBar(BarState.Off).margin({ top: 12 })
       }
@@ -1032,24 +1025,13 @@ export struct PlayerView {
   }
 
   @Builder
-  IconButton(icon: string, tip: string, active: boolean, onClick: () => void) {
+  IconButton(icon: string, active: boolean, onClick: () => void) {
     Row() {
-      Text(icon).fontSize(26).fontWeight(FontWeight.Bold).fontColor(Color.White)
+      Text(icon).fontSize(20).fontWeight(FontWeight.Bold).fontColor(Color.White)
     }
-    .width(60).height(60).justifyContent(FlexAlign.Center)
-    .backgroundColor(active ? COLOR_PRIMARY : '#29FFFFFF').borderRadius(20)
-    .bindPopup(this.tipVisible && this.tipText === tip, {
-      message: tip,
-      placement: Placement.Top,
-      maskColor: Color.Transparent,
-      enableArrow: true
-    })
-    .onHover((isHover: boolean) => {
-      this.tipVisible = isHover;
-      if (isHover) {
-        this.tipText = tip;
-      }
-    })
+    .width(48).height(48).justifyContent(FlexAlign.Center)
+    .backgroundColor(active ? COLOR_PRIMARY : '#29FFFFFF')
+    .borderRadius(24)
     .onClick(() => {
       this.showControls();
       onClick();
@@ -1059,7 +1041,7 @@ export struct PlayerView {
   @Builder
   Controls() {
     Column() {
-      // 纯图标进度条：不展示时间数字，小朋友只需看进度
+      // 纯图标进度条：全宽细轨，不展示时间数字，小朋友只需看进度
       Row() {
         if (this.canSeek()) {
           Slider({
@@ -1070,10 +1052,10 @@ export struct PlayerView {
             style: SliderStyle.OutSet
           })
             .blockColor(Color.White)
-            .trackColor('#33FFFFFF')
+            .trackColor('#47FFFFFF')
             .selectedColor(COLOR_PRIMARY)
             .layoutWeight(1)
-            .height(36)
+            .height(28)
             .onChange((value: number, mode: SliderChangeMode) => {
               const maxSec: number = Math.max(this.durationSec(), 1);
               if (mode === SliderChangeMode.Begin || mode === SliderChangeMode.Moving) {
@@ -1097,42 +1079,40 @@ export struct PlayerView {
             total: this.episode.duration > 0 ? this.episode.duration : 1,
             type: ProgressType.Linear
           })
-            .layoutWeight(1).height(9).color(COLOR_PRIMARY).backgroundColor('#33FFFFFF')
+            .layoutWeight(1).height(4).color(COLOR_PRIMARY).backgroundColor('#47FFFFFF')
         }
       }
       .width('100%').alignItems(VerticalAlign.Center)
 
-      Row({ space: 12 }) {
-        this.IconButton(
-          this.isReal() && this.mediaError.length > 0 ? '↻' : (this.playing ? '⏸' : '▶'),
-          this.isReal() && this.mediaError.length > 0 ? '重试播放' : (this.playing ? '暂停' : '继续播放'),
-          true,
-          () => {
-            this.toggle();
-          }
-        )
-        this.IconButton('📺', '选集', false, () => {
-          this.showEpisodes = true;
-        })
-        this.IconButton(
-          '⏭',
-          this.autoNext ? '自动下一集：开（点击关闭）' : '自动下一集：关（点击开启）',
-          this.autoNext,
-          () => {
+      Row() {
+        Row({ space: 10 }) {
+          this.IconButton(
+            this.isReal() && this.mediaError.length > 0 ? '↻' : (this.playing ? '⏸' : '▶'),
+            true,
+            () => {
+              this.toggle();
+            }
+          )
+          this.IconButton('▤', false, () => {
+            this.sheetRange = episodeRangeIndex(this.sheetRanges(), this.episode.no);
+            this.showEpisodes = true;
+          })
+        }
+        Row({ space: 10 }) {
+          this.IconButton('⏭', this.autoNext, () => {
             this.autoNext = !this.autoNext;
             setAutoNext(this.autoNext);
-          }
-        )
-        this.IconButton('⏱', this.timeTipText(), false, () => {
-          this.showResumeHint(this.timeTipText());
-        })
+          })
+          this.IconButton('◷', false, () => {
+            this.showResumeHint(this.timeTipText());
+          })
+        }
       }
-      .width('100%').justifyContent(FlexAlign.Center).margin({ top: 8 })
+      .width('100%').justifyContent(FlexAlign.SpaceBetween).margin({ top: 6 })
     }
-    .width('100%').constraintSize({ maxWidth: 1120 })
-    .backgroundColor('#E61E2730').borderRadius(24)
-    .margin({ left: 16, right: 16, top: 8, bottom: 12 })
-    .padding({ left: 16, right: 16, top: 12, bottom: 12 })
+    .width('100%')
+    .linearGradient({ angle: 180, colors: [['#00000000', 0], ['#E6000000', 1]] })
+    .padding({ left: 16, right: 16, top: 56, bottom: 16 })
   }
 
   build() {
@@ -1157,42 +1137,33 @@ export struct PlayerView {
           }
           .width('100%').height('100%')
 
-          // 顶部与底部控制栏悬浮在全屏画面之上，3 秒后自动隐藏，轻点画面唤出
+          // 顶部与底部渐变悬浮控制层，3 秒后自动隐藏，轻点画面唤出；方向随手持方向自动感知
           if (this.controlsVisible) {
             Row() {
               Row() {
-                Text('←').fontSize(22).fontWeight(FontWeight.Bold).fontColor(Color.White)
+                Text('←').fontSize(20).fontWeight(FontWeight.Bold).fontColor(Color.White)
               }
               .width(48).height(48).justifyContent(FlexAlign.Center)
-              .backgroundColor('#29FFFFFF').borderRadius(16)
+              .backgroundColor('#29FFFFFF').borderRadius(24)
               .onClick(() => {
                 this.onBack();
               })
 
               Column() {
                 Text(this.collection.title)
-                  .fontSize(13).fontWeight(600).fontColor('#99FFFFFF')
+                  .fontSize(12).fontWeight(600).fontColor('#A6FFFFFF')
                   .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
-                Text('第 ' + this.episode.no.toString() + ' 集 · ' + this.episode.title)
-                  .fontSize(19).fontWeight(FontWeight.Bold).fontColor(Color.White).maxLines(1)
+                Text('第 ' + this.episode.no.toString() + ' 集')
+                  .fontSize(16).fontWeight(FontWeight.Bold).fontColor(Color.White).maxLines(1)
                   .textOverflow({ overflow: TextOverflow.Ellipsis }).margin({ top: 2 })
               }
               .alignItems(HorizontalAlign.Start).layoutWeight(1).margin({ left: 12 })
-
-              Row() {
-                Text(this.orientation === 'portrait' ? '▯' : '▭')
-                  .fontSize(22).fontWeight(FontWeight.Bold).fontColor(Color.White)
-              }
-              .width(48).height(48).justifyContent(FlexAlign.Center)
-              .backgroundColor('#29FFFFFF').borderRadius(16)
-              .onClick(() => {
-                this.orientation = this.orientation === 'portrait' ? 'landscape' : 'portrait';
-              })
             }
             .align(Alignment.TopStart)
             .width('100%')
-            .padding({ left: 16, right: 16, top: 10, bottom: 10 })
-            .backgroundColor('#8C000000')
+            .height(88)
+            .padding({ left: 16, right: 16, top: 12, bottom: 12 })
+            .linearGradient({ angle: 180, colors: [['#CC000000', 1], ['#00000000', 0]] })
             .alignItems(VerticalAlign.Center)
 
             Column() {
@@ -1205,6 +1176,7 @@ export struct PlayerView {
           if (this.resumeHint.length > 0) {
             Text(this.resumeHint)
               .fontSize(15).fontWeight(600).fontColor(Color.White)
+              .textAlign(TextAlign.Center).lineHeight(22)
               .backgroundColor('#BF000000').borderRadius(18)
               .padding({ left: 20, right: 20, top: 12, bottom: 12 })
           }

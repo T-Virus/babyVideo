@@ -6,6 +6,13 @@ build
 *.log
 .env*.local
 .tmp-check
+.next-check/
+.next-devcheck/
+.next-verify2/
+.next-verify3/
+.next-verify4/
+.next-verify5/
+.tmp-edge-profile*/
 tsconfig.tsbuildinfo
 .workbuddy/
 /data/

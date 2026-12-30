@@ -8,11 +8,11 @@ export interface CategoryItem {
 }
 
 export const CATEGORIES: CategoryItem[] = [
-  { id: 'habit', name: '习惯', emoji: '🧸', color: '#FF8A65' },
-  { id: 'emotion', name: '情绪', emoji: '😊', color: '#8B7BFF' },
-  { id: 'math', name: '数理', emoji: '🔢', color: '#4DA8FF' },
-  { id: 'language', name: '语言', emoji: '🗣️', color: '#3FAE74' },
-  { id: 'science', name: '科普', emoji: '🔬', color: '#2F80ED' },
-  { id: 'art', name: '艺术', emoji: '🎨', color: '#E09A12' },
-  { id: 'soothe', name: '安抚', emoji: '🌙', color: '#7B6CF0' }
+  { id: 'habit', name: '习惯', emoji: '🧸', color: '#B44824' },
+  { id: 'emotion', name: '情绪', emoji: '😊', color: '#6654C7' },
+  { id: 'math', name: '数理', emoji: '🔢', color: '#1F6CC9' },
+  { id: 'language', name: '语言', emoji: '🗣️', color: '#247A55' },
+  { id: 'science', name: '科普', emoji: '🔬', color: '#1F6CC9' },
+  { id: 'art', name: '艺术', emoji: '🎨', color: '#946300' },
+  { id: 'soothe', name: '安抚', emoji: '🌙', color: '#5B4BC4' }
 ];

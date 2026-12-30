@@ -6,7 +6,7 @@ import { HARD_DAILY_CAP_SEC, ruleOf } from "@/lib/core";
 import { ParentPinGate } from "@/components/parent-pin-gate";
 
 const DAILY_OPTIONS = [5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55, 60];
-const ONCE_OPTIONS = [1, 2, 3, 5, 10, 15, 20];
+const ONCE_OPTIONS = [1, 2, 3, 5, 10, 15, 20, 25, 30];
 
 export default function SettingsPage() {
   const {
@@ -39,26 +39,26 @@ export default function SettingsPage() {
             ←
           </Link>
           <div className="min-w-0">
-            <h1 className="text-[28px] sm:text-[32px] font-bold leading-[1.2] text-[#263238]">
+            <h1 className="text-[26px] sm:text-[30px] font-bold leading-[1.2] text-[#263238]">
               家长中心
             </h1>
-            <p className="mt-0.5 text-[14px] font-semibold text-[#9AA3AF]">
+            <p className="mt-1 text-[14px] font-semibold text-[#647283]">
               家长设置 · 请勿让孩子单独操作
             </p>
           </div>
         </header>
 
         {settingsError && (
-          <div className="mt-4 rounded-[20px] bg-[#FFF0F0] border border-[#FFD6D6] px-4 py-3 flex items-center gap-3">
+          <div className="mt-4 rounded-[20px] bg-[#FFF0F0] border border-[#F5C6C6] px-4 py-3 flex items-center gap-3">
             <span className="text-[20px] shrink-0" aria-hidden>
               ⚠️
             </span>
-            <span className="flex-1 text-[15px] font-semibold text-[#C94A4A]">
+            <span className="flex-1 text-[15px] font-semibold text-[#B83C3C]">
               {settingsError}
             </span>
             <button
               onClick={clearSettingsError}
-              className="w-12 h-12 -mr-2 rounded-full text-[#C94A4A] hover:bg-white/60 shrink-0 text-lg"
+              className="k-icon-48 -mr-2 text-[#B83C3C] hover:bg-white/60 text-lg"
               aria-label="关闭错误提示"
             >
               ✕
@@ -68,15 +68,15 @@ export default function SettingsPage() {
 
         {/* 后台授权入口 */}
         <section className="kid-card mt-4 p-4 sm:p-5 flex items-center gap-3">
-          <span className="w-12 h-12 rounded-full bg-[#E8F3FF] flex items-center justify-center text-[22px] shrink-0">
+          <span className="w-12 h-12 rounded-full bg-[#E6F2FF] flex items-center justify-center text-[22px] shrink-0">
             🔒
           </span>
           <div className="flex-1 min-w-0">
             <h2 className="text-[18px] sm:text-[20px] font-semibold text-[#263238]">
               后台管理
             </h2>
-            <p className="mt-0.5 text-[14px] text-[#5B6470]">
-              管理视频内容与访问密码重设（需后台授权密钥）
+            <p className="mt-0.5 text-[14px] text-[#52606D]">
+              需后台授权密钥
             </p>
           </div>
           <Link
@@ -96,7 +96,7 @@ export default function SettingsPage() {
             <h2 className="text-[18px] sm:text-[20px] font-semibold text-[#263238]">
               宝宝生日
             </h2>
-            <p className="mt-0.5 text-[14px] sm:text-[15px] text-[#5B6470] truncate">
+            <p className="mt-0.5 text-[14px] sm:text-[15px] text-[#52606D] truncate">
               {birthday} · {age.years}岁{age.months}个月 · {zone}档
             </p>
           </div>
@@ -111,19 +111,18 @@ export default function SettingsPage() {
         {/* 每日时长 */}
         <section className="kid-card mt-3 sm:mt-4 p-4 sm:p-5">
           <div className="flex items-center gap-3">
-            <span className="w-12 h-12 rounded-full bg-[#E8F3FF] flex items-center justify-center text-[22px] shrink-0">
+            <span className="w-12 h-12 rounded-full bg-[#E6F2FF] flex items-center justify-center text-[22px] shrink-0">
               📅
             </span>
             <div className="flex-1 min-w-0">
               <h2 className="text-[18px] sm:text-[20px] font-semibold text-[#263238]">
                 每日观看时长
               </h2>
-              <p className="mt-0.5 text-[14px] sm:text-[15px] text-[#5B6470]">
-                今天已看 {Math.floor(dailyUsedSec / 60)} 分钟 · 最高{" "}
-                {HARD_DAILY_CAP_SEC / 60} 分钟
+              <p className="mt-0.5 text-[14px] sm:text-[15px] text-[#52606D]">
+                今天已看 {Math.floor(dailyUsedSec / 60)} 分钟
               </p>
             </div>
-            <span className="k-tag shrink-0" style={{ background: "#E8F3FF", color: "#2F80ED" }}>
+            <span className="k-tag shrink-0" style={{ background: "#E6F2FF", color: "#1F6CC9" }}>
               {dailyMin} 分钟
             </span>
           </div>
@@ -135,10 +134,10 @@ export default function SettingsPage() {
                   key={m}
                   onClick={() => setDailyLimitMin(m)}
                   aria-pressed={on}
-                  className={`h-[52px] rounded-[16px] text-[16px] font-semibold transition-all active:scale-95 ${
+                  className={`h-[52px] rounded-[16px] border text-[16px] font-semibold transition-all active:scale-95 ${
                     on
-                      ? "bg-[#4DA8FF] text-white shadow-[0_6px_16px_rgba(77,168,255,0.28)]"
-                      : "bg-[#F4F7FB] text-[#5B6470] hover:bg-[#E8F3FF]"
+                      ? "bg-[#2D8AE8] text-white border-transparent shadow-[0_6px_16px_rgba(45,138,232,0.26)]"
+                      : "bg-[#FFFDF9] text-[#52606D] border-[#E9E2D6] hover:bg-[#E6F2FF]"
                   }`}
                 >
                   {m}分
@@ -151,18 +150,18 @@ export default function SettingsPage() {
         {/* 单次时长 */}
         <section className="kid-card mt-3 sm:mt-4 p-4 sm:p-5">
           <div className="flex items-center gap-3">
-            <span className="w-12 h-12 rounded-full bg-[#E8F3FF] flex items-center justify-center text-[22px] shrink-0">
+            <span className="w-12 h-12 rounded-full bg-[#E6F2FF] flex items-center justify-center text-[22px] shrink-0">
               ⏱
             </span>
             <div className="flex-1 min-w-0">
               <h2 className="text-[18px] sm:text-[20px] font-semibold text-[#263238]">
                 单次观看时长
               </h2>
-              <p className="mt-0.5 text-[14px] sm:text-[15px] text-[#5B6470]">
-                {zone}档默认 {rule.onceSec / 60} 分钟，最多不超过上限
+              <p className="mt-0.5 text-[14px] sm:text-[15px] text-[#52606D]">
+                {zone}档默认 {rule.onceSec / 60} 分钟
               </p>
             </div>
-            <span className="k-tag shrink-0" style={{ background: "#E8F3FF", color: "#2F80ED" }}>
+            <span className="k-tag shrink-0" style={{ background: "#E6F2FF", color: "#1F6CC9" }}>
               {onceMin} 分钟
             </span>
           </div>
@@ -174,10 +173,10 @@ export default function SettingsPage() {
                   key={m}
                   onClick={() => setOnceLimitMin(m)}
                   aria-pressed={on}
-                  className={`h-[52px] rounded-[16px] text-[16px] font-semibold transition-all active:scale-95 ${
+                  className={`h-[52px] rounded-[16px] border text-[16px] font-semibold transition-all active:scale-95 ${
                     on
-                      ? "bg-[#4DA8FF] text-white shadow-[0_6px_16px_rgba(77,168,255,0.28)]"
-                      : "bg-[#F4F7FB] text-[#5B6470] hover:bg-[#E8F3FF]"
+                      ? "bg-[#2D8AE8] text-white border-transparent shadow-[0_6px_16px_rgba(45,138,232,0.26)]"
+                      : "bg-[#FFFDF9] text-[#52606D] border-[#E9E2D6] hover:bg-[#E6F2FF]"
                   }`}
                 >
                   {m}分
@@ -189,15 +188,15 @@ export default function SettingsPage() {
 
         {/* 慢节奏 */}
         <section className="kid-card mt-3 sm:mt-4 p-4 sm:p-5 flex items-center gap-3">
-          <span className="w-12 h-12 rounded-full bg-[#E6F8EE] flex items-center justify-center text-[22px] shrink-0">
+          <span className="w-12 h-12 rounded-full bg-[#E8F7EE] flex items-center justify-center text-[22px] shrink-0">
             🐢
           </span>
           <div className="flex-1 min-w-0">
             <h2 className="text-[18px] sm:text-[20px] font-semibold text-[#263238]">
               只看慢节奏
             </h2>
-            <p className="mt-0.5 text-[14px] sm:text-[15px] text-[#5B6470]">
-              仅显示「极慢 / 慢」的动画 · {paceOnly ? "已开启" : "已关闭"}
+            <p className="mt-0.5 text-[14px] sm:text-[15px] text-[#52606D]">
+              {paceOnly ? "已开启" : "已关闭"}
             </p>
           </div>
           <button
@@ -209,7 +208,7 @@ export default function SettingsPage() {
           >
             <span
               className={`w-[60px] h-[36px] rounded-full p-1 flex items-center transition-colors ${
-                paceOnly ? "bg-[#4DA8FF]" : "bg-[#DDE3EA]"
+                paceOnly ? "bg-[#2D8AE8]" : "bg-[#E8E4DC]"
               }`}
             >
               <span
@@ -221,7 +220,7 @@ export default function SettingsPage() {
           </button>
         </section>
 
-        <p className="mt-5 px-4 text-center text-[14px] leading-relaxed text-[#9AA3AF]">
+        <p className="mt-5 px-4 text-center text-[14px] leading-relaxed text-[#647283]">
           时长调小后不会补回，也不会退回已看时长；每天 0 点自动重新开始。
         </p>
       </div>

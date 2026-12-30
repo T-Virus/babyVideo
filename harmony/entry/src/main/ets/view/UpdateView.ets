@@ -54,7 +54,7 @@ export struct UpdateView {
 
         if (this.forceUpdate) {
           Text('本次为重要更新，需要升级后才能继续使用')
-            .fontSize(12).fontWeight(600).fontColor('#C94A4A')
+            .fontSize(12).fontWeight(600).fontColor('#B83C3C')
             .backgroundColor('#FFF0F0').borderRadius(10)
             .padding({ left: 10, right: 10, top: 4, bottom: 4 })
             .margin({ top: 8 })
@@ -73,7 +73,7 @@ export struct UpdateView {
           }
           .width('100%').constraintSize({ maxHeight: 150 }).margin({ top: 12 })
           .backgroundColor(COLOR_FIELD).borderRadius(16).padding(12)
-          .scrollBar(BarState.Auto)
+          .scrollBar(BarState.Off)
         }
 
         if (this.downloading || this.progress > 0) {
@@ -86,7 +86,7 @@ export struct UpdateView {
 
         if (this.errorMsg.length > 0) {
           Text('⚠️ ' + this.errorMsg)
-            .fontSize(13).fontWeight(600).fontColor('#C94A4A')
+            .fontSize(13).fontWeight(600).fontColor('#B83C3C')
             .textAlign(TextAlign.Center).margin({ top: 10 })
         }
 

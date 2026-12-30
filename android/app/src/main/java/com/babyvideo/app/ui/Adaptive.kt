@@ -8,6 +8,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -18,6 +20,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -82,10 +88,22 @@ fun CoverImage(
     radius: Dp = 20.dp,
     contentScale: ContentScale = ContentScale.Crop,
     fixedHeight: Dp? = null,
+    fillHeight: Boolean = false,
+    fallbackCover: String = "",
 ) {
-    val cFrom = parseColorSafe(from, Color(0xFFFFF3E4))
-    val cTo = parseColorSafe(to, Color(0xFFD9EBFF))
-    val sized = if (fixedHeight != null) modifier.height(fixedHeight) else modifier.aspectRatio(coverRatio(orientation))
+    // 回退链：分集封面 → 合集封面 → 默认渐变 + 主视觉
+    val covers = remember(cover, fallbackCover) {
+        listOf(cover, fallbackCover).filter { it.isNotEmpty() }.distinct()
+    }
+    var failed by remember(cover, fallbackCover) { mutableStateOf(0) }
+    val activeCover = covers.getOrNull(failed).orEmpty()
+    val cFrom = parseColorSafe(from, Color(0xFFFFF4D6))
+    val cTo = parseColorSafe(to, Color(0xFFD3E8FF))
+    val sized = when {
+        fillHeight -> modifier.fillMaxSize()
+        fixedHeight != null -> modifier.height(fixedHeight)
+        else -> modifier.aspectRatio(coverRatio(orientation))
+    }
     Box(
         sized.clip(RoundedCornerShape(radius))
     ) {
@@ -102,12 +120,13 @@ fun CoverImage(
                 .align(Alignment.TopEnd)
                 .background(Color.White.copy(alpha = 0.24f), CircleShape)
         )
-        if (cover.isNotEmpty()) {
+        if (activeCover.isNotEmpty()) {
             AsyncImage(
-                model = vm.absoluteUrl(cover),
+                model = vm.absoluteUrl(activeCover),
                 contentDescription = null,
                 contentScale = contentScale,
-                modifier = Modifier.matchParentSize()
+                modifier = Modifier.matchParentSize(),
+                onError = { failed = (failed + 1).coerceAtMost(covers.size) }
             )
         } else {
             Text(
@@ -172,7 +191,7 @@ fun EmptyStateCard(
                     Box(
                         Modifier
                             .clip(RoundedCornerShape(12.dp))
-                            .background(Color(0xFFF7F3EA))
+                            .background(Color(0xFFFFFDF9))
                             .padding(horizontal = 12.dp, vertical = 6.dp)
                     ) {
                         Text(s, fontSize = 14.sp, color = SubColor, fontWeight = FontWeight.SemiBold)

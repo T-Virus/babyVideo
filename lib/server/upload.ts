@@ -40,11 +40,16 @@ export function validateUpload(
   size: number
 ): string | null {
   const ext = path.extname(filename).toLowerCase();
+  // 扩展名必须在白名单内：不能仅凭客户端伪造的 Content-Type 放行 .html/.svg/.js 等危险文件
   if (kind === "cover") {
-    if (!IMAGE_EXT.has(ext) && !mime.startsWith("image/")) return "仅支持 JPG/PNG/WebP/GIF 封面图片";
+    if (!IMAGE_EXT.has(ext) || (mime && !mime.startsWith("image/"))) {
+      return "仅支持 JPG/PNG/WebP/GIF 封面图片";
+    }
     if (size > MAX_COVER_BYTES) return "封面图片不能超过 5MB";
   } else {
-    if (!VIDEO_EXT.has(ext) && !mime.startsWith("video/")) return "仅支持 MP4/WebM/MOV/M4V/OGG 视频";
+    if (!VIDEO_EXT.has(ext) || (mime && !mime.startsWith("video/"))) {
+      return "仅支持 MP4/WebM/MOV/M4V/OGG 视频";
+    }
     if (size > MAX_VIDEO_BYTES) return "视频文件不能超过 200MB";
   }
   if (size <= 0) return "文件内容为空";

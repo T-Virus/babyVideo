@@ -27,14 +27,14 @@ const CONTENT: Record<
     title: "今天看完啦",
     desc: "今天的动画时间用完啦，明天再来吧",
     btn: "好的",
-    bubble: "#EDE9FF",
+    bubble: "#EFEDFF",
   },
   done: {
     emoji: "🎉",
     title: "看完啦！",
     desc: "真棒！这个动画片看完啦",
     btn: "回首页",
-    bubble: "#E6F8EE",
+    bubble: "#E8F7EE",
   },
 };
 
@@ -55,12 +55,12 @@ export default function EndView({ type }: { type: string }) {
         <h1 className="mt-6 text-[28px] sm:text-[32px] font-bold leading-[1.25] text-[#263238]">
           {c.title}
         </h1>
-        <p className="mt-3 text-[17px] sm:text-[18px] leading-relaxed text-[#5B6470]">
+        <p className="mt-3 text-[17px] sm:text-[18px] leading-relaxed text-[#52606D]">
           {c.desc}
         </p>
-        <div className="mt-4 inline-flex items-center gap-2 px-4 py-2 rounded-[14px] bg-[#F7F3EA] text-[14px] sm:text-[15px] font-semibold text-[#5B6470]">
+        <div className="mt-4 inline-flex items-center gap-2 px-4 py-2 rounded-[14px] bg-[#FFFDF9] text-[14px] sm:text-[15px] font-semibold text-[#52606D]">
           <span>今天已看 {Math.floor(dailyUsedSec / 60)} 分钟</span>
-          <span className="text-[#9AA3AF]">·</span>
+          <span className="text-[#647283]">·</span>
           <span>还能看 {remainMin} 分钟</span>
         </div>
         <Link href="/" className="k-btn k-btn-primary k-btn-lg k-btn-block mt-8">

@@ -11,9 +11,10 @@ import { Cover } from "@/components/Cover";
 
 // 分区标签配色（辅助色，浅底深字保证对比度）
 const ZONE_COLOR: Record<Zone, string> = {
-  启蒙: "#2E8B62",
-  探索: "#2F80ED",
-  进阶: "#6A5AE0",
+  启蒙: "#247A55",
+  探索: "#1F6CC9",
+  进阶: "#5B4BC4",
+  成长: "#B45309",
 };
 
 export default function HomePage() {
@@ -68,40 +69,21 @@ export default function HomePage() {
     ? activeCat
     : visibleCats[0]?.id;
   const collections = visibleCollections.filter((c) => c.cat.includes(currentCat));
-  const active = CATEGORIES.find((c) => c.id === currentCat);
 
   const remainMin = Math.ceil(remainDailySec / 60);
-  const pct = Math.min(100, Math.round((dailyUsedSec / dailyLimitSec) * 100));
+  const pct = dailyLimitSec > 0 ? Math.min(100, Math.round((dailyUsedSec / dailyLimitSec) * 100)) : 0;
 
   return (
     <main className="kid-shell bg-[#FFF9F0] text-[#263238]">
       <div className="mx-auto w-full max-w-[1280px] h-full flex flex-col px-4 sm:px-6 pt-3 sm:pt-4 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
-        {/* 固定顶栏：标题 + 家长中心入口 */}
-        <header className="shrink-0 flex items-center justify-between gap-3">
-          <div className="min-w-0">
-            <p className="text-[14px] font-semibold text-[#9AA3AF]">宝宝专属动画</p>
-            <h1 className="text-[26px] sm:text-[30px] font-bold leading-tight text-[#263238]">
-              宝宝动画
-            </h1>
-          </div>
-          <Link
-            href="/settings"
-            className="k-btn k-btn-outline k-btn-sm shrink-0 !px-4"
-            aria-label="进入家长中心"
-          >
-            <span aria-hidden>🔒</span>
-            <span>家长中心</span>
-          </Link>
-        </header>
-
-        {/* 固定状态卡 */}
-        <section className="shrink-0 kid-card mt-3 px-4 py-3 sm:px-5 sm:py-4">
+        {/* 固定状态卡：家长中心入口以 48×48 图标置于卡片右上角 */}
+        <section className="shrink-0 kid-card px-4 py-3 sm:px-5 sm:py-4">
           <div className="flex flex-col gap-3 lg:flex-row lg:items-center">
             <div className="flex items-center gap-3 lg:flex-1 min-w-0">
-              <div className="w-14 h-14 rounded-full bg-[#E8F3FF] flex items-center justify-center text-[30px] shrink-0">
+              <div className="w-12 h-12 rounded-full bg-[#E6F2FF] flex items-center justify-center text-[26px] shrink-0">
                 👶
               </div>
-              <div className="min-w-0">
+              <div className="min-w-0 flex-1">
                 <div className="text-[20px] font-semibold leading-tight text-[#263238] truncate">
                   宝宝 · {age.years}岁{age.months}个月
                 </div>
@@ -112,16 +94,23 @@ export default function HomePage() {
                   >
                     {zone}档
                   </span>
-                  <span className="text-[14px] font-semibold text-[#5B6470]">
+                  <span className="text-[14px] font-semibold text-[#52606D]">
                     今天已看 {Math.floor(dailyUsedSec / 60)} 分钟
                   </span>
                 </div>
               </div>
+              <Link
+                href="/settings"
+                className="k-icon-48 bg-[#FFF4E5] hover:bg-[#FFE4C4] text-[18px]"
+                aria-label="进入家长中心"
+              >
+                🔒
+              </Link>
             </div>
             <div className="lg:flex-[1.2] min-w-0">
-              <div className="flex items-center justify-between text-[14px] sm:text-[15px] font-semibold text-[#5B6470]">
+              <div className="flex items-center justify-between text-[14px] sm:text-[15px] font-semibold text-[#52606D]">
                 <span>今日观看进度</span>
-                <span className={dailyLocked ? "text-[#5B6470]" : "text-[#2F80ED]"}>
+                <span className={dailyLocked ? "text-[#52606D]" : "text-[#1F6CC9]"}>
                   {dailyLocked ? "今天看完啦" : `还能看 ${remainMin} 分钟`}
                 </span>
               </div>
@@ -133,8 +122,8 @@ export default function HomePage() {
         </section>
 
         {newDayNotice && (
-          <div className="shrink-0 kid-card mt-2 px-4 py-2.5 flex items-center gap-3 bg-[#EAF8F0]">
-            <span className="w-9 h-9 rounded-full bg-white flex items-center justify-center text-[20px] shrink-0">
+          <div className="shrink-0 kid-card mt-2 px-4 py-2.5 flex items-center gap-3 bg-[#E8F7EE]">
+            <span className="w-12 h-12 rounded-full bg-white flex items-center justify-center text-[20px] shrink-0">
               🌅
             </span>
             <span className="flex-1 text-[15px] font-semibold text-[#2E7D55]">
@@ -142,7 +131,7 @@ export default function HomePage() {
             </span>
             <button
               onClick={dismissNewDay}
-              className="w-11 h-11 rounded-full text-[#2E7D55] hover:bg-white/70 flex items-center justify-center text-lg shrink-0"
+              className="k-icon-48 text-[#2E7D55] hover:bg-white/70 text-lg"
               aria-label="关闭提示"
             >
               ✕
@@ -151,7 +140,7 @@ export default function HomePage() {
         )}
 
         {dailyLocked && (
-          <div className="shrink-0 kid-card mt-2 px-4 py-2.5 flex items-center gap-2 bg-[#EAF8F0]">
+          <div className="shrink-0 kid-card mt-2 px-4 py-2.5 flex items-center gap-2 bg-[#E8F7EE]">
             <span className="text-[18px]">🌙</span>
             <span className="text-[14px] font-semibold text-[#2E7D55]">
               今天的动画时间用完啦，明天再来吧
@@ -174,8 +163,8 @@ export default function HomePage() {
                     onClick={() => setActiveCat(c.id)}
                     className={`k-press h-12 px-4 rounded-[16px] flex items-center gap-2 border-2 text-[16px] font-semibold whitespace-nowrap transition-colors ${
                       on
-                        ? "bg-[#E8F3FF] border-[#4DA8FF] text-[#2F80ED]"
-                        : "bg-white border-transparent text-[#5B6470] shadow-[0_2px_10px_rgba(38,50,56,0.06)]"
+                        ? "bg-[#E6F2FF] border-[#2D8AE8] text-[#1F6CC9]"
+                        : "bg-white border-transparent text-[#52606D] shadow-[0_2px_10px_rgba(38,50,56,0.06)]"
                     }`}
                     aria-pressed={on}
                   >
@@ -183,7 +172,7 @@ export default function HomePage() {
                     <span>{c.name}</span>
                     <span
                       className={`text-[13px] font-semibold ${
-                        on ? "text-[#2F80ED]/70" : "text-[#9AA3AF]"
+                        on ? "text-[#1F6CC9]/70" : "text-[#647283]"
                       }`}
                     >
                       {count}
@@ -195,33 +184,23 @@ export default function HomePage() {
           </nav>
         )}
 
-        {/* 固定分区标题 */}
-        <div className="shrink-0 mt-3 flex items-baseline justify-between gap-2">
-          <h2 className="text-[20px] sm:text-[22px] font-bold leading-tight text-[#263238]">
-            {active ? `${active.emoji} ${active.name}合集` : "全部合集"}
-          </h2>
-          <span className="text-[14px] font-semibold text-[#5B6470]">
-            共 {collections.length} 个合集
-          </span>
-        </div>
-
-        {/* 仅卡片列表内部滚动，卡片固定尺寸 */}
-        <div className="flex-1 min-h-0 overflow-y-auto no-scrollbar mt-3 pb-2">
+        {/* 仅卡片列表内部滚动，卡片固定尺寸；分类栏已包含分类与数量，不再重复分区标题 */}
+        <div className="flex-1 min-h-0 overflow-y-auto no-scrollbar mt-4 pb-2">
           {allCollections.length === 0 ? (
             <section className="kid-card kid-card-lg mx-auto max-w-2xl px-6 py-9 text-center animate-pop">
-              <div className="mx-auto w-20 h-20 rounded-full bg-[#E8F3FF] flex items-center justify-center text-[42px]">
+              <div className="mx-auto w-20 h-20 rounded-full bg-[#E6F2FF] flex items-center justify-center text-[42px]">
                 📭
               </div>
               <h3 className="mt-4 text-[22px] font-bold text-[#263238]">还没有可看的动画</h3>
-              <p className="mt-2 text-[15px] leading-relaxed text-[#5B6470]">
+              <p className="mt-2 text-[15px] leading-relaxed text-[#52606D]">
                 请前往管理后台新建合集、添加分集并上传视频，添加完成后这里会自动显示。
               </p>
               <div className="mt-5 flex flex-wrap items-center justify-center gap-2">
-                <span className="k-tag" style={{ background: "#FFF4D6", color: "#8A5A00" }}>① 新建合集</span>
-                <span className="text-[#9AA3AF] font-semibold">→</span>
-                <span className="k-tag" style={{ background: "#E8F3FF", color: "#2F80ED" }}>② 添加分集</span>
-                <span className="text-[#9AA3AF] font-semibold">→</span>
-                <span className="k-tag" style={{ background: "#E6F8EE", color: "#2E7D55" }}>③ 上传视频</span>
+                <span className="k-tag" style={{ background: "#FFF4D6", color: "#9A5B00" }}>① 新建合集</span>
+                <span className="text-[#647283] font-semibold">→</span>
+                <span className="k-tag" style={{ background: "#E6F2FF", color: "#1F6CC9" }}>② 添加分集</span>
+                <span className="text-[#647283] font-semibold">→</span>
+                <span className="k-tag" style={{ background: "#E8F7EE", color: "#2E7D55" }}>③ 上传视频</span>
               </div>
               <div className="mt-6 flex flex-col sm:flex-row items-stretch sm:items-center justify-center gap-3">
                 <button onClick={() => void refresh()} className="k-btn k-btn-primary">↻ 刷新内容</button>
@@ -243,7 +222,7 @@ export default function HomePage() {
                         router.push("/end?type=daily");
                       }
                     }}
-                    className={`kid-card kid-tile k-press ${dailyLocked ? "opacity-55 grayscale" : ""}`}
+                    className="kid-card kid-tile k-press"
                   >
                     <div className="kid-tile-cover">
                       <Cover
@@ -257,9 +236,41 @@ export default function HomePage() {
                           eps.length > 0 && totalSec > 0 ? fmtDuration(totalSec) : undefined
                         }
                       />
+                      {dailyLocked && (
+                        <span
+                          role="img"
+                          aria-label="今日观看时间已用完"
+                          className="absolute inset-0 flex items-center justify-center pointer-events-none"
+                        >
+                          <svg
+                            viewBox="0 0 56 56"
+                            className="w-14 h-14 drop-shadow-[0_3px_10px_rgba(38,50,56,0.22)]"
+                            aria-hidden="true"
+                          >
+                            <circle cx="28" cy="28" r="27" fill="#FFFFFF" />
+                            <circle
+                              cx="28"
+                              cy="28"
+                              r="20"
+                              fill="none"
+                              stroke="#D93934"
+                              strokeWidth="4"
+                            />
+                            <line
+                              x1="13.9"
+                              y1="42.1"
+                              x2="42.1"
+                              y2="13.9"
+                              stroke="#D93934"
+                              strokeWidth="4"
+                              strokeLinecap="round"
+                            />
+                          </svg>
+                        </span>
+                      )}
                     </div>
                     <div className="kid-tile-body">
-                      <h3 className="text-[16px] sm:text-[17px] font-bold leading-snug text-[#263238] line-clamp-2 text-center">
+                      <h3 className="text-[16px] font-semibold leading-[22px] text-[#263238] truncate text-left w-full">
                         {c.title}
                       </h3>
                     </div>
@@ -269,13 +280,13 @@ export default function HomePage() {
             </div>
           ) : (
             <div className="kid-card px-6 py-10 text-center">
-              <div className="mx-auto w-16 h-16 rounded-full bg-[#E8F3FF] flex items-center justify-center text-[32px]">
+              <div className="mx-auto w-16 h-16 rounded-full bg-[#E6F2FF] flex items-center justify-center text-[32px]">
                 ☁️
               </div>
               <p className="mt-3 text-[18px] font-semibold text-[#263238]">
                 当前分类还没有可看的合集
               </p>
-              <p className="mt-1 text-[14px] text-[#5B6470]">
+              <p className="mt-1 text-[14px] text-[#52606D]">
                 换个分类看看，或在管理后台添加适合宝宝的动画
               </p>
             </div>

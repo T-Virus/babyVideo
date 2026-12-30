@@ -14,13 +14,37 @@ object Core {
     const val HARD_DAILY_CAP_SEC = 60 * 60
     const val MIN_DAILY_LIMIT_SEC = 5 * 60
 
+    val ZONE_ORDER: List<String> = listOf("启蒙", "探索", "进阶", "成长")
+
     val ZONE_RULES: Map<String, ZoneRule> = mapOf(
         "启蒙" to ZoneRule(onceSec = 10 * 60, dailySec = 20 * 60),
         "探索" to ZoneRule(onceSec = 15 * 60, dailySec = 30 * 60),
         "进阶" to ZoneRule(onceSec = 20 * 60, dailySec = 45 * 60),
+        "成长" to ZoneRule(onceSec = 25 * 60, dailySec = 60 * 60),
+    )
+
+    // 分区对应的固定月龄区间（maxAge = 0 表示不限上限）
+    val ZONE_AGE_RANGES: Map<String, Pair<Int, Int>> = mapOf(
+        "启蒙" to (0 to 35),
+        "探索" to (36 to 47),
+        "进阶" to (48 to 59),
+        "成长" to (60 to 0),
     )
 
     fun ruleOf(zone: String): ZoneRule = ZONE_RULES[zone] ?: ZONE_RULES.getValue("启蒙")
+
+    /** 适用规则由所选分区自动派生 */
+    fun ageRangeOfZones(zones: List<String>): Pair<Int, Int> {
+        val valid = zones.filter { it in ZONE_AGE_RANGES }
+        if (valid.isEmpty()) return 0 to 0
+        val minAge = valid.minOf { ZONE_AGE_RANGES.getValue(it).first }
+        val maxAge = if (valid.any { ZONE_AGE_RANGES.getValue(it).second == 0 }) {
+            0
+        } else {
+            valid.maxOf { ZONE_AGE_RANGES.getValue(it).second }
+        }
+        return minAge to maxAge
+    }
 
     /** 年龄计算：2/29 生日按 2/28 满岁；生日未到不提前进档 */
     fun computeAge(birth: String, today: Calendar = Calendar.getInstance()): Age {
@@ -37,11 +61,12 @@ object Core {
         return Age(months / 12, months % 12)
     }
 
-    /** ≤2 岁启蒙 / 3 岁探索 / ≥4 岁进阶 */
+    /** ≤2 岁启蒙 / 3 岁探索 / 4 岁进阶 / ≥5 岁成长 */
     fun zoneOf(age: Age): String = when {
         age.years <= 2 -> "启蒙"
         age.years == 3 -> "探索"
-        else -> "进阶"
+        age.years == 4 -> "进阶"
+        else -> "成长"
     }
 
     /** 每日上限钳制：[5, 60] 分钟 */
@@ -145,4 +170,22 @@ fun fmtDuration(sec: Int): String {
     val m = sec / 60
     val r = sec % 60
     return if (r > 0) "${m}分${r}秒" else "${m}分钟"
+}
+
+/** 选集分段：每 10 集一组，标签按真实集号生成（1~10、11~20……），三端统一 */
+const val EPISODE_TAB_SIZE = 10
+
+data class EpisodeRange<T>(val label: String, val from: Int, val to: Int, val items: List<T>)
+
+fun <T> episodeRanges(eps: List<T>, noOf: (T) -> Int): List<EpisodeRange<T>> {
+    return eps.sortedBy(noOf).chunked(EPISODE_TAB_SIZE).map { items ->
+        val from = noOf(items.first())
+        val to = noOf(items.last())
+        EpisodeRange("$from~$to", from, to, items)
+    }
+}
+
+fun <T> episodeRangeIndex(ranges: List<EpisodeRange<T>>, no: Int): Int {
+    val idx = ranges.indexOfFirst { it.from <= no && no <= it.to }
+    return if (idx >= 0) idx else 0
 }

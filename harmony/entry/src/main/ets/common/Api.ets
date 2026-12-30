@@ -38,6 +38,7 @@ interface ParentAuthBody {
   action: string;
   pin?: string;
   newPin?: string;
+  adminKey?: string;
 }
 
 export interface ParentAuthStatus {
@@ -148,12 +149,13 @@ export class BabyApi {
     return env.data;
   }
 
-  /** 访问密码设置 / 解锁 / 修改，返回家长门禁令牌 */
+  /** 访问密码设置 / 解锁 / 修改 / 凭后台授权密钥重设，返回家长门禁令牌 */
   static async parentAuth(
     base: string,
     action: string,
     pin: string = '',
-    newPin: string = ''
+    newPin: string = '',
+    adminKey: string = ''
   ): Promise<string> {
     const body: ParentAuthBody = { action: action };
     if (pin.length > 0) {
@@ -161,6 +163,9 @@ export class BabyApi {
     }
     if (newPin.length > 0) {
       body.newPin = newPin;
+    }
+    if (adminKey.length > 0) {
+      body.adminKey = adminKey;
     }
     const text: string = await send(
       base + '/api/parent-auth',

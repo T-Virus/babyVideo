@@ -4,7 +4,7 @@
 // cover 字段为空时使用默认封面
 // ============================================================
 
-import type { Zone, Pace, Category } from "@/lib/core";
+import { ZONE_ORDER, type Zone, type Pace, type Category } from "@/lib/core";
 
 export type { Zone, Pace };
 
@@ -99,18 +99,18 @@ export function videoSourceText(
 }
 
 // 分类固定顺序：习惯→情绪→数理→语言→科普→艺术→安抚
-// 配色取设计规范辅助色，保证浅底标签对比度
+// 低饱和婴幼儿马卡龙色 + 深色文字，浅底标签对比度 ≥4.5:1
 export const CATEGORIES: Category[] = [
-  { id: "habit", name: "习惯", emoji: "🧸", color: "#FF8A65" },
-  { id: "emotion", name: "情绪", emoji: "😊", color: "#8B7BFF" },
-  { id: "math", name: "数理", emoji: "🔢", color: "#4DA8FF" },
-  { id: "language", name: "语言", emoji: "🗣️", color: "#3FAE74" },
-  { id: "science", name: "科普", emoji: "🔬", color: "#2F80ED" },
-  { id: "art", name: "艺术", emoji: "🎨", color: "#E09A12" },
-  { id: "soothe", name: "安抚", emoji: "🌙", color: "#7B6CF0" },
+  { id: "habit", name: "习惯", emoji: "🧸", color: "#B44824" },
+  { id: "emotion", name: "情绪", emoji: "😊", color: "#6654C7" },
+  { id: "math", name: "数理", emoji: "🔢", color: "#1F6CC9" },
+  { id: "language", name: "语言", emoji: "🗣️", color: "#247A55" },
+  { id: "science", name: "科普", emoji: "🔬", color: "#1F6CC9" },
+  { id: "art", name: "艺术", emoji: "🎨", color: "#946300" },
+  { id: "soothe", name: "安抚", emoji: "🌙", color: "#5B4BC4" },
 ];
 
-export const ZONE_ORDER: Zone[] = ["启蒙", "探索", "进阶"];
+export { ZONE_ORDER };
 
 export function getCategory(id: string): Category | undefined {
   return CATEGORIES.find((c) => c.id === id);

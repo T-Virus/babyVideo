@@ -66,20 +66,20 @@ export default function BirthdayView({ from }: { from: string }) {
               ←
             </Link>
           )}
-          <div className="w-14 h-14 rounded-full bg-[#E8F3FF] flex items-center justify-center text-[30px] shrink-0">
+          <div className="w-12 h-12 rounded-full bg-[#E6F2FF] flex items-center justify-center text-[26px] shrink-0">
             👶
           </div>
           <div className="min-w-0">
-            <p className="text-[14px] font-semibold text-[#9AA3AF]">
+            <p className="text-[14px] font-semibold text-[#647283]">
               {onboarding ? "欢迎来到宝宝动画" : "家长中心"}
             </p>
             <h1 className="text-[24px] sm:text-[28px] font-bold leading-tight text-[#263238]">
-              宝宝的生日是哪天？
+              宝宝的生日
             </h1>
           </div>
         </div>
 
-        <p className="mt-4 text-[16px] sm:text-[18px] leading-relaxed text-[#5B6470]">
+        <p className="mt-4 text-[16px] sm:text-[18px] leading-relaxed text-[#52606D]">
           只需填写出生年月日，就能看到适合当前年龄的动画啦
         </p>
 
@@ -90,7 +90,7 @@ export default function BirthdayView({ from }: { from: string }) {
         </div>
 
         {err && (
-          <p className="mt-4 flex items-start gap-2 rounded-[16px] bg-[#FFF0F0] px-4 py-3 text-[15px] font-semibold text-[#C94A4A]">
+          <p className="mt-4 flex items-start gap-2 rounded-[16px] bg-[#FFF0F0] px-4 py-3 text-[15px] font-semibold text-[#B83C3C]">
             <span aria-hidden>⚠️</span>
             <span>{err}</span>
           </p>
@@ -107,7 +107,7 @@ export default function BirthdayView({ from }: { from: string }) {
         {!onboarding && (
           <Link
             href="/settings"
-            className="mt-4 block text-center text-[15px] font-semibold text-[#5B6470] hover:text-[#2F80ED]"
+            className="mt-4 block text-center text-[15px] font-semibold text-[#52606D] hover:text-[#1F6CC9]"
           >
             返回家长中心
           </Link>
@@ -130,7 +130,7 @@ function Picker({
 }) {
   return (
     <label className="flex flex-col items-center gap-2">
-      <span className="text-[15px] font-semibold text-[#5B6470]">{label}</span>
+      <span className="text-[15px] font-semibold text-[#52606D]">{label}</span>
       <div className="relative">
         <select
           value={value}
@@ -143,7 +143,7 @@ function Picker({
             </option>
           ))}
         </select>
-        <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-[14px] text-[#2F80ED]">
+        <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-[14px] text-[#1F6CC9]">
           ▾
         </span>
       </div>

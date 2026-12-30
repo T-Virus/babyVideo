@@ -22,6 +22,14 @@ data class ResumeTarget(
     val reason: String, // continue | next | start | rewatch
 )
 
+data class LastPlayed(
+    val episodeId: String,
+    val no: Int,
+    val posSec: Int,
+    val durationSec: Int,
+    val updatedAt: Long,
+)
+
 class WatchProgress(private val prefs: Prefs) {
 
     var autoNext: Boolean
@@ -69,6 +77,15 @@ class WatchProgress(private val prefs: Prefs) {
         val idx = ordered.indexOfFirst { it.id == currentId }
         if (idx < 0) return null
         return ordered.getOrNull(idx + 1)
+    }
+
+    /** 合集最近一次播放的分集与进度（用于信息卡上「上次播放」回显） */
+    fun lastPlayed(collectionId: String, eps: List<EpisodeItem>): LastPlayed? {
+        val ordered = playable(eps.filter { it.collectionId == collectionId })
+        val map = readMap()
+        val best = ordered.mapNotNull { ep -> map[ep.id]?.let { ep to it } }
+            .maxByOrNull { it.second.updatedAt }
+        return best?.let { (ep, e) -> LastPlayed(ep.id, ep.no, e.posSec, e.durationSec, e.updatedAt) }
     }
 
     /** 合集「继续观看」目标：未完成续播 → 已看完推下一集 → 从头开始 */

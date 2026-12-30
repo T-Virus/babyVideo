@@ -30,9 +30,8 @@ const ZONE_COLOR: Record<Zone, string> = {
   启蒙: "#2E8B62",
   探索: "#2F80ED",
   进阶: "#6A5AE0",
+  成长: "#B45309",
 };
-
-type BindFilter = "all" | "bound" | "pending";
 
 type ConfirmState = {
   title: string;
@@ -70,6 +69,212 @@ function Checkbox({
   );
 }
 
+function HeaderMenu({
+  onParentPin,
+  onLogout,
+}: {
+  onParentPin: () => void;
+  onLogout: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [pos, setPos] = useState({ top: 0, right: 0 });
+  const [dailyUsedSec, setDailyUsedSec] = useState<number | null>(null);
+  const [confirmReset, setConfirmReset] = useState(false);
+  const [resetting, setResetting] = useState(false);
+  const [resetHint, setResetHint] = useState("");
+  const btnRef = useRef<HTMLButtonElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    setConfirmReset(false);
+    setResetHint("");
+    void apiRequest<{ dailyUsedSec: number }>("/api/settings", { cache: "no-store" })
+      .then((s) => setDailyUsedSec(s.dailyUsedSec))
+      .catch(() => setDailyUsedSec(null));
+  }, [open]);
+
+  const doResetDaily = async () => {
+    setResetting(true);
+    setResetHint("");
+    try {
+      const s = await apiRequest<{ dailyUsedSec: number }>(
+        "/api/settings",
+        apiJson("PATCH", { resetDailyUsage: true })
+      );
+      setDailyUsedSec(s.dailyUsedSec);
+      setConfirmReset(false);
+      setResetHint("✓ 今日时长已重置");
+    } catch {
+      setResetHint("⚠️ 重置失败，请重试");
+    } finally {
+      setResetting(false);
+    }
+  };
+
+  const syncPos = () => {
+    const r = btnRef.current?.getBoundingClientRect();
+    if (r) setPos({ top: r.bottom + 8, right: Math.max(8, window.innerWidth - r.right) });
+  };
+
+  useEffect(() => {
+    if (!open) return;
+    const onPointerDown = (e: Event) => {
+      const t = e.target as Node;
+      if (btnRef.current?.contains(t) || menuRef.current?.contains(t)) return;
+      setOpen(false);
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOpen(false);
+    };
+    document.addEventListener("mousedown", onPointerDown);
+    document.addEventListener("touchstart", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    window.addEventListener("resize", syncPos);
+    window.addEventListener("scroll", syncPos, true);
+    return () => {
+      document.removeEventListener("mousedown", onPointerDown);
+      document.removeEventListener("touchstart", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("resize", syncPos);
+      window.removeEventListener("scroll", syncPos, true);
+    };
+  }, [open]);
+
+  const itemCls =
+    "flex items-center gap-2 px-2.5 py-2 rounded-xl text-xs font-bold transition whitespace-nowrap";
+
+  return (
+    <div className="ml-auto shrink-0 relative">
+      <button
+        ref={btnRef}
+        type="button"
+        aria-label="更多入口"
+        aria-expanded={open}
+        aria-haspopup="menu"
+        onClick={() => {
+          if (!open) syncPos();
+          setOpen((v) => !v);
+        }}
+        className={`h-9 w-9 rounded-xl border flex items-center justify-center transition ${
+          open
+            ? "bg-orange-50 border-orange-200 text-orange-500"
+            : "border-slate-200 text-slate-500 hover:bg-slate-50 hover:text-slate-700"
+        }`}
+      >
+        <svg viewBox="0 0 24 24" className="w-5 h-5" fill="currentColor" aria-hidden="true">
+          <circle cx="5" cy="12" r="1.8" />
+          <circle cx="12" cy="12" r="1.8" />
+          <circle cx="19" cy="12" r="1.8" />
+        </svg>
+      </button>
+      {open && (
+        <div
+          ref={menuRef}
+          role="menu"
+          style={{ top: pos.top, right: pos.right }}
+          className="fixed z-50 w-44 bg-white rounded-2xl border border-slate-200/90 shadow-[0_12px_32px_rgba(15,23,42,0.14)] p-1.5 animate-fade"
+        >
+          <div className="flex items-center gap-1.5 px-2.5 py-2 text-[11px] font-bold text-emerald-600 whitespace-nowrap">
+            <span>🔑</span>
+            <span>后台已授权</span>
+          </div>
+          <div className="h-px bg-slate-100 my-1" />
+          <Link
+            role="menuitem"
+            href="/download"
+            target="_blank"
+            onClick={() => setOpen(false)}
+            className={`${itemCls} text-slate-600 hover:bg-slate-50`}
+          >
+            <span>📲</span>
+            <span>下载页</span>
+          </Link>
+          <Link
+            role="menuitem"
+            href="/"
+            onClick={() => setOpen(false)}
+            className={`${itemCls} text-slate-600 hover:bg-slate-50`}
+          >
+            <span>←</span>
+            <span>儿童端</span>
+          </Link>
+          <div className="h-px bg-slate-100 my-1" />
+          <div className="px-2.5 py-1.5 text-[11px] font-semibold text-slate-400 whitespace-nowrap">
+            今日已看{" "}
+            {dailyUsedSec === null ? "…" : `${Math.floor(dailyUsedSec / 60)} 分钟`}
+          </div>
+          {confirmReset ? (
+            <div className="px-2 py-1.5 space-y-1.5">
+              <div className="text-[11px] font-bold text-slate-600">确定清零今日观看时长？</div>
+              <div className="flex gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setConfirmReset(false)}
+                  className="flex-1 h-7 rounded-lg bg-slate-100 text-[11px] font-bold text-slate-500 hover:bg-slate-200"
+                >
+                  取消
+                </button>
+                <button
+                  type="button"
+                  disabled={resetting}
+                  onClick={() => void doResetDaily()}
+                  className="flex-1 h-7 rounded-lg bg-orange-500 text-[11px] font-bold text-white hover:bg-orange-600 disabled:opacity-50"
+                >
+                  {resetting ? "重置中…" : "确认重置"}
+                </button>
+              </div>
+            </div>
+          ) : (
+            <button
+              role="menuitem"
+              type="button"
+              onClick={() => {
+                setResetHint("");
+                setConfirmReset(true);
+              }}
+              className={`${itemCls} w-full text-left text-slate-600 hover:bg-slate-50`}
+            >
+              <span>🔄</span>
+              <span>重置今日时长</span>
+            </button>
+          )}
+          {resetHint && (
+            <div className="px-2.5 py-1 text-[11px] font-bold text-emerald-600">
+              {resetHint}
+            </div>
+          )}
+          <div className="h-px bg-slate-100 my-1" />
+          <button
+            role="menuitem"
+            type="button"
+            onClick={() => {
+              setOpen(false);
+              onParentPin();
+            }}
+            className={`${itemCls} w-full text-left text-slate-600 hover:bg-slate-50`}
+          >
+            <span>🔑</span>
+            <span>访问密码</span>
+          </button>
+          <button
+            role="menuitem"
+            type="button"
+            onClick={() => {
+              setOpen(false);
+              onLogout();
+            }}
+            className={`${itemCls} w-full text-left text-rose-500 hover:bg-rose-50`}
+          >
+            <span>🚪</span>
+            <span>退出</span>
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function AdminConsole() {
   const {
     collections,
@@ -94,7 +299,6 @@ function AdminConsole() {
   const [tab, setTab] = useState<"collections" | "episodes">("collections");
   const [q, setQ] = useState("");
   const [collectionFilter, setCollectionFilter] = useState<string>("all");
-  const [bindFilter, setBindFilter] = useState<BindFilter>("all");
   const [colForm, setColForm] = useState<{
     open: boolean;
     initial?: Collection | null;
@@ -194,8 +398,6 @@ function AdminConsole() {
         if (collectionFilter !== "all" && e.collectionId !== collectionFilter)
           return false;
         const canPlay = Boolean(e.file && e.playable);
-        if (bindFilter === "bound" && !canPlay) return false;
-        if (bindFilter === "pending" && canPlay) return false;
         if (tokens.length === 0) return true;
         return hit(
           [
@@ -213,7 +415,7 @@ function AdminConsole() {
         );
       }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [activeCat, bindFilter, collectionFilter, collections, episodes, q]
+    [activeCat, collectionFilter, collections, episodes, q]
   );
 
   const filtered = tab === "collections" ? visibleCollections : visibleEpisodes;
@@ -224,16 +426,13 @@ function AdminConsole() {
     pageItems.length > 0 && pageItems.every((it) => selectedIds.has(it.id));
   const pageSomeSelected = pageItems.some((it) => selectedIds.has(it.id));
   const hasFilter =
-    q.trim() !== "" ||
-    activeCat !== "all" ||
-    collectionFilter !== "all" ||
-    bindFilter !== "all";
+    q.trim() !== "" || activeCat !== "all" || collectionFilter !== "all";
 
   // 切换视图、筛选条件或每页条数时回到第一页并清空勾选，避免误删隐藏条目
   useEffect(() => {
     setPage(1);
     setSelectedIds(new Set());
-  }, [tab, q, activeCat, collectionFilter, bindFilter, pageSize]);
+  }, [tab, q, activeCat, collectionFilter, pageSize]);
 
   useEffect(() => {
     if (page > totalPages) setPage(totalPages);
@@ -292,12 +491,10 @@ function AdminConsole() {
     setQ("");
     setActiveCat("all");
     setCollectionFilter("all");
-    setBindFilter("all");
   };
 
   const switchTab = (next: "collections" | "episodes") => {
     setTab(next);
-    if (next === "collections") setBindFilter("all");
   };
 
   const openAddEpisode = (collectionId?: string) => {
@@ -399,41 +596,10 @@ function AdminConsole() {
           </button>
         </div>
 
-        <div className="ml-auto flex items-center gap-1.5 sm:gap-2 shrink-0">
-          <Link
-            href="/download"
-            target="_blank"
-            className="h-9 px-2.5 sm:px-3 rounded-xl border border-slate-200 text-[11px] sm:text-xs font-bold text-slate-500 hover:bg-slate-50 transition inline-flex items-center whitespace-nowrap"
-            title="打开公开下载页"
-          >
-            📲 下载页
-          </Link>
-          <Link
-            href="/"
-            className="h-9 px-2.5 sm:px-3 rounded-xl border border-slate-200 text-[11px] sm:text-xs font-bold text-slate-500 hover:bg-slate-50 transition inline-flex items-center whitespace-nowrap"
-          >
-            ← 儿童端
-          </Link>
-          {/* 后台授权（原顶部暗条内容移至头部右侧，替换恢复演示数据位置） */}
-          <span className="h-5 w-px bg-slate-200 mx-0.5 hidden sm:block" />
-          <span className="hidden xl:inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-emerald-50 text-emerald-600 text-[11px] font-bold whitespace-nowrap">
-            🔑 后台已授权
-          </span>
-          <button
-            onClick={() => setShowParentPin(true)}
-            className="h-9 px-2.5 rounded-xl text-[11px] sm:text-xs font-bold text-slate-500 hover:bg-slate-100 transition whitespace-nowrap"
-            title="设置或重设家长中心密码"
-          >
-            访问密码
-          </button>
-          <button
-            onClick={() => void logout()}
-            className="h-9 px-2.5 rounded-xl text-[11px] sm:text-xs font-bold text-slate-400 hover:text-rose-500 hover:bg-rose-50 transition whitespace-nowrap"
-            title="退出后台授权"
-          >
-            退出
-          </button>
-        </div>
+        <HeaderMenu
+          onParentPin={() => setShowParentPin(true)}
+          onLogout={() => void logout()}
+        />
       </header>
 
       {/* 主体：窄屏横向分类 chips + 内容全宽；桌面左侧分类固定 + 右侧内容自适应高度、内部滚动 */}
@@ -541,8 +707,26 @@ function AdminConsole() {
                   </div>
                 </div>
 
-                {/* 筛选条 */}
+                {/* 筛选条：合集筛选在搜索框左侧，无绑定状态筛选 */}
                 <div className="flex flex-wrap items-center gap-2 rounded-xl bg-slate-50/80 border border-slate-100 p-2">
+                  {/* 合集下拉筛选 */}
+                  <SelectMenu
+                    value={collectionFilter}
+                    onChange={(v) => {
+                      setCollectionFilter(v);
+                      const target = collections.find((c) => c.id === v);
+                      if (target && activeCat !== "all" && !target.cat.includes(activeCat)) {
+                        setActiveCat("all");
+                      }
+                    }}
+                    options={collectionOptions}
+                    placeholder="全部合集"
+                    icon="📂"
+                    ariaLabel="按合集筛选"
+                    minWidth={240}
+                    className="h-9 px-3 rounded-xl border border-slate-200 bg-white text-xs font-bold text-slate-600 hover:border-blue-300 min-w-[140px] max-w-[220px]"
+                  />
+
                   <div className="relative flex-1 min-w-[180px] sm:min-w-[220px]">
                     <span className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-sm pointer-events-none">
                       🔍
@@ -575,39 +759,6 @@ function AdminConsole() {
                     )}
                   </div>
 
-                  {/* 合集下拉筛选 */}
-                  <SelectMenu
-                    value={collectionFilter}
-                    onChange={(v) => {
-                      setCollectionFilter(v);
-                      const target = collections.find((c) => c.id === v);
-                      if (target && activeCat !== "all" && !target.cat.includes(activeCat)) {
-                        setActiveCat("all");
-                      }
-                    }}
-                    options={collectionOptions}
-                    placeholder="全部合集"
-                    icon="📂"
-                    ariaLabel="按合集筛选"
-                    minWidth={240}
-                    className="h-9 px-3 rounded-xl border border-slate-200 bg-white text-xs font-bold text-slate-600 hover:border-blue-300 min-w-[140px] max-w-[220px]"
-                  />
-
-                  {/* 绑定状态筛选 */}
-                  {tab === "episodes" && (
-                    <SelectMenu
-                      value={bindFilter}
-                      onChange={(v) => setBindFilter(v as BindFilter)}
-                      ariaLabel="按绑定状态筛选"
-                      options={[
-                        { value: "all", label: "全部状态", dot: "#94a3b8" },
-                        { value: "bound", label: "已绑定", dot: "#10b981" },
-                        { value: "pending", label: "待绑定", dot: "#f59e0b" },
-                      ]}
-                      className="h-9 px-3 rounded-xl border border-slate-200 bg-white text-xs font-bold text-slate-600 hover:border-blue-300 min-w-[116px]"
-                    />
-                  )}
-
                   {hasFilter && (
                     <button
                       onClick={clearFilters}
@@ -632,9 +783,6 @@ function AdminConsole() {
                       {collections.find((c) => c.id === collectionFilter)?.title}
                       {"」"}
                     </>
-                  )}
-                  {tab === "episodes" && bindFilter !== "all" && (
-                    <> · {bindFilter === "bound" ? "已绑定" : "待绑定"}</>
                   )}
                   {q.trim() && <> · 关键词「{q.trim()}」</>}
                 </span>
@@ -893,6 +1041,7 @@ function AdminConsole() {
                                 >
                                   <Cover
                                     spec={coverOf(c, e)}
+                                    fallbackCover={c.cover}
                                     orientation={e.orientation || c.orientation}
                                     emojiSize="text-xl"
                                   />
@@ -1170,6 +1319,7 @@ function AdminConsole() {
                             >
                               <Cover
                                 spec={coverOf(c, e)}
+                                fallbackCover={c.cover}
                                 orientation={e.orientation || c.orientation}
                                 emojiSize="text-2xl"
                               />

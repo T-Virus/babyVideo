@@ -3,12 +3,14 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   CATEGORIES,
+  ZONE_ORDER,
   platformLabel,
   type Collection,
   type Orientation,
   type Pace,
   type Zone,
 } from "@/lib/data";
+import { ageRangeOfZones } from "@/lib/core";
 import {
   assignBulkImportNumbers,
   expandablePageFromItems,
@@ -27,7 +29,12 @@ import { Section, fieldCls, labelCls } from "@/components/admin-forms";
 import { Modal } from "@/components/modal";
 import { SelectMenu } from "@/components/select-menu";
 
-const ZONES: Zone[] = ["启蒙", "探索", "进阶"];
+const ZONE_AGE_HINT: Record<Zone, string> = {
+  启蒙: "0-2岁",
+  探索: "3岁",
+  进阶: "4岁",
+  成长: "5岁+",
+};
 const PACES: Pace[] = ["极慢", "慢", "正常"];
 
 const MODES: Array<{ id: BulkImportMode; emoji: string; label: string; desc: string }> = [
@@ -108,8 +115,6 @@ export function BulkImportModal({
   const [newTitle, setNewTitle] = useState("");
   const [cat, setCat] = useState(CATEGORIES[0].id);
   const [zones, setZones] = useState<Zone[]>(["启蒙", "探索"]);
-  const [minAge, setMinAge] = useState(12);
-  const [maxAge, setMaxAge] = useState(72);
   const [pace, setPace] = useState<Pace>("慢");
   const [orientation, setOrientation] = useState<Orientation>("landscape");
   const [resolveVideos, setResolveVideos] = useState(true);
@@ -470,8 +475,7 @@ export function BulkImportModal({
                 title: newTitle.trim(),
                 cat: [cat],
                 zones,
-                minAge,
-                maxAge,
+                ...ageRangeOfZones(zones),
                 pace,
                 orientation,
               },
@@ -1015,26 +1019,20 @@ export function BulkImportModal({
                           className={`${fieldCls} flex items-center justify-between`}
                         />
                       </div>
-                      <label>
-                        <span className={labelCls}>最小月龄</span>
-                        <input
-                          type="number"
-                          min={0}
-                          value={minAge}
-                          onChange={(e) => setMinAge(Number(e.target.value))}
-                          className={fieldCls}
-                        />
-                      </label>
-                      <label>
-                        <span className={labelCls}>最大月龄</span>
-                        <input
-                          type="number"
-                          min={0}
-                          value={maxAge}
-                          onChange={(e) => setMaxAge(Number(e.target.value))}
-                          className={fieldCls}
-                        />
-                      </label>
+                      <div>
+                        <span className={labelCls}>最小月龄（自动）</span>
+                        <div className={`${fieldCls} bg-slate-50 text-slate-600`}>
+                          {ageRangeOfZones(zones).minAge} 个月
+                        </div>
+                      </div>
+                      <div>
+                        <span className={labelCls}>最大月龄（自动）</span>
+                        <div className={`${fieldCls} bg-slate-50 text-slate-600`}>
+                          {ageRangeOfZones(zones).maxAge === 0
+                            ? "不限"
+                            : `${ageRangeOfZones(zones).maxAge} 个月`}
+                        </div>
+                      </div>
                       <div>
                         <span className={labelCls}>节奏</span>
                         <SelectMenu
@@ -1047,18 +1045,19 @@ export function BulkImportModal({
                       <div>
                         <span className={labelCls}>适用分区</span>
                         <div className="mt-2 flex gap-2">
-                          {ZONES.map((z) => (
+                          {ZONE_ORDER.map((z) => (
                             <button
                               key={z}
                               type="button"
                               onClick={() => toggleZone(z)}
-                              className={`h-9 px-4 rounded-xl text-xs font-bold transition ${
+                              className={`h-11 px-4 rounded-xl text-xs font-bold transition flex flex-col items-center justify-center leading-tight ${
                                 zones.includes(z)
                                   ? "bg-orange-500 text-white"
                                   : "bg-slate-100 text-slate-500 hover:bg-slate-200"
                               }`}
                             >
-                              {z}
+                              <span>{z}</span>
+                              <span className="text-[10px] font-medium opacity-85 whitespace-nowrap">{ZONE_AGE_HINT[z]}</span>
                             </button>
                           ))}
                         </div>

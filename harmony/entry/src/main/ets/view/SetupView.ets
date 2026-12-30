@@ -56,7 +56,7 @@ export struct SetupView {
   @Builder
   Banner(text: string) {
     Text(text)
-      .fontSize(15).fontWeight(600).fontColor('#C94A4A').lineHeight(22)
+      .fontSize(15).fontWeight(600).fontColor('#B83C3C').lineHeight(22)
       .width('100%').padding(14).backgroundColor('#FFF0F0').borderRadius(18).margin({ top: 14 })
   }
 
@@ -100,10 +100,10 @@ export struct SetupView {
             })
         } else {
           Column() {
-            Text('宝宝的生日是哪天？')
+            Text('宝宝的生日')
               .fontSize(20).fontWeight(600).fontColor(COLOR_INK)
               .width('100%').margin({ top: 2, bottom: 6 })
-            Text('格式 YYYY-MM-DD，用于计算年龄与分区（启蒙/探索/进阶）')
+            Text('格式 YYYY-MM-DD，用于计算年龄与分区（启蒙/探索/进阶/成长）')
               .fontSize(14).fontColor(COLOR_SUB).lineHeight(20).width('100%')
             Row({ space: 10 }) {
               this.DateField('年', this.year, (v: string) => { this.year = v; })

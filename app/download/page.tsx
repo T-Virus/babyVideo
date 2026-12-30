@@ -77,7 +77,7 @@ export default function DownloadPage() {
   };
 
   return (
-    <main className="min-h-[100dvh] bg-[#fdf7ef] text-slate-700">
+    <main className="min-h-[100dvh] bg-[#FFF9F0] text-slate-700">
       <div className="max-w-4xl mx-auto px-4 sm:px-6 py-8 sm:py-12">
         <header className="flex flex-col items-center text-center gap-2">
           <div className="w-16 h-16 rounded-3xl bg-gradient-to-br from-orange-400 to-amber-500 flex items-center justify-center text-3xl shadow-sm">

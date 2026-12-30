@@ -70,13 +70,13 @@ npm run start        # http://localhost:3000
 ### 宝宝端 0.2.0 三端统一界面与首启规范
 
 - **首启极简**：三端首次打开只需填写宝宝出生年月日（年/月/日），服务端地址固定 `http://47.96.161.5`（`Prefs.kt` / `Prefs.ets` `DEFAULT_BASE`，Web 同源），不再输入后台授权密钥。提交走 `POST /api/setup`（免授权，仅首次允许；`settings.birthday_set` 标记，重复调用返回 403，之后修改生日必须走 `/api/settings` 后台授权）。
-- **固定视口**：首页、合集详情、首启页整页不滚动（`100dvh` + `overflow: hidden`），顶栏、状态卡、分类 chips、分区标题固定，仅卡片列表区域内部滚动；卡片尺寸固定（0.2.2 起为封面 152dp/132dp + 信息 88dp/76dp，总高 240dp/208dp；此前为 156dp/128dp + 132dp/124dp，总高 288dp/252dp），标题与简介单行截断、标签单行不换行。
+- **固定视口**：首页、合集详情、首启页整页不滚动（`100dvh` + `overflow: hidden`），顶栏、状态卡、分类 chips、分区标题固定，仅卡片列表区域内部滚动；卡片尺寸固定（0.2.4 起为封面 152dp/132dp + 信息 52dp/48dp，总高 204dp/180dp；0.2.2 起为封面 152dp/132dp + 信息 88dp/76dp，总高 240dp/208dp；此前为 156dp/128dp + 132dp/124dp，总高 288dp/252dp），封面徽标与标题单行截断左对齐，不显示滚动条。
 - **统一配色与组件**：背景 `#FFF9F0`、卡片 `#FFFFFF`、主蓝 `#4DA8FF` / 深蓝 `#2F80ED`、主文字 `#263238`、次文字 `#5B6470`；卡片圆角 24、按钮圆角 20、标签圆角 12。
 - **统一播放页排版**：深色 `#141A21` 全屏壳；顶部栏 48px 返回按钮 + 合集/分集标题 + 横竖屏切换；居中 16:9 / 9:16 舞台（圆角 24）；底部 `#1E2730` 圆角控制面板（进度条 + 主播放按钮 + 选集 + 自动下一集/单次剩余/今日剩余状态胶囊），三端布局、字号、间距一致。
 
 ### 宝宝端 0.2.1 极简观感与全屏播放
 
-- **列表无滚动条**：首页卡片列表、合集选集列表、播放页选集弹窗均可滚动但不显示滚动条（Web 隐藏 `::-webkit-scrollbar`，Android Compose 默认无滚动条，HarmonyOS `scrollBar(BarState.Off)`）。
+- **列表无滚动条**：首页卡片列表、合集选集列表、播放页选集弹窗均可滚动但不显示滚动条（Web 隐藏 `::-webkit-scrollbar`，Android Compose 默认无滚动条，HarmonyOS `scrollBar(BarState.Off)`）；Web 端后扩展为全站统一隐藏滚动条（含管理后台），保留滚动能力但任何区域都不显示滚动条。
 - **去掉重复回显**：首页合集卡片只保留封面与标题，移除简介行与标签行；合集详情顶部信息卡封面铺满左侧整块容器（Web `aspect="auto"` + `!h-full`，Android `fixedHeight`，HarmonyOS `CoverTile.fixedHeight`），右侧移除标签行。
 - **默认全屏、纯图标控制**：进入播放页即沉浸全屏（Web 默认铺满视口并尝试原生全屏，Android 隐藏系统栏，HarmonyOS `setWindowLayoutFullScreen(true)` + `setWindowSystemBarEnable([])`），控制栏 3 秒后自动隐藏，轻点画面唤出；播放/暂停、选集、自动下一集（默认开启）、剩余时长、横竖屏、全屏全部改为纯图标，悬停（Web/HarmonyOS）或长按（Android）显示文字提示，不再展示时间数字与状态胶囊；轻点画面仅显隐控制栏，不会误暂停。Web 全屏容器补 `text-white`，移除图标按钮 `title` 避免浏览器原生提示与自定义提示重叠。
 
@@ -84,6 +84,16 @@ npm run start        # http://localhost:3000
 
 - **合集详情恢复简介**：三端合集详情信息卡右侧在标题与「共 X 集 · 时长」之间恢复最多 2 行简介（`collection.desc`，为空时回退「适合宝宝的动画合集」），卡片高度由 124/154dp 调整为 140/172dp，封面仍铺满左侧整块容器。
 - **首页卡片尺寸收紧**：因删减简介与标签后信息区留白过大，三端统一收紧卡片为封面 152/132dp + 信息 88/76dp（总高 240/208dp），标题改为顶部对齐、最多 2 行、字号 16/17sp(px)，封面占比更高、一屏可看到更多合集。
+
+### 宝宝端 0.2.6 简介内联「…展开」
+- **行业标准内联折叠**：取消另起一行的独立展开按钮，改为基于真实溢出检测按 2 行宽度截断文本后，在末尾内联「…展开」（蓝色文字链接，无边框/底色）；展开后在全文末尾内联「收起」。简介 2 行内完整显示时不渲染任何展开按钮。
+- **三端测量方式**：Web 用 canvas `measureText` + `ResizeObserver` 逐字符模拟 2 行排版；Android `ClickableText` + `onTextLayout.getLineEnd(1)` 计算截断点并预留尾部宽度；HarmonyOS `Text/Span` + `onAreaChange` 按字符加权宽度估算。切换合集时重置展开状态。
+
+### 宝宝端 0.2.5 合集详情简介展开/收起与高度自适应
+- **高度自适应、统计不挤压**：信息卡去掉固定高度，改为最小高度 140/172dp + 内容撑开，封面铺满整块高度（Android `CoverImage.fillHeight`、HarmonyOS `CoverTile.fillHeight` + `Flex` + `ItemAlign.Stretch`）；「共 X 集 · 时长」统计独占一行、单行省略，不再与简介/按钮互相挤压。涉及 Web `app/collection/[id]/page.tsx`、Android `ui/Screens.kt` / `Components.kt` / `Adaptive.kt`、HarmonyOS `view/CollectionView.ets` / `Adaptive.ets`。
+
+### 宝宝端 0.2.4 首页卡片左对齐单行省略
+- **去除信息区留白**：三端首页合集卡片标题改为左对齐单行 `ellipsis`（16 / 600），信息区高度由 88/76dp 收紧为 52/48dp，卡片总高由 240/208dp 收紧为 **204/180dp**，封面仍为 152/132dp；列表仍固定尺寸、内部滚动且隐藏滚动条。涉及 Web `app/globals.css`、`app/page.tsx`，Android `ui/Screens.kt`，HarmonyOS `view/HomeView.ets`。
 
 ### 宝宝端 0.2.3 输入框三端统一
 
@@ -158,7 +168,7 @@ $ANDROID_HOME/build-tools/35.0.0/apksigner verify --verbose --print-certs \
   android/app/build/outputs/apk/release/app-release.apk
 ```
 
-打包产物统一复制到 `dist/`（已忽略，不入库）：`dist/babyvideo-android-v0.2.3.apk`（Release 签名，versionCode=6 / versionName=0.2.3；上一版 `v0.2.2`、`v0.2.1`、`v0.2.0` 保留），可上传到后台「应用下载 → 安卓端 → 上传新版本」。
+打包产物统一复制到 `dist/`（已忽略，不入库）：`dist/babyvideo-android-v0.2.6.apk`（Release 签名，versionCode=9 / versionName=0.2.6；上一版 `v0.2.5`、`v0.2.4`、`v0.2.3`、`v0.2.2`、`v0.2.1`、`v0.2.0` 保留），可上传到后台「应用下载 → 安卓端 → 上传新版本」。
 
 ### 运行
 
@@ -167,7 +177,7 @@ $ANDROID_HOME/build-tools/35.0.0/apksigner verify --verbose --print-certs \
 
 ### 安装包与平板适配
 
-- 安装包：`android/app/build/outputs/apk/release/app-release.apk`（Release 签名，可直接侧载到平板/手机）；`dist/babyvideo-android-v0.2.3.apk` 为本次发布副本。构建产物与签名材料不入库；Debug 包 `app/build/outputs/apk/debug/app-debug.apk` 与 Release 签名不同，已装 Debug 包的设备需先卸载再装 Release 包。
+- 安装包：`android/app/build/outputs/apk/release/app-release.apk`（Release 签名，可直接侧载到平板/手机）；`dist/babyvideo-android-v0.2.6.apk` 为本次发布副本。构建产物与签名材料不入库；Debug 包 `app/build/outputs/apk/debug/app-debug.apk` 与 Release 签名不同，已装 Debug 包的设备需先卸载再装 Release 包。
 - 0.1.1 修复：`BabyApi` 的令牌/地址读取改走 `SharedPreferences`（`prefs.adminToken` / `prefs.parentToken`），不再在 `Dispatchers.IO` 后台线程读取 Compose `mutableStateOf`（会抛 `Reading a state that was created after the snapshot was taken...`，导致每次启动 `bootstrap` 失败、退回设置页重复输入服务端地址/生日/授权密钥）。Compose 状态仅用于界面展示。
 - 首启只需在引导页填写出生年月日（年/月/日），调用 `/api/setup` 免后台授权保存一次；服务端地址已固定 `http://47.96.161.5`，服务端不可达时展示「↻ 重试连接」。
 - 平板 / 横屏布局：内容区最大 1040dp 居中；宽度 ≥900dp 时首页合集自动 3 列、合集详情封面限高 280dp；播放页按可用区域等比缩放画面（`BoxWithConstraints` 计算宽高），横屏 / 竖屏下均不会遮挡顶栏与底部控制条。
@@ -231,7 +241,7 @@ node <...>/@ohos/hvigor/bin/hvigor.js --no-daemon --mode module -p product=defau
 ### 说明与待办
 
 - 播放页舞台通过 `onAreaChange` 测量可用区域，按 16:9 / 9:16 等比缩放画面并居中，避免横屏 / 平板下溢出顶栏与底部控制条；顶栏与控制区最大宽度 1040vp 居中。
-- 安装包：已改用本机 DevEco Studio 26 + HarmonyOS SDK（API 26）构建。调试签名经 File → Project Structure → Signing Configs 勾选 Automatically generate signature 生成（材料在 `~/.ohos/config/`，`material/` 为其加密缓存，均不入库），DevEco 命令行构建产出 `entry-default-signed.hap`；`dist/babyvideo-harmony-v0.2.3-signed.hap` 为本次发布副本（versionName 0.2.3 / versionCode 1000004）（`hap-sign-tool verify-app` 校验通过，证书链 Huawei CBG Root CA G2 → Developer Relations CA G2，profile type=debug）。仓库不提交任何构建产物与签名材料。
+- 安装包：已改用本机 DevEco Studio 26 + HarmonyOS SDK（API 26）构建。调试签名经 File → Project Structure → Signing Configs 勾选 Automatically generate signature 生成（材料在 `~/.ohos/config/`，`material/` 为其加密缓存，均不入库），DevEco 命令行构建产出 `entry-default-signed.hap`；`dist/babyvideo-harmony-v0.2.6-signed.hap` 为本次发布副本（versionName 0.2.6 / versionCode 1000007）（`hap-sign-tool verify-app` 校验通过，证书链 Huawei CBG Root CA G2 → Developer Relations CA G2，profile type=debug）。仓库不提交任何构建产物与签名材料。
 - 命令行构建（含签名）：`DEVECO_SDK_HOME=D:/Tools/hm/command-line-tools/sdk hvigorw.bat --no-daemon --mode module -p product=default -p buildMode=release assembleHap`（自动读取 `harmony/.sign/sign-config.json5` 完成 SignHap；校验签名需用该工具自带 JRE：`/d/Tools/hm/command-line-tools/tool/jre/bin/java.exe -jar .../hap-sign-tool.jar verify-app -inFile <hap> -outCertChain <chain.cer> -outProfile <profile.p7b>`）。
 - **调试签名限制**：自动生成的调试证书/Profile 有效期约 14 天（本次至 2027-01-12），到期需在 DevEco 重新生成签名并重新构建；调试 Profile 绑定设备 UDID（当前仅含本机模拟器），换设备安装需在 DevEco 连接该设备/模拟器重新生成 Profile 或在 AGC 添加 UDID。正式分发（不限设备、长期有效）需在 AGC 申请发布证书与 Profile 或上架应用市场。在线更新覆盖安装要求新旧包签名一致。
 - 真实播放使用 ArkUI 内置 `Video` 组件，通过 `onUpdate` 的时间回调做增量计时，`VideoController.setCurrentTime` 支持进度拖动与断点续播；播放完成自动下一集、错误重试保留断点位置、单次 / 每日到点跳结束页与 Android 对齐；服务端代理与直连均失败回退到纯净内嵌时切换为每秒模拟计时，观看时长仍正常累计并受上限约束。
@@ -240,3 +250,108 @@ node <...>/@ohos/hvigor/bin/hvigor.js --no-daemon --mode module -p product=defau
 - 尚未实现：屏幕常亮、后台自动暂停、完整横竖屏全屏切换，可参照 Android 端逐项补齐。
 - 家长中心访问密码与后台授权密钥已在引导页、设置页接入，与 Android/Web 共用同一套鉴权和 `shared/rule-vectors.tsv` 规则向量；宝宝端所有进入家长设置的入口均需访问密码解锁。
 - 在线更新：启动加载完成后自动读取自身 `versionCode`（`bundleManager.getBundleInfoForSelfSync`）并请求 `/api/app/version?platform=harmony&versionCode=...`，有新版本时弹出更新弹窗展示版本号、体积与更新说明；强制更新不可跳过重试。若管理员在发布记录中填写了「应用市场链接（`storeUrl`）」，点击「前往应用市场更新」直接拉起应用市场详情页（官方合规更新路径）；未填写时通过 `@ohos.request.downloadFile` 将 HAP 下载到应用沙箱 `filesDir/updates/babyvideo-<versionCode>.hap`，用 `@ohos.file.hash` 校验 SHA-256 后尝试通过 `ohos.want.action.viewData` + `application/vnd.harmony.hap` 拉起系统安装界面；若系统未提供对应安装入口，则在弹窗中提示安装包已下载完成并引导通过应用市场或管理员提供的安装方式完成更新。**注意**：HarmonyOS NEXT 系统安全策略禁止普通应用静默安装 HAP，应用内无法保证拉起系统安装器；正式分发请优先配置应用市场链接（`storeUrl`），或由用户用 `hdc install` 安装签名后的 HAP。仓库内仍保持未签名 HAP 的离线编译校验方式（见上方命令行编译校验）。
+
+### 宝宝端 0.2.7 播放页行业标准布局（三端统一）
+
+- **全屏黑底舞台**：移除原有的圆角视频卡片与底部独立圆角控制面板；视频/内嵌/封面直接铺满整个视口等比居中（`object-contain` / `ImageFit.Contain`），竖屏片源两侧黑边与背景融为一体，不再出现「画中画」盒子感。
+- **上下渐变悬浮控制层**：顶部 88px 从上到下透明渐变，返回 + 合集/分集标题 + 横竖屏切换；底部从下到上透明渐变，3 秒后自动隐藏、轻点画面唤出，控制层不占据画面空间。
+- **全宽细进度条 + 圆形图标按钮**：进度条细轨 4px（触控区 28~36px）、主蓝已播 + 白色圆点，不再显示时间数字；控制行左右分布（左：主播放/暂停 + 选集，右：自动下一集 + 剩余时长 + 全屏切换），按钮统一圆形半透明毛玻璃、主播放按钮蓝色圆形；Web 新增 `components/PlayerIcons.tsx` 线性 SVG 图标，Android/Harmony 同步为单色几何符号 + 圆形按钮。
+- **保留交互与约束**：纯图标 + 悬停/长按提示、进入即全屏、默认自动下一集、断点续播、选集弹窗、闸门与计时规则均不变。
+- 版本 0.2.7：Android versionCode=10 `dist/babyvideo-android-v0.2.7.apk`（apksigner v2 通过）、Harmony versionCode=1000008 `dist/babyvideo-harmony-v0.2.7-signed.hap`（hap-sign-tool verify-app 通过，debug profile 至 2027-01-12）；`npx tsc --noEmit`、`npm test` 65/65 通过。
+
+### 宝宝端 0.2.8 全尺寸适配、图标按钮统一与数字方块选集
+
+- **图标按钮统一规格**：三端所有宝宝端界面图标按钮统一 **48×48**（Web `.k-icon-48` / Android `48.dp` / Harmony `48`），播放页主播放按钮统一 **56×56**（`.k-icon-56` / `56.dp` / `56`）；不再按 `sm:` 断点或机型跳变，圆形徽标与行尾播放/锁图标同步对齐 48。
+- **选集数字方块卡片**：三端选集弹窗由「封面缩略图 + 长列表」改为自适应数字方块网格（Web `.kid-ep-grid` `repeat(auto-fill, minmax(60px, 1fr))`、Android `LazyVerticalGrid(GridCells.Adaptive(64.dp))`、Harmony `Flex(wrap: FlexWrap.Wrap)` 64×64 方块）：`01/02/…` 两位数字，当前播放集蓝底白字 + 底部白点，可播放集浅蓝底蓝字，未绑定分集灰底灰字 + 锁角标；列数随屏幕宽度自适应（手机 4~5 列 / 平板 6~12 列 / 桌面 12 列），无横向溢出。
+- **全尺寸适配根因修复**：播放页图标悬停提示 `.k-tip::after` 在靠右按钮上向视口外探出，造成所有尺寸恒定 +44px 横向溢出，模拟器横向滚动后左侧按钮被裁。新增 `.k-tip-left` / `.k-tip-right` 边缘对齐与 `max-width: min(260px, 80vw)` 换行，控制层边距统一 16px 并移除 `sm:px-6` 断点跳变，根容器 `overflow-hidden`；关闭开发浮标（`devIndicators: false`）。已在 320×568 / 360×640 / 414×896 / 768×1024 / 1024×768 / 1280×800 / 1920×1080 七种尺寸与首页/播放页/合集页/设置页逐一验证：`scrollWidth === innerWidth`、所有图标按钮无裁切且尺寸统一。
+- 版本 0.2.8：Android versionCode=11 `dist/babyvideo-android-v0.2.8.apk`、Harmony versionCode=1000009 `dist/babyvideo-harmony-v0.2.8-signed.hap`，签名均校验通过；`npx tsc --noEmit`、`npm test` 65/65 通过。
+
+### 宝宝端 0.2.9 全按钮统一 48、移除悬停/长按提示、合集详情数字方块选集
+
+- **移除全部图标提示**：Web 删除 `.k-tip` / `.k-tip-left` / `.k-tip-right` 样式及所有 `data-tip` 属性与原生 `title`；Android `IconControl` 删除 `tip` 参数与长按 `Toast`；Harmony `IconButton` 删除 `tip` 参数、`bindPopup` 与 `onHover`。横竖屏切换、自动下一集、剩余时长、全屏等按钮不再弹出任何文字提示（点击时钟按钮仍显示时长中心提示，属于按钮本身的反馈）。
+- **图标按钮全部统一 48×48**：三端播放页主播放按钮与中央暂停播放标识由 56/76 统一为 48（Web `.k-icon-48` / Android `48.dp` / Harmony `48`），其余返回、横竖屏、选集、自动下一集、时长、全屏与全部业务页图标按钮同为 48×48，符号字号统一 20 / 20sp。
+- **合集详情「选一集」改为数字方块卡片**：与播放页选集弹窗完全一致的数字方块网格（Web `.kid-ep-grid` + `.kid-ep-cell`、Android `LazyVerticalGrid(GridCells.Adaptive(64.dp))`、Harmony `Flex(wrap)` 64×64）；续播集蓝底白字 + 底部圆点，观看中蓝框 + 圆点，已看完绿勾，未绑定灰底灰字 + 🔒；列数随宽度自适应，消除原「封面缩略图 + 长列表」的排版割裂。
+- 版本 0.2.9：Android versionCode=12 `dist/babyvideo-android-v0.2.9.apk`（apksigner v2 通过）、Harmony versionCode=1000010 `dist/babyvideo-harmony-v0.2.9-signed.hap`（hap-sign-tool verify-app 通过，debug profile 至 2027-01-12）；`npx tsc --noEmit`、`npm test` 65/65 通过。
+
+### 宝宝端 0.2.10 合集信息与继续观看合并卡片
+
+- 将原「合集信息卡」与「继续观看卡」合并为**同一张圆角卡片**：上半部为封面铺满 + 标题/简介（内联展开收起）/统计标签，下半部以 1px 分隔线接浅蓝续播操作条（⏱ 状态标签 + 分集标题 + 上次看到进度 + 48×48 播放按钮），去掉重复的分集缩略图、卡片间距与双层边框，减少纵向占用。三端（Web / Android / Harmony）同步实现。
+- 版本 0.2.10：Android versionCode=13 `dist/babyvideo-android-v0.2.10.apk`（apksigner v2 通过）、Harmony versionCode=1000011 `dist/babyvideo-harmony-v0.2.10-signed.hap`（hap-sign-tool verify-app 通过，debug profile 至 2027-01-12）；`npx tsc --noEmit`、`npm test` 65/65 通过。
+
+### 宝宝端 0.2.11 首页/合集详情去冗余与行业化排版（三端统一）
+
+- **首页移除重复分区标题**：分类 chips 已含分类名与合集数量，删除其下方「😊 情绪合集 · 共 1 个合集」整行，卡片列表直接跟随分类栏，减少纵向冗余（Web `app/page.tsx`、Android `HomeScreen`、Harmony `HomeView`）。
+- **合集详情顶栏精简**：移除「合集详情 / 分类」双行说明，顶栏仅保留返回按钮 + 右对齐的合集名称；信息卡内不再重复展示大标题，仅保留封面 + 简介（内联 `…展开 / 收起`）+ 统计标签，卡片高度由 140/172 收紧为 124/152（Android 124/152dp、Harmony 124/152）。
+- **续播条配色排版优化**：底色调整为更克制的 `#F2F8FF`，浅蓝状态胶囊替代 `⏱` 表情、标题加粗深色、次级信息降权、4px 蓝色进度轨、48×48 深蓝播放按钮；标题本身已含「第XX集」时不再重复拼集号（避免「第 1 集 · 第01集」）。
+- **「选一集」改「分集」**：合集详情与播放页选集弹窗统一为「分集」，右侧仅保留「共 X 集」，移除「可拖动进度 / 自动下一集」「点击分集立即切换」等冗余说明；数字方块网格与状态标记不变。
+- 版本 0.2.11：Android versionCode=14 `dist/babyvideo-android-v0.2.11.apk`（apksigner v2 通过，SHA-256 `ecae691c…99cdff`）、Harmony versionCode=1000012 `dist/babyvideo-harmony-v0.2.11-signed.hap`（hap-sign-tool verify-app 通过，debug profile 至 2027-01-12，SHA-256 `7ddaf67a…878455`）；`npx tsc --noEmit`、`npm test` 65/65 通过。
+
+### 宝宝端 0.2.12 提示居中换行、播放页仅显集号与首页入口图标化（三端统一）
+
+- **时长提示居中两行**：点击播放页时钟按钮的中心提示由「单次还能看 X 分钟 · 今日剩余 Y 分钟」改为两行居中「单次还能看 X 分钟」换行「今日剩余 Y 分钟」，去掉 `·` 分隔符；三端统一 `textAlign = Center` + 行高 22。
+- **播放页顶栏仅显分集序号**：顶栏主标题由「第 1 集 · 第01集」改为「第 1 集」，移除分集具体标题；合集标题仍保留在上方小字行。
+- **首页去标题栏 + 家长中心入口图标化**：移除「宝宝专属动画 / 宝宝动画」标题行与「🔒 家长中心」文字按钮，改为状态卡右上角 48×48 圆形 🔒 图标入口（`#FFF4E5` 浅暖底），三端同步。
+- 版本 0.2.12：Android versionCode=15 `dist/babyvideo-android-v0.2.12.apk`（apksigner v2 通过，SHA-256 `fbfbf722…a9c55`）、Harmony versionCode=1000013 `dist/babyvideo-harmony-v0.2.12-signed.hap`（hap-sign-tool verify-app 通过，debug profile 至 2027-01-12，SHA-256 `ceea1900…df633`）；`npx tsc --noEmit`、`npm test` 65/65 通过。
+
+### 宝宝端 0.2.13 婴幼儿配色体系升级与家长中心三端同步
+
+- **婴幼儿友好配色体系（全页面覆盖，WCAG AA 对比度校验）**：
+  - 暖奶油护眼底色 `#FFF9F0`、纯白卡片 `#FFFFFF`、暖白输入底 `#FFFDF9`、暖边框 `#E9E2D6`；主文字 `#263238`（12.57:1）、次级文字 `#52606D`（6.17:1）、弱化文字 `#647283`（4.69:1，替换原 `#9AA3AF` 的 2.44:1 不达标值）。
+  - 晴空蓝主色 `#2D8AE8`（白字 3.55:1，满足 UI 组件 ≥3:1，替换原 `#4DA8FF` 的 2.51:1）；深主色 `#1F6CC9`（白字 5.19:1，正文 AA）；浅蓝底 `#E6F2FF`、分隔/描边 `#D3E8FF`。
+  - 语义色文字与浅底严格配对：成功 `#2E7D55` / `#E8F7EE`、提醒 `#9A5B00` / `#FFF4E0`、错误 `#B83C3C` / `#FFF0F0`；`#FFC93C` 仅作进度/装饰不承载小字。
+  - 年龄分区色：启蒙 `#247A55`、探索 `#1F6CC9`、进阶 `#5B4BC4`、成长 `#B45309`；分区与月龄映射由核心层统一派生（启蒙 0~35 月、探索 36~47 月、进阶 48~59 月、成长 60 月以上不限），后台适用规则随分区自动计算；分类色低饱和马卡龙色并配深色文字（习惯 `#B44824`、情绪 `#6654C7`、数理/科普 `#1F6CC9`、语言 `#247A55`、艺术 `#946300`、安抚 `#5B4BC4`）。
+  - 视频播放器仍保留行业标准暗舞台 `#141A21` 与半透明黑遮罩，降低眩光。
+  - 令牌落地：Web `app/globals.css`、Android `android/ui/Theme.kt`、Harmony `common/Theme.ets` 一一对应；三端首页、生日页、合集详情、播放页、结束页、家长中心、访问密码门禁、空态卡、更新弹窗、封面渐变默认色全部替换为新色值，后台管理页面未改动。
+- **家长中心排版与文案三端同步（以 Web 端为基准）**：
+  - 卡片顺序统一：后台管理（🔒 +「需后台授权密钥」+「进入后台」）→ 宝宝生日 → 每日观看时长 → 单次观看时长 → 只看慢节奏 → 底部说明 → 访问密码（🔑 +「修改密码 / 锁定」）。
+  - 原生端将「后台授权密钥」与「服务端地址」收进「后台管理」卡展开区，避免功能丢失；访问密码卡统一移至底部并移除描述行。
+  - 门禁文案统一：设置「设置家长中心访问密码 / 设置 6~32 位访问密码，之后进入家长中心都需要输入；可随时在家长中心内修改」、解锁「请输入访问密码 / 家长设置仅限大人进入，输入访问密码后才能查看与操作」，新增「忘记密码？用后台授权密钥重设」（Android `recoverParentPin`、Harmony `onRecoverPin`）与「返回儿童端」。
+  - 选项按钮统一 52 高、圆角 16、未选中加 `#E9E2D6` 浅边框；小按钮统一 48 高、浅蓝底 `#E6F2FF` + 深蓝字。
+- 版本 0.2.13：Android versionCode=16 `dist/babyvideo-android-v0.2.13.apk`（apksigner v2 通过，SHA-256 `40a6fd6c…2accf`）、Harmony versionCode=1000014 `dist/babyvideo-harmony-v0.2.13-signed.hap`（hap-sign-tool verify-app 通过，debug profile 至 2027-01-12，SHA-256 `1f613a68…0e8`）；`npx tsc --noEmit`、`npm test` 65/65 通过。
+
+### 2026-12-30 后台能力与三端封面/锁定态同步（源码）
+
+- **全站隐藏滚动条**：Web 从「仅宝宝端隐藏、后台保留蓝色细滚动条」改为全站（含后台管理）统一隐藏，保留滚动能力；Harmony `UpdateView` 更新说明区 `BarState.Auto` → `BarState.Off`，Android Compose 默认无滚动条。
+- **首页今日额度用完态**：三端去掉卡片整体降透明/灰度（Web `opacity-55 grayscale`、Android `.alpha(0.55f)`、Harmony `.opacity(0.55)`），保留原配色并在封面中央叠加 56×56 白底 + `#D93934` 红圈斜杠禁用徽标；点击仍跳转结束页。
+- **后台每日时长重置**：`PATCH/POST /api/settings` 增加 `resetDailyUsage: true`（需后台授权），调用 `resetDailyUsage` 仅清零当天 `daily_usage`，不改时长上限；后台顶栏右侧图标下拉菜单展示「今日已看 X 分钟」与二次确认的「重置今日时长」，重置后三端下次 bootstrap / 起播闸门即时生效。
+- **封面图片链接与回退链**：后台合集/分集表单新增图片链接输入（允许 `http(s)://` 与 `/` 站内路径，拒绝其他协议）；三端封面渲染按「分集封面 → 合集封面 → 默认渐变 + 主视觉」回退，且图片加载失败自动降级下一级（Web `Cover.fallbackCover` + `onError`、Android `CoverImage.fallbackCover` / `EmbedStage` + Coil `onError`、Harmony `CoverTile.fallbackCover` / `PlayerView.embedPoster` + `Image.onError`）。
+- 验证：`npx tsc --noEmit`、生产构建、安卓 `:app:compileDebugKotlin` 通过；新增 API 用例「后台重置今日时长与封面图片链接校验」通过。本次仅源码同步，未重打 APK/HAP 发布包。
+
+### 2026-12-30 后台内容筛选栏调整
+- 管理后台「分集列表」移除「绑定状态」下拉筛选（全部状态 / 已绑定 / 待绑定）；列表行内状态标签与搜索关键词「已绑定/待绑定」保留。
+- 合集下拉筛选移至搜索输入框左侧，布局为「📂 全部合集 ▾ ｜ 🔍 搜索… ｜ ✕ 清空筛选」。
+- Android / Harmony 宝宝端不含后台内容管理筛选栏，无需对应改动；三端现有界面保持一致。
+
+### 2026-12-30 合集页与选集界面重设（三端）
+- **分段选集**：三端统一每 10 集分组，Tab 标签按真实集号生成 `1~10`、`11~20`、…、`41~43`（不足 10 集按实际末尾）；合集页默认定位到续播集所在分段，播放页选集弹窗默认定位到当前播放集所在分段；Tab 横向可滑动且无滚动条。
+- **合集页重设**：顶栏改为「返回 + 左对齐粗体合集标题 + 集数胶囊」；合集信息卡改为圆角封面 + 统计胶囊（集数/时长）+ 两行可展开简介；「继续观看」独立成蓝色渐变主行动卡（白色播放圆钮 + 进度条）；选集区仅展示当前分段的 10 个数字方块（大号集数 + 「集」字 + ✓/🔒/进度点）。
+- 三端共享规则：Web `lib/core.ts`、`android/.../Core.kt`、`harmony/.../Core.ets` 的 `episodeRanges` / `episodeRangeIndex`；Web `app/globals.css` 新增 `.kid-ep-tabs` / `.kid-ep-tab`，`.kid-ep-cell` 改双行排版。
+- 涉及文件：Web `app/collection/[id]/page.tsx`、`app/player/[id]/page.tsx`、`app/globals.css`；Android `ui/Screens.kt`、`ui/PlayerScreen.kt`、`data/Core.kt`；Harmony `view/CollectionView.ets`、`view/PlayerView.ets`、`common/Core.ets`；测试 `tests/core.test.mjs`。
+- 验证：`npx tsc --noEmit`、生产构建、Android `:app:compileDebugKotlin --offline`、新增「选集分段」单测通过；390×844 浏览器截图确认合集页与播放页选集弹窗的分段 Tab 与 10 集网格切换正常。本次仅源码同步，未重打 APK/HAP 发布包。
+
+### 2026-12-30 合集页上下结构与暖橙配色（三端）
+- **信息卡改上下结构**：通栏封面置顶（手机 136 / 大屏 210），统计胶囊与两行可展开简介移至封面下方；竖版封面在通栏容器内采用 contain / Fit 避免裁切头部主体。
+- **配色调整**：三端主题令牌新增暖橙 `#B84D14`（白字 5.11:1）、`#E8833A`、`#FFF0E2`、`#FFD9BA`、`#FFF3E6`→`#FFE2C6`；「继续观看」主行动卡改暖橙渐变 + 白色播放圆钮，分段 Tab（合集页与播放页选集弹窗）改暖橙选中 / 浅杏未选中，与晴空蓝选集方块形成层次。
+- **分集方块去「集」字**：只保留两位集号并加大字号（Web 23px / Android 23sp / Harmony 22vp）；Web 移除 `.kid-ep-suffix`。
+- 涉及文件：Web `app/globals.css`、`app/collection/[id]/page.tsx`、`app/player/[id]/page.tsx`；Android `ui/Theme.kt`、`ui/Screens.kt`、`ui/PlayerScreen.kt`；Harmony `common/Theme.ets`、`view/Adaptive.ets`、`view/CollectionView.ets`、`view/PlayerView.ets`。
+- 验证：`npx tsc --noEmit`、生产构建、Android `:app:compileDebugKotlin --offline` 通过；390×844 截图与 DOM 确认上下结构、暖橙配色、无「集」字且分段切换正常。Harmony 无本地编译器，本次仅源码同步，未重打 APK/HAP 发布包。
+
+### 2026-12-30 合集页按宝宝端规范整体重设（覆盖上一版暖橙方案）
+- **顶栏**：合集标题改为右对齐（`text-right` / `TextAlign.Right` / `TextAlign.End`），18px 粗体、单行省略；返回按钮保持 48×48。
+- **配色回归统一设计令牌**：移除上版暖橙令牌，继续观看主行动卡与分段 Tab 回归晴空蓝 `#2D8AE8` / 深蓝 `#1F6CC9` / 浅蓝 `#E6F2FF` + 奶油白卡片，与首页及播放页一致。
+- **宝宝端大触控尺寸**：继续观看卡高 76px（蓝渐变 + 白字 + 48px 白色播放圆钮，与首页 56px 主按钮同色系）；分段 Tab 高 48px、最小宽 84px、16px 字号；选集方块手机 4 列、每格约 80px、圆角 20px、集号 26px 粗体；信息卡通栏封面 132px（大屏 200px）、统计胶囊沿用首页 `.k-tag` 规格、简介 15/16px。
+- 三端文件：Web `app/globals.css`、`app/collection/[id]/page.tsx`、`app/player/[id]/page.tsx`；Android `ui/Theme.kt`、`ui/Screens.kt`、`ui/PlayerScreen.kt`；Harmony `common/Theme.ets`、`view/CollectionView.ets`、`view/PlayerView.ets`。
+- 验证：`npx tsc --noEmit`、生产构建、Android `:app:compileDebugKotlin --offline` 通过；390×844 截图与 DOM 确认标题右对齐、蓝色配色、Tab 48px、网格 4 列 × 80.5px、整页无溢出。Harmony 无本地编译器，仅源码同步，未重打 APK/HAP 发布包。
+
+### 2026-12-30 合集页合并「继续观看」到信息卡
+- 移除独立「继续观看」蓝色卡片及全部文字提示（含「上次看到 / 从头开始看这一集」与进度条），功能合并进信息卡：整张信息卡点击即续播或看第一集，封面右下角以 56px 蓝色圆形 `▶` 图标示意播放。
+- Web `app/collection/[id]/page.tsx`：`absolute inset-0` Link 覆盖整卡，内容层 `pointer-events-none`，简介「展开/收起」按钮 `pointer-events-auto` 并 `stopPropagation`。
+- Android `ui/Screens.kt`：整卡 `Column` 增加 `.clickable`，封面叠加 56.dp `▶` 圆钮；`ClickableText` 子级消费展开点击。
+- Harmony `view/CollectionView.ets`：删除 `ResumeCard()` 与 `resumeLabel/Title/Sub/Pct`，`InfoCard` 根 `Column` 增加 `.onClick`，`Span('展开'/' 收起')` 调 `event.stopPropagation()`，封面叠加 56×56 `▶` 圆钮。
+- 验证：`npx tsc --noEmit`、生产构建、Android `:app:compileDebugKotlin --offline` 通过；390×844 截图与 DOM 命中测试确认整卡点击播放、展开按钮不触发跳转。Harmony 仅源码同步，未重打 APK/HAP 发布包。
+
+### 2026-12-30 上次播放回显 + 选集「全部」Tab
+- 信息卡封面左下角新增紧凑胶囊「上次播放 第 X 集 · 时长」（无观看记录时不显示），封面底边增加 3px 细进度条；播放图标与整卡点击逻辑不变。
+- 三端 WatchProgress 统一新增 `lastPlayedEpisode / lastPlayed`：Web `lib/watch-progress.ts`、Android `data/WatchProgress.kt`、Harmony `common/WatchProgress.ets`。
+- 选集 Tab 首位新增「全部」并设为默认（取消进入合集自动跳到续播分段），其后保持 `1~10 / 11~20 …`；Web `app/collection/[id]/page.tsx`、Android `ui/Screens.kt`、Harmony `view/CollectionView.ets` 同步。
+- 验证：`npx tsc --noEmit`、生产构建、Android `:app:compileDebugKotlin --offline` 通过；390×844 校验默认「全部」显示 43 集、切 `1~10` 显示 01..10、上次播放胶囊与进度条回显正常。Harmony 仅源码同步，未重打 APK/HAP 发布包。

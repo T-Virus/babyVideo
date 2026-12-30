@@ -176,18 +176,43 @@ export function clearParentCookieHeader(): string {
 }
 
 // ---------- 密码试探限流 ----------
+// 与后台登录一致：全局桶 + 来源桶双轨计数，伪造 X-Forwarded-For 无法绕过锁定。
 
 const attempts = new Map<string, { count: number; resetAt: number }>();
+const MAX_TRACKED_KEYS = 2000;
 
-function clientKey(req: Request): string {
+function clientKeys(req: Request): string[] {
   const xff = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim();
-  return xff || req.headers.get("x-real-ip")?.trim() || "local";
+  const source = xff || req.headers.get("x-real-ip")?.trim() || "";
+  return source ? ["local", source] : ["local"];
+}
+
+function pruneExpired(now: number): void {
+  if (attempts.size <= MAX_TRACKED_KEYS) return;
+  for (const [k, v] of attempts) {
+    if (v.resetAt <= now) attempts.delete(k);
+  }
+  while (attempts.size > MAX_TRACKED_KEYS) {
+    for (const k of attempts.keys()) {
+      if (k !== "local") {
+        attempts.delete(k);
+        break;
+      }
+    }
+    if (!attempts.has("local")) break;
+  }
 }
 
 export function parentPinLockSec(req: Request): number {
-  const rec = attempts.get(clientKey(req));
-  if (!rec || rec.resetAt <= Date.now() || rec.count < MAX_FAILURES) return 0;
-  return Math.ceil((rec.resetAt - Date.now()) / 1000);
+  const now = Date.now();
+  let lock = 0;
+  for (const k of clientKeys(req)) {
+    const rec = attempts.get(k);
+    if (rec && rec.resetAt > now && rec.count >= MAX_FAILURES) {
+      lock = Math.max(lock, Math.ceil((rec.resetAt - now) / 1000));
+    }
+  }
+  return lock;
 }
 
 export function parentPinThrottled(req: Request): boolean {
@@ -195,16 +220,18 @@ export function parentPinThrottled(req: Request): boolean {
 }
 
 export function recordParentPinFailure(req: Request): void {
-  const key = clientKey(req);
   const now = Date.now();
-  const rec = attempts.get(key);
-  if (!rec || rec.resetAt <= now) {
-    attempts.set(key, { count: 1, resetAt: now + FAILURE_WINDOW_MS });
-    return;
+  for (const k of clientKeys(req)) {
+    const rec = attempts.get(k);
+    if (!rec || rec.resetAt <= now) {
+      attempts.set(k, { count: 1, resetAt: now + FAILURE_WINDOW_MS });
+    } else {
+      rec.count += 1;
+    }
   }
-  rec.count += 1;
+  pruneExpired(now);
 }
 
 export function clearParentPinFailures(req: Request): void {
-  attempts.delete(clientKey(req));
+  for (const k of clientKeys(req)) attempts.delete(k);
 }

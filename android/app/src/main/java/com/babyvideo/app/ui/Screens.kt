@@ -5,21 +5,28 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.text.ClickableText
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -37,10 +44,18 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -50,8 +65,9 @@ import com.babyvideo.app.data.Category
 import com.babyvideo.app.data.CollectionItem
 import com.babyvideo.app.data.Core
 import com.babyvideo.app.data.EpisodeItem
+import com.babyvideo.app.data.EpisodeRange
 import com.babyvideo.app.data.WatchProgress
-import com.babyvideo.app.data.fmtClock
+import com.babyvideo.app.data.episodeRanges
 import com.babyvideo.app.data.fmtDuration
 import kotlinx.coroutines.launch
 import kotlin.math.ceil
@@ -132,15 +148,15 @@ fun SetupScreen(
 
             if (offline != null) {
                 Spacer(Modifier.height(16.dp))
-                Banner("⚠️ 连接服务端失败：$offline", Color(0xFFFFF0F0), Color(0xFFC94A4A))
+                Banner("⚠️ 连接服务端失败：$offline", Color(0xFFFFF0F0), Color(0xFFB83C3C))
                 Spacer(Modifier.height(16.dp))
                 PillButton("↻ 重试连接", modifier = Modifier.fillMaxWidth(), onClick = onRetry)
             } else {
                 Spacer(Modifier.height(20.dp))
                 Column(Modifier.fillMaxWidth().kidCard(28.dp).padding(20.dp)) {
-                    Text("宝宝的生日是哪天？", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = InkColor)
+                    Text("宝宝的生日", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = InkColor)
                     Spacer(Modifier.height(6.dp))
-                    Text("格式 YYYY-MM-DD，用于计算年龄与分区（启蒙/探索/进阶）", fontSize = 14.sp, color = SubColor)
+                    Text("格式 YYYY-MM-DD，用于计算年龄与分区（启蒙/探索/进阶/成长）", fontSize = 14.sp, color = SubColor)
                     Spacer(Modifier.height(18.dp))
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         DateField("年", year, { year = it }, Modifier.weight(1.1f))
@@ -150,7 +166,7 @@ fun SetupScreen(
                 }
                 if (err != null) {
                     Spacer(Modifier.height(14.dp))
-                    Banner("⚠️ $err", Color(0xFFFFF0F0), Color(0xFFC94A4A))
+                    Banner("⚠️ $err", Color(0xFFFFF0F0), Color(0xFFB83C3C))
                 }
                 Spacer(Modifier.height(24.dp))
                 PillButton(
@@ -208,7 +224,6 @@ fun HomeScreen(
     var activeCat by remember { mutableStateOf(CATEGORIES[0].id) }
     val currentCat = if (visibleCats.any { it.id == activeCat }) activeCat else visibleCats.firstOrNull()?.id
     val shown = visibleCollections.filter { currentCat != null && it.cat.contains(currentCat) }
-    val activeCatObj = CATEGORIES.firstOrNull { it.id == currentCat }
     val compact = screenClass() == ScreenClass.Compact
 
     // 固定视口：整页不滚动，顶栏/状态/分类/标题固定，仅卡片列表内部滚动
@@ -221,19 +236,13 @@ fun HomeScreen(
                 .navigationBarsPadding()
                 .padding(horizontal = if (compact) 16.dp else 24.dp)
         ) {
-            Spacer(Modifier.height(10.dp))
-            Column(Modifier.fillMaxWidth()) {
-                Text("宝宝专属动画", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = MutedColor)
-                Text("宝宝动画", fontSize = 26.sp, fontWeight = FontWeight.Bold, color = InkColor)
-            }
-            Spacer(Modifier.height(10.dp))
             StatusHeader(age.years, age.months, zone, dailyUsedSec, remainMin, dailyLocked, pct, onOpenSettings)
 
             if (dailyLocked) {
                 Spacer(Modifier.height(8.dp))
                 Row(
                     Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp))
-                        .background(Color(0xFFEAF8F0)).padding(horizontal = 16.dp, vertical = 10.dp),
+                        .background(Color(0xFFE8F7EE)).padding(horizontal = 16.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text("🌙", fontSize = 18.sp)
@@ -276,18 +285,8 @@ fun HomeScreen(
                 }
             }
 
-            Spacer(Modifier.height(12.dp))
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
-                Text(
-                    if (activeCatObj != null) "${activeCatObj.emoji} ${activeCatObj.name}合集" else "全部合集",
-                    fontSize = 20.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = InkColor
-                )
-                Spacer(Modifier.weight(1f))
-                Text("共 ${shown.size} 个合集", color = SubColor, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-            }
-            Spacer(Modifier.height(10.dp))
+            // 分类栏已包含分类与数量，不再重复分区标题；卡片列表区域固定高度，内部滚动
+            Spacer(Modifier.height(14.dp))
 
             // 卡片列表区域固定高度，内部滚动；卡片尺寸固定
             Column(
@@ -349,7 +348,7 @@ private fun StatusHeader(
     Column(Modifier.fillMaxWidth().kidCard(24.dp).padding(14.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(
-                Modifier.size(52.dp).clip(CircleShape).background(BrandBlueSoft),
+                Modifier.size(48.dp).clip(CircleShape).background(BrandBlueSoft),
                 contentAlignment = Alignment.Center
             ) { Text("👶", fontSize = 26.sp) }
             Spacer(Modifier.width(12.dp))
@@ -375,20 +374,14 @@ private fun StatusHeader(
                 }
             }
             Spacer(Modifier.width(8.dp))
-            Row(
+            Box(
                 Modifier
-                    .height(48.dp)
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(Color.White)
-                    .border(1.dp, LineColor, RoundedCornerShape(16.dp))
-                    .clickable { onOpenSettings() }
-                    .padding(horizontal = 12.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text("🔒", fontSize = 14.sp)
-                Spacer(Modifier.width(4.dp))
-                Text("家长中心", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = InkColor)
-            }
+                    .size(48.dp)
+                    .clip(CircleShape)
+                    .background(Color(0xFFFFF4E5))
+                    .clickable { onOpenSettings() },
+                contentAlignment = Alignment.Center
+            ) { Text("🔒", fontSize = 18.sp) }
         }
         Spacer(Modifier.height(12.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -417,12 +410,12 @@ private fun CollectionCard(
 ) {
     val totalSec = episodes.sumOf { it.duration }
     val coverH = if (compact) 132.dp else 152.dp
-    val bodyH = if (compact) 76.dp else 88.dp
+    val bodyH = if (compact) 48.dp else 52.dp
+    val disabledRed = Color(0xFFD93934)
     Column(
         Modifier
             .fillMaxWidth()
             .height(coverH + bodyH)
-            .alpha(if (dimmed) 0.55f else 1f)
             .kidCard(24.dp)
             .clickable { onClick() }
     ) {
@@ -466,20 +459,50 @@ private fun CollectionCard(
                     Text(fmtDuration(totalSec), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
                 }
             }
+            // 今日额度用完：保留卡片原配色，仅在封面中央叠加禁用图标
+            if (dimmed) {
+                Box(
+                    Modifier
+                        .align(Alignment.Center)
+                        .size(56.dp)
+                        .shadow(6.dp, CircleShape)
+                        .clip(CircleShape)
+                        .background(Color.White),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Box(
+                        Modifier
+                            .size(44.dp)
+                            .clip(CircleShape)
+                            .border(4.dp, disabledRed, CircleShape),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Box(
+                            Modifier
+                                .size(31.dp, 4.dp)
+                                .rotate(-45f)
+                                .background(disabledRed, RoundedCornerShape(2.dp))
+                        )
+                    }
+                }
+            }
         }
         Column(
-            Modifier.fillMaxWidth().height(bodyH).padding(horizontal = 14.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.Top,
-            horizontalAlignment = Alignment.CenterHorizontally
+            Modifier
+                .fillMaxWidth()
+                .height(bodyH)
+                .padding(horizontal = if (compact) 12.dp else 14.dp),
+            verticalArrangement = Arrangement.Center,
+            horizontalAlignment = Alignment.Start
         ) {
             Text(
                 c.title,
-                fontSize = if (compact) 16.sp else 17.sp,
-                fontWeight = FontWeight.Bold,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.SemiBold,
                 color = InkColor,
-                maxLines = 2,
+                maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                textAlign = TextAlign.Center
+                textAlign = TextAlign.Start
             )
         }
     }
@@ -506,26 +529,23 @@ fun CollectionScreen(
                 .statusBarsPadding()
                 .navigationBarsPadding()
         ) {
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                BackButton(onBack)
-                Spacer(Modifier.width(12.dp))
-                Column(Modifier.weight(1f)) {
-                    Text("合集详情", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = MutedColor)
+            if (c == null || !Core.visibleCollection(c, age, zone, paceOnly)) {
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    BackButton(onBack)
+                    Spacer(Modifier.width(12.dp))
                     Text(
                         c?.title ?: "合集",
-                        fontSize = 20.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = InkColor,
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = SubColor,
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
                     )
                 }
-            }
-
-            if (c == null || !Core.visibleCollection(c, age, zone, paceOnly)) {
                 Column(
                     Modifier.fillMaxWidth().weight(1f).padding(20.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
@@ -550,31 +570,52 @@ fun CollectionScreen(
                 val visibleEps = eps.filter { Core.visibleEpisode(it, c, age, zone, paceOnly) }
                 val resume = watch.resumeTarget(c.id, visibleEps)
                 val resumeEp = eps.firstOrNull { it.id == resume?.episodeId }
-                val resumeEntry = resume?.let { watch.get(it.episodeId) }
-                val resumePct = if (resumeEntry != null && resumeEntry.durationSec > 0)
-                    (resumeEntry.posSec.toFloat() / resumeEntry.durationSec).coerceIn(0f, 1f) else 0f
-                val resumeLabel = when (resume?.reason) {
-                    "continue" -> "继续观看"
-                    "next" -> "接着看下一集"
-                    "rewatch" -> "再看一遍"
-                    else -> "开始观看"
-                }
-                val resumeSub = when {
-                    resume?.reason == "continue" && resume.posSec > 0 -> "上次看到 ${fmtClock(resume.posSec)}"
-                    resume?.reason == "continue" -> "从头开始看这一集"
-                    resume?.reason == "next" -> "上一集已看完，从这一集开始"
-                    resume?.reason == "rewatch" -> "这个合集已全部看完啦"
-                    else -> "从第一集开始看吧"
-                }
+                val lastPlayed = watch.lastPlayed(c.id, eps)
+                val lastPct = if (lastPlayed != null && lastPlayed.durationSec > 0)
+                    (lastPlayed.posSec.toFloat() / lastPlayed.durationSec).coerceIn(0f, 1f) else 0f
+                val ranges = episodeRanges<EpisodeItem>(eps) { it.no }
+                // 选集 Tab：全部（默认）+ 1~10 / 11~20……
+                val tabLabels = listOf("全部") + ranges.map { it.label }
+                var activeRange by remember(c.id) { mutableStateOf(0) }
+                val safeRange = activeRange.coerceIn(0, ranges.size)
+                val gridEps = if (safeRange == 0) eps else ranges[safeRange - 1].items
+                val compactInfo = screenClass() == ScreenClass.Compact
+                val desc = c.desc.ifBlank { "适合宝宝的动画合集" }
+                var descExpanded by remember(c.id) { mutableStateOf(false) }
+                var descCut by remember(c.id) { mutableStateOf(-1) }
 
                 Column(Modifier.weight(1f).padding(horizontal = 16.dp)) {
-                    // 紧凑合集信息：封面铺满左侧整块容器，右侧保留标题、简介与集数
-                    val infoH = if (screenClass() == ScreenClass.Compact) 140.dp else 172.dp
+                    // 顶栏：返回 + 右对齐合集标题
                     Row(
-                        Modifier.fillMaxWidth().height(infoH).kidCard(22.dp),
+                        Modifier.fillMaxWidth().padding(vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Box(Modifier.width(if (c.orientation == "portrait") 96.dp else 132.dp).fillMaxHeight()) {
+                        BackButton(onBack)
+                        Spacer(Modifier.width(12.dp))
+                        Text(
+                            c.title,
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = InkColor,
+                            textAlign = TextAlign.Right,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+
+                    // 合集信息卡：仅上半部分（封面区）点击即续播 / 看第一集，下半部分信息区不触发播放
+                    val infoCoverH = if (compactInfo) 132.dp else 200.dp
+                    Column(
+                        Modifier.fillMaxWidth().kidCard(22.dp).clip(RoundedCornerShape(22.dp))
+                    ) {
+                        Box(
+                            Modifier.fillMaxWidth().height(infoCoverH)
+                                .clickable {
+                                    if (vm.dailyLocked || vm.remainDailySec <= 0) onEnd("daily")
+                                    else if (resume != null && resumeEp != null) onPlay(resume.episodeId)
+                                }
+                        ) {
                             CoverImage(
                                 vm = vm,
                                 cover = c.cover,
@@ -583,101 +624,119 @@ fun CollectionScreen(
                                 to = c.to,
                                 orientation = c.orientation,
                                 modifier = Modifier.fillMaxWidth(),
-                                emojiSp = 44,
+                                emojiSp = 48,
                                 radius = 0.dp,
-                                fixedHeight = infoH,
+                                contentScale = if (c.orientation == "portrait") ContentScale.Fit else ContentScale.Crop,
+                                fixedHeight = infoCoverH,
                             )
+                            if (lastPlayed != null) {
+                                val pill = "上次播放 第 ${lastPlayed.no} 集" +
+                                    (if (lastPlayed.posSec > 0) " · ${fmtDuration(lastPlayed.posSec)}" else "")
+                                Box(
+                                    Modifier.align(Alignment.BottomStart)
+                                        .padding(start = 12.dp, bottom = 16.dp)
+                                        .background(Color(0xA6263238), RoundedCornerShape(12.dp))
+                                        .padding(horizontal = 10.dp, vertical = 4.dp)
+                                ) {
+                                    Text(
+                                        pill, color = Color.White, fontSize = 12.sp,
+                                        fontWeight = FontWeight.SemiBold, maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                            if (resume != null && resumeEp != null) {
+                                Box(
+                                    Modifier.align(Alignment.BottomEnd)
+                                        .padding(end = 12.dp, bottom = 16.dp)
+                                        .size(56.dp).clip(CircleShape)
+                                        .background(BrandBlue)
+                                        .border(3.dp, Color.White, CircleShape),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        "▶", color = Color.White, fontSize = 22.sp,
+                                        fontWeight = FontWeight.Bold, textAlign = TextAlign.Center,
+                                        modifier = Modifier.padding(start = 2.dp)
+                                    )
+                                }
+                            }
+                            if (lastPlayed != null && lastPct > 0f) {
+                                Box(
+                                    Modifier.align(Alignment.BottomCenter)
+                                        .fillMaxWidth().height(3.dp)
+                                        .background(Color.White.copy(alpha = 0.45f))
+                                ) {
+                                    Box(
+                                        Modifier.fillMaxWidth(lastPct).fillMaxHeight()
+                                            .background(BrandBlue)
+                                    )
+                                }
+                            }
                         }
-                        Column(
-                            Modifier.weight(1f).fillMaxHeight().padding(horizontal = 12.dp, vertical = 10.dp),
-                            verticalArrangement = Arrangement.Center,
-                        ) {
-                            Text(
-                                c.title,
-                                fontSize = 20.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = InkColor,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Spacer(Modifier.height(4.dp))
-                            Text(
-                                c.desc.ifBlank { "适合宝宝的动画合集" },
-                                fontSize = if (screenClass() == ScreenClass.Compact) 13.sp else 14.sp,
-                                color = SubColor,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Spacer(Modifier.height(6.dp))
-                            Tag(
-                                "共 ${eps.size} 集" + if (totalSec > 0) " · ${fmtDuration(totalSec)}" else "",
-                                SubColor
+                        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp)) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Tag("📺 共 ${eps.size} 集", SubColor)
+                                if (totalSec > 0) Tag("⏱ ${fmtDuration(totalSec)}", SubColor)
+                            }
+                            Spacer(Modifier.height(10.dp))
+                            val truncated = descCut >= 0 && descCut < desc.length
+                            val shownDesc = if (descExpanded || descCut < 0) desc else desc.take(descCut).trimEnd()
+                            val descSize = if (compactInfo) 15.sp else 16.sp
+                            val annotated = buildAnnotatedString {
+                                append(shownDesc)
+                                if (!descExpanded && truncated) {
+                                    withStyle(SpanStyle(color = SubColor)) { append("…") }
+                                    pushStringAnnotation("toggle", "toggle")
+                                    withStyle(SpanStyle(color = BrandBlueDeep, fontWeight = FontWeight.SemiBold)) {
+                                        append("展开")
+                                    }
+                                    pop()
+                                } else if (descExpanded && truncated) {
+                                    append(" ")
+                                    pushStringAnnotation("toggle", "toggle")
+                                    withStyle(SpanStyle(color = BrandBlueDeep, fontWeight = FontWeight.SemiBold)) {
+                                        append("收起")
+                                    }
+                                    pop()
+                                }
+                            }
+                            ClickableText(
+                                text = annotated,
+                                style = TextStyle(
+                                    fontSize = descSize,
+                                    color = Color(0xFF52606D),
+                                    lineHeight = descSize * 1.5f
+                                ),
+                                maxLines = if (descExpanded) Int.MAX_VALUE else 2,
+                                overflow = TextOverflow.Ellipsis,
+                                onTextLayout = { res ->
+                                    if (!descExpanded && descCut < 0) {
+                                        descCut = if (res.lineCount > 2) {
+                                            (res.getLineEnd(1, visibleEnd = true) - 5).coerceAtLeast(0)
+                                        } else {
+                                            desc.length
+                                        }
+                                    }
+                                },
+                                onClick = { offset ->
+                                    annotated.getStringAnnotations("toggle", offset, offset)
+                                        .firstOrNull()?.let { descExpanded = !descExpanded }
+                                }
                             )
                         }
                     }
 
-                    // 继续观看：本机记住上次看到哪一集、哪一秒
-                    if (resume != null && resumeEp != null) {
-                        Spacer(Modifier.height(10.dp))
-                        Row(
-                            Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(22.dp))
-                                .background(BrandBlueSoft)
-                                .border(2.dp, BrandBlue, RoundedCornerShape(22.dp))
-                                .clickable {
-                                    if (vm.dailyLocked || vm.remainDailySec <= 0) onEnd("daily")
-                                    else onPlay(resume.episodeId)
-                                }
-                                .padding(10.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Box(
-                                Modifier.width(
-                                    if ((resumeEp.orientation ?: c.orientation) == "portrait") 44.dp else 82.dp
-                                )
-                            ) {
-                                CoverImage(
-                                    vm = vm,
-                                    cover = resumeEp.cover ?: c.cover,
-                                    emoji = resumeEp.emoji ?: c.emoji,
-                                    from = resumeEp.from ?: c.from,
-                                    to = resumeEp.to ?: c.to,
-                                    orientation = resumeEp.orientation ?: c.orientation,
-                                    modifier = Modifier.fillMaxWidth(),
-                                    emojiSp = 24,
-                                    radius = 12.dp,
-                                )
-                            }
-                            Spacer(Modifier.width(12.dp))
-                            Column(Modifier.weight(1f)) {
-                                Text("⏱ $resumeLabel", fontSize = 12.sp, color = BrandBlueDeep, fontWeight = FontWeight.Bold)
-                                Text(
-                                    "第 ${resumeEp.no} 集 · ${resumeEp.title}",
-                                    fontSize = 16.sp, fontWeight = FontWeight.Bold, color = InkColor,
-                                    maxLines = 1, overflow = TextOverflow.Ellipsis
-                                )
-                                Text(resumeSub, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = SubColor)
-                                if (resumePct > 0f) {
-                                    Spacer(Modifier.height(5.dp))
-                                    KidProgress(resumePct, Modifier.fillMaxWidth(), height = 6.dp)
-                                }
-                            }
-                            Spacer(Modifier.width(10.dp))
-                            Box(
-                                Modifier.size(46.dp).clip(CircleShape).background(BrandBlue),
-                                contentAlignment = Alignment.Center
-                            ) { Text("▶", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold) }
-                        }
-                    }
-
-                    Spacer(Modifier.height(12.dp))
+                    Spacer(Modifier.height(14.dp))
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
-                        Text("选一集", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = InkColor)
+                        Text("选集", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = InkColor)
                         Spacer(Modifier.weight(1f))
-                        Text("共 ${eps.size} 集 · 可拖动进度 / 自动下一集", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = SubColor)
+                        Text(
+                            if (safeRange > 0) "第 ${ranges[safeRange - 1].label} 集 · 共 ${eps.size} 集" else "共 ${eps.size} 集",
+                            fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = SubColor
+                        )
                     }
-                    Spacer(Modifier.height(8.dp))
+                    Spacer(Modifier.height(10.dp))
                     if (eps.isEmpty()) {
                         EmptyStateCard(
                             icon = "📼",
@@ -685,13 +744,40 @@ fun CollectionScreen(
                             desc = "请前往管理后台添加分集并绑定本地视频",
                         )
                     } else {
-                        Column(
-                            Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(bottom = 12.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        Row(
+                            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(bottom = 12.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            eps.forEach { ep ->
+                            tabLabels.forEachIndexed { idx, label ->
+                                val selected = idx == safeRange
+                                Box(
+                                    Modifier
+                                        .defaultMinSize(minWidth = 84.dp, minHeight = 48.dp)
+                                        .clip(RoundedCornerShape(16.dp))
+                                        .background(if (selected) BrandBlue else CardColor)
+                                        .border(2.dp, if (selected) BrandBlue else Color(0xFFD3E8FF), RoundedCornerShape(16.dp))
+                                        .clickable { activeRange = idx }
+                                        .padding(horizontal = 18.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        label,
+                                        fontSize = 16.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (selected) Color.White else BrandBlueDeep
+                                    )
+                                }
+                            }
+                        }
+                        LazyVerticalGrid(
+                            columns = GridCells.Adaptive(minSize = 78.dp),
+                            modifier = Modifier.weight(1f).padding(bottom = 12.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            items(gridEps, key = { it.id }) { ep ->
                                 val playable = Core.visibleEpisode(ep, c, age, zone, paceOnly)
-                                EpisodeRow(vm, c, ep, playable) {
+                                EpisodeCell(vm, ep, playable, resumeEp?.id == ep.id) {
                                     if (vm.dailyLocked || vm.remainDailySec <= 0) onEnd("daily") else onPlay(ep.id)
                                 }
                             }
@@ -704,87 +790,62 @@ fun CollectionScreen(
 }
 
 @Composable
-private fun EpisodeRow(
+private fun EpisodeCell(
     vm: BabyViewModel,
-    c: CollectionItem,
     ep: EpisodeItem,
     playable: Boolean,
+    current: Boolean,
     onClick: () -> Unit,
 ) {
-    val o = ep.orientation ?: c.orientation
-    val coverW = if (o == "portrait") 46.dp else 78.dp
     val saved = vm.watchProgress.get(ep.id)
     val done = vm.watchProgress.isCompleted(saved)
     val inProgress = saved != null && !done && saved.posSec >= WatchProgress.RESUME_MIN_SEC
-    val epPct = if (saved != null && saved.durationSec > 0)
-        (saved.posSec.toFloat() / saved.durationSec).coerceIn(0f, 1f) else 0f
-    Row(
+    Box(
         Modifier
-            .fillMaxWidth()
-            .alpha(if (playable) 1f else 0.6f)
-            .kidCard(18.dp)
+            .aspectRatio(1f)
+            .alpha(if (playable || current) 1f else 0.7f)
+            .clip(RoundedCornerShape(20.dp))
+            .background(
+                when {
+                    current -> BrandBlue
+                    inProgress -> Color(0xFFE6F2FF)
+                    playable -> BrandBlueSoft
+                    else -> Color(0xFFFFFDF9)
+                }
+            )
             .border(
-                if (inProgress) 2.dp else 0.dp,
-                if (inProgress) BrandBlue else Color.Transparent,
-                RoundedCornerShape(18.dp)
+                2.dp,
+                when {
+                    current -> BrandBlueDeep
+                    inProgress -> BrandBlue
+                    playable -> Color(0xFFD3E8FF)
+                    else -> LineColor
+                },
+                RoundedCornerShape(20.dp)
             )
-            .clickable(enabled = playable) { onClick() }
-            .padding(8.dp),
-        verticalAlignment = Alignment.CenterVertically
+            .clickable(enabled = playable) { onClick() },
+        contentAlignment = Alignment.Center
     ) {
-        Box(Modifier.width(coverW)) {
-            CoverImage(
-                vm = vm,
-                cover = ep.cover ?: c.cover,
-                emoji = ep.emoji ?: c.emoji,
-                from = ep.from ?: c.from,
-                to = ep.to ?: c.to,
-                orientation = o,
-                modifier = Modifier.fillMaxWidth(),
-                emojiSp = 22,
-                radius = 12.dp,
+        Text(
+            "%02d".format(ep.no),
+            color = if (current) Color.White else if (playable || inProgress) BrandBlueDeep else MutedColor,
+            fontSize = 26.sp,
+            fontWeight = FontWeight.ExtraBold
+        )
+        if (inProgress) {
+            Box(
+                Modifier.size(6.dp).clip(CircleShape)
+                    .background(if (current) Color.White else BrandBlue)
+                    .align(Alignment.BottomCenter)
+                    .offset(y = (-6).dp)
             )
         }
-        Spacer(Modifier.width(10.dp))
-        Column(Modifier.weight(1f)) {
-            Text(
-                ep.title,
-                fontSize = 16.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = InkColor,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Spacer(Modifier.height(3.dp))
-            Text(
-                "第 ${ep.no} 集 · " + (if (playable) fmtDuration(ep.duration) else "还没有内容") +
-                    when {
-                        done -> "  ✓ 已看完"
-                        inProgress -> "  ·  上次看到 ${fmtClock(saved!!.posSec)}"
-                        else -> ""
-                    },
-                fontSize = 12.sp,
-                color = if (inProgress) BrandBlueDeep else SubColor,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            if (inProgress) {
-                Spacer(Modifier.height(4.dp))
-                KidProgress(epPct, Modifier.fillMaxWidth(), height = 5.dp)
-            }
+        if (done) {
+            Text("✓", color = Color(0xFF247A55), fontSize = 10.sp,
+                modifier = Modifier.align(Alignment.TopEnd).padding(4.dp))
         }
-        Spacer(Modifier.width(8.dp))
-        Box(
-            Modifier.size(44.dp).clip(CircleShape)
-                .background(if (playable) BrandBlue else Color(0xFFF1F5F9)),
-            contentAlignment = Alignment.Center
-        ) {
-            Text(
-                if (playable) "▶" else "🔒",
-                color = if (playable) Color.White else MutedColor,
-                fontSize = 18.sp,
-                fontWeight = FontWeight.Bold
-            )
+        if (!playable) {
+            Text("🔒", fontSize = 10.sp, modifier = Modifier.align(Alignment.TopEnd).padding(4.dp))
         }
     }
 }
@@ -792,7 +853,7 @@ private fun EpisodeRow(
 // ---------- 家长中心 ----------
 
 private val DAILY_OPTIONS = listOf(5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55, 60)
-private val ONCE_OPTIONS = listOf(1, 2, 3, 5, 10, 15, 20)
+private val ONCE_OPTIONS = listOf(1, 2, 3, 5, 10, 15, 20, 25, 30)
 
 @Composable
 fun SettingsScreen(vm: BabyViewModel, onBack: () -> Unit) {
@@ -810,6 +871,8 @@ fun SettingsScreen(vm: BabyViewModel, onBack: () -> Unit) {
     var newPinInput by remember { mutableStateOf("") }
     var confirmPinInput by remember { mutableStateOf("") }
     var editingPin by remember { mutableStateOf(false) }
+    var showRecover by remember { mutableStateOf(false) }
+    var showAdminEntry by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) { vm.refreshParentGate() }
 
@@ -860,13 +923,13 @@ fun SettingsScreen(vm: BabyViewModel, onBack: () -> Unit) {
                     .weight(1f)
                     .verticalScroll(rememberScrollState())
                     .padding(horizontal = 16.dp)
-            ) {
+            ) settingsScroll@ {
                 if (errMsg != null) {
-                    Banner("⚠️ ${errMsg ?: ""}", Color(0xFFFFF0F0), Color(0xFFC94A4A))
+                    Banner("⚠️ ${errMsg ?: ""}", Color(0xFFFFF0F0), Color(0xFFB83C3C))
                     Spacer(Modifier.height(8.dp))
                 }
                 if (okMsg != null) {
-                    Banner("✓ ${okMsg ?: ""}", Color(0xFFEAF8F0), Color(0xFF2E7D55))
+                    Banner("✓ ${okMsg ?: ""}", Color(0xFFE8F7EE), Color(0xFF2E7D55))
                     Spacer(Modifier.height(8.dp))
                 }
 
@@ -877,20 +940,55 @@ fun SettingsScreen(vm: BabyViewModel, onBack: () -> Unit) {
                             SectionTitle("🔒", "请输入访问密码")
                             Spacer(Modifier.height(10.dp))
                             Text(
-                                "家长中心仅限大人进入，输入访问密码后才能查看和操作",
+                                "家长设置仅限大人进入，输入访问密码后才能查看与操作",
                                 fontSize = 14.sp, color = SubColor, lineHeight = 20.sp
                             )
                             Spacer(Modifier.height(12.dp))
-                            KidField(pinInput, { pinInput = it }, "访问密码（6~32 位）", keyboardType = KeyboardType.Password)
+                            KidField(pinInput, { pinInput = it }, "请输入访问密码", keyboardType = KeyboardType.Password)
                             Spacer(Modifier.height(12.dp))
-                            PillButton("解锁家长中心", modifier = Modifier.fillMaxWidth(), enabled = !busy && pinInput.length >= 6) {
+                            PillButton("解锁", modifier = Modifier.fillMaxWidth(), enabled = !busy && pinInput.length >= 6) {
                                 save({ vm.verifyParentPin(pinInput) }, "家长中心已解锁") { pinInput = "" }
+                            }
+                            Spacer(Modifier.height(10.dp))
+                            Text(
+                                if (showRecover) "取消重设" else "忘记密码？用后台授权密钥重设",
+                                fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
+                                color = if (showRecover) MutedColor else BrandBlueDeep,
+                                modifier = Modifier.fillMaxWidth().clickable { showRecover = !showRecover }
+                                    .padding(vertical = 6.dp),
+                                textAlign = TextAlign.Center
+                            )
+                            if (showRecover) {
+                                Spacer(Modifier.height(6.dp))
+                                Box(
+                                    Modifier.fillMaxWidth().height(1.dp).background(LineColor)
+                                )
+                                Spacer(Modifier.height(10.dp))
+                                Text("后台授权密钥", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = SubColor)
+                                KidField(keyInput, { keyInput = it }, "粘贴 data/admin-key.txt 中的密钥")
+                                Spacer(Modifier.height(8.dp))
+                                KidField(newPinInput, { newPinInput = it }, "新访问密码（6~32 位）", keyboardType = KeyboardType.Password)
+                                Spacer(Modifier.height(8.dp))
+                                KidField(confirmPinInput, { confirmPinInput = it }, "确认新访问密码", keyboardType = KeyboardType.Password)
+                                Spacer(Modifier.height(10.dp))
+                                PillButton(
+                                    "重设访问密码并进入",
+                                    modifier = Modifier.fillMaxWidth(),
+                                    enabled = !busy && keyInput.isNotBlank() && newPinInput.length >= 6 && newPinInput == confirmPinInput
+                                ) {
+                                    save({ vm.recoverParentPin(keyInput, newPinInput) }, "访问密码已重设") {
+                                        showRecover = false
+                                        keyInput = ""
+                                        newPinInput = ""
+                                        confirmPinInput = ""
+                                    }
+                                }
                             }
                         } else {
                             SectionTitle("🔑", "设置家长中心访问密码")
                             Spacer(Modifier.height(10.dp))
                             Text(
-                                "设置 6~32 位访问密码，之后进入家长中心都需要输入，可随时在家长中心内修改",
+                                "设置 6~32 位访问密码，之后进入家长中心都需要输入；可随时在家长中心内修改",
                                 fontSize = 14.sp, color = SubColor, lineHeight = 20.sp
                             )
                             Spacer(Modifier.height(12.dp))
@@ -909,71 +1007,81 @@ fun SettingsScreen(vm: BabyViewModel, onBack: () -> Unit) {
                                 }
                             }
                         }
+                        Spacer(Modifier.height(10.dp))
+                        Text(
+                            "返回儿童端",
+                            fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = MutedColor,
+                            modifier = Modifier.fillMaxWidth().clickable { onBack() }
+                                .padding(vertical = 6.dp),
+                            textAlign = TextAlign.Center
+                        )
                     }
-                    return@Column
+                    return@settingsScroll
                 }
 
-                // 访问密码管理（宝宝端家长中心内可修改）
+                // 后台管理：与 Web 端一致，只显示「需后台授权密钥」；原生端按需展开授权与服务端地址
                 SectionCard {
-                    SectionTitle("🔑", "家长中心访问密码", if (vm.parentPinConfigured) "已开启" else "未设置")
-                    Spacer(Modifier.height(10.dp))
-                    Text(
-                        "孩子进入家长中心需输入访问密码；修改密码需验证当前密码",
-                        fontSize = 14.sp, color = SubColor, lineHeight = 20.sp
-                    )
-                    Spacer(Modifier.height(10.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        SmallButton(if (editingPin) "取消" else "修改密码") {
-                            editingPin = !editingPin
-                            pinInput = ""
-                            newPinInput = ""
-                            confirmPinInput = ""
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(
+                            Modifier.size(48.dp).clip(CircleShape).background(BrandBlueSoft),
+                            contentAlignment = Alignment.Center
+                        ) { Text("🔒", fontSize = 20.sp) }
+                        Spacer(Modifier.width(10.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text("后台管理", fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = InkColor)
+                            Spacer(Modifier.height(3.dp))
+                            Text(
+                                if (vm.hasAdminToken) "已授权，可修改生日与观看时长" else "需后台授权密钥",
+                                fontSize = 14.sp, color = SubColor, maxLines = 1, overflow = TextOverflow.Ellipsis
+                            )
                         }
-                        SmallButton("锁定") {
-                            vm.logoutParent()
-                            editingPin = false
+                        Spacer(Modifier.width(8.dp))
+                        SmallButton(if (showAdminEntry) "收起" else "进入后台") {
+                            showAdminEntry = !showAdminEntry
                         }
                     }
-                    if (editingPin) {
-                        Spacer(Modifier.height(12.dp))
-                        KidField(pinInput, { pinInput = it }, "当前访问密码", keyboardType = KeyboardType.Password)
+                    if (showAdminEntry) {
                         Spacer(Modifier.height(10.dp))
-                        KidField(newPinInput, { newPinInput = it }, "新访问密码（6~32 位）", keyboardType = KeyboardType.Password)
-                        Spacer(Modifier.height(10.dp))
-                        KidField(confirmPinInput, { confirmPinInput = it }, "确认新密码", keyboardType = KeyboardType.Password)
+                        Box(Modifier.fillMaxWidth().height(1.dp).background(LineColor))
                         Spacer(Modifier.height(12.dp))
-                        PillButton(
-                            "保存新密码",
-                            modifier = Modifier.fillMaxWidth(),
-                            enabled = !busy && pinInput.isNotEmpty() && newPinInput.length >= 6 && newPinInput == confirmPinInput
-                        ) {
-                            save({ vm.changeParentPin(pinInput, newPinInput) }, "访问密码已修改") {
-                                editingPin = false
-                                pinInput = ""
-                                newPinInput = ""
-                                confirmPinInput = ""
+                        if (vm.hasAdminToken) {
+                            Text("已授权，可修改生日与观看时长", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF2E7D55))
+                            Spacer(Modifier.height(10.dp))
+                        } else {
+                            KidField(keyInput, { keyInput = it }, "粘贴 data/admin-key.txt 中的密钥", keyboardType = KeyboardType.Password)
+                            Spacer(Modifier.height(10.dp))
+                            PillButton("验证授权密钥", modifier = Modifier.fillMaxWidth(), enabled = !busy && keyInput.isNotBlank()) {
+                                save({ vm.login(keyInput) }, "后台授权成功") { keyInput = "" }
+                            }
+                            Spacer(Modifier.height(10.dp))
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("🌐", fontSize = 16.sp)
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                "服务端 ${vm.serverBase}",
+                                fontSize = 13.sp, color = SubColor, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                            SmallButton(if (editingBase) "取消" else "更改") {
+                                editingBase = !editingBase
+                                baseInput = vm.serverBase
                             }
                         }
-                    }
-                }
-                Spacer(Modifier.height(12.dp))
-
-                // 后台授权（修改生日/时长等设置沿用后台授权密钥约定）
-                SectionCard {
-                    SectionTitle("🔒", "后台授权")
-                    Spacer(Modifier.height(10.dp))
-                    if (vm.hasAdminToken) {
-                        Text("已授权，可修改生日与观看时长", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF2E7D55))
-                    } else {
-                        Text(
-                            "修改生日与观看时长需粘贴后台授权密钥（见服务端 data/admin-key.txt）",
-                            fontSize = 14.sp, color = SubColor, lineHeight = 20.sp
-                        )
-                        Spacer(Modifier.height(12.dp))
-                        KidField(keyInput, { keyInput = it }, "粘贴后台授权密钥", keyboardType = KeyboardType.Password)
-                        Spacer(Modifier.height(12.dp))
-                        PillButton("验证授权密钥", modifier = Modifier.fillMaxWidth(), enabled = !busy && keyInput.isNotBlank()) {
-                            save({ vm.login(keyInput) }, "后台授权成功") { keyInput = "" }
+                        if (editingBase) {
+                            Spacer(Modifier.height(10.dp))
+                            KidField(baseInput, { baseInput = it }, "http://47.96.161.5", keyboardType = KeyboardType.Uri)
+                            Spacer(Modifier.height(10.dp))
+                            PillButton("保存并重新连接", modifier = Modifier.fillMaxWidth(), enabled = !busy) {
+                                save(
+                                    { vm.saveSettings(newBase = baseInput, key = keyInput.trim().takeIf { it.isNotBlank() }) },
+                                    "服务端已更新"
+                                ) {
+                                    editingBase = false
+                                    keyInput = ""
+                                    vm.refresh()
+                                }
+                            }
                         }
                     }
                 }
@@ -983,7 +1091,7 @@ fun SettingsScreen(vm: BabyViewModel, onBack: () -> Unit) {
                 SectionCard {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Box(
-                            Modifier.size(40.dp).clip(CircleShape).background(Color(0xFFFFF4D6)),
+                            Modifier.size(48.dp).clip(CircleShape).background(Color(0xFFFFF4D6)),
                             contentAlignment = Alignment.Center
                         ) { Text("🎂", fontSize = 20.sp) }
                         Spacer(Modifier.width(10.dp))
@@ -1018,7 +1126,7 @@ fun SettingsScreen(vm: BabyViewModel, onBack: () -> Unit) {
                 SectionCard {
                     SectionTitle("📅", "每日观看时长", "${s.dailyLimitSec / 60} 分钟")
                     Spacer(Modifier.height(8.dp))
-                    Text("今天已看 ${vm.dailyUsedSec / 60} 分钟 · 最高 60 分钟", fontSize = 14.sp, color = SubColor)
+                    Text("今天已看 ${vm.dailyUsedSec / 60} 分钟", fontSize = 14.sp, color = SubColor)
                     Spacer(Modifier.height(14.dp))
                     val perRow = if (screenClass() == ScreenClass.Compact) 4 else 6
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1046,7 +1154,7 @@ fun SettingsScreen(vm: BabyViewModel, onBack: () -> Unit) {
                     val options = ONCE_OPTIONS.filter { it <= rule.onceSec / 60 }
                     SectionTitle("⏱", "单次观看时长", "$onceMin 分钟")
                     Spacer(Modifier.height(8.dp))
-                    Text("${s.zone}档默认 ${rule.onceSec / 60} 分钟，最多不超过档位上限", fontSize = 14.sp, color = SubColor)
+                    Text("${s.zone}档默认 ${rule.onceSec / 60} 分钟", fontSize = 14.sp, color = SubColor)
                     Spacer(Modifier.height(14.dp))
                     val perRow = if (screenClass() == ScreenClass.Compact) 4 else 6
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1071,7 +1179,7 @@ fun SettingsScreen(vm: BabyViewModel, onBack: () -> Unit) {
                 SectionCard {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Box(
-                            Modifier.size(40.dp).clip(CircleShape).background(Color(0xFFEAF8F0)),
+                            Modifier.size(48.dp).clip(CircleShape).background(Color(0xFFE8F7EE)),
                             contentAlignment = Alignment.Center
                         ) { Text("🐢", fontSize = 20.sp) }
                         Spacer(Modifier.width(10.dp))
@@ -1079,7 +1187,7 @@ fun SettingsScreen(vm: BabyViewModel, onBack: () -> Unit) {
                             Text("只看慢节奏", fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = InkColor)
                             Spacer(Modifier.height(3.dp))
                             Text(
-                                "仅显示「极慢 / 慢」的动画 · ${if (s.paceOnly) "已开启" else "已关闭"}",
+                                "${if (s.paceOnly) "已开启" else "已关闭"}",
                                 fontSize = 14.sp, color = SubColor
                             )
                         }
@@ -1094,50 +1202,67 @@ fun SettingsScreen(vm: BabyViewModel, onBack: () -> Unit) {
                 }
                 Spacer(Modifier.height(12.dp))
 
-                // 服务端地址
-                SectionCard {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(
-                            Modifier.size(40.dp).clip(CircleShape).background(BrandBlueSoft),
-                            contentAlignment = Alignment.Center
-                        ) { Text("🌐", fontSize = 20.sp) }
-                        Spacer(Modifier.width(10.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text("服务端地址", fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = InkColor)
-                            Spacer(Modifier.height(3.dp))
-                            Text(vm.serverBase, fontSize = 14.sp, color = SubColor, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        }
-                        Spacer(Modifier.width(8.dp))
-                        SmallButton(if (editingBase) "取消" else "更改") {
-                            editingBase = !editingBase
-                            baseInput = vm.serverBase
-                        }
-                    }
-                    if (editingBase) {
-                        Spacer(Modifier.height(12.dp))
-                        KidField(baseInput, { baseInput = it }, "http://192.168.1.10:3000", keyboardType = KeyboardType.Uri)
-                        Spacer(Modifier.height(10.dp))
-                        PillButton("保存并重新连接", modifier = Modifier.fillMaxWidth(), enabled = !busy) {
-                            save(
-                                { vm.saveSettings(newBase = baseInput, key = keyInput.trim().takeIf { it.isNotBlank() }) },
-                                "服务端已更新"
-                            ) {
-                                editingBase = false
-                                keyInput = ""
-                                vm.refresh()
-                            }
-                        }
-                    }
-                }
-                Spacer(Modifier.height(18.dp))
+                Spacer(Modifier.height(14.dp))
                 Text(
                     "时长调小后不会补回，也不会退回已看时长；每天 0 点自动重新开始。",
                     fontSize = 14.sp,
                     color = MutedColor,
                     textAlign = TextAlign.Center,
                     lineHeight = 20.sp,
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)
                 )
+                Spacer(Modifier.height(14.dp))
+
+                // 访问密码：与 Web ParentPinGate 底部卡片一致，置于末尾
+                SectionCard {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(
+                            Modifier.size(48.dp).clip(CircleShape).background(BrandBlueSoft),
+                            contentAlignment = Alignment.Center
+                        ) { Text("🔑", fontSize = 20.sp) }
+                        Spacer(Modifier.width(10.dp))
+                        Text(
+                            "访问密码",
+                            fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = InkColor,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            SmallButton(if (editingPin) "取消" else "修改密码") {
+                                editingPin = !editingPin
+                                pinInput = ""
+                                newPinInput = ""
+                                confirmPinInput = ""
+                            }
+                            SmallButton("锁定") {
+                                vm.logoutParent()
+                                editingPin = false
+                            }
+                        }
+                    }
+                    if (editingPin) {
+                        Spacer(Modifier.height(12.dp))
+                        Box(Modifier.fillMaxWidth().height(1.dp).background(LineColor))
+                        Spacer(Modifier.height(12.dp))
+                        KidField(pinInput, { pinInput = it }, "当前访问密码", keyboardType = KeyboardType.Password)
+                        Spacer(Modifier.height(10.dp))
+                        KidField(newPinInput, { newPinInput = it }, "新访问密码（6~32 位）", keyboardType = KeyboardType.Password)
+                        Spacer(Modifier.height(10.dp))
+                        KidField(confirmPinInput, { confirmPinInput = it }, "确认新密码", keyboardType = KeyboardType.Password)
+                        Spacer(Modifier.height(10.dp))
+                        PillButton(
+                            "保存新密码",
+                            modifier = Modifier.fillMaxWidth(),
+                            enabled = !busy && pinInput.isNotEmpty() && newPinInput.length >= 6 && newPinInput == confirmPinInput
+                        ) {
+                            save({ vm.changeParentPin(pinInput, newPinInput) }, "访问密码已修改") {
+                                editingPin = false
+                                pinInput = ""
+                                newPinInput = ""
+                                confirmPinInput = ""
+                            }
+                        }
+                    }
+                }
                 Spacer(Modifier.height(28.dp))
             }
         }
@@ -1159,7 +1284,7 @@ private fun SectionCard(content: @Composable ColumnScope.() -> Unit) {
 private fun SectionTitle(emoji: String, title: String, trailing: String? = null) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Box(
-            Modifier.size(40.dp).clip(CircleShape).background(BrandBlueSoft),
+            Modifier.size(48.dp).clip(CircleShape).background(BrandBlueSoft),
             contentAlignment = Alignment.Center
         ) { Text(emoji, fontSize = 20.sp) }
         Spacer(Modifier.width(10.dp))
@@ -1181,7 +1306,7 @@ private fun SmallButton(text: String, onClick: () -> Unit) {
         Modifier
             .height(48.dp)
             .clip(RoundedCornerShape(16.dp))
-            .background(FieldBg)
+            .background(BrandBlueSoft)
             .clickable { onClick() }
             .padding(horizontal = 16.dp),
         contentAlignment = Alignment.Center
@@ -1201,6 +1326,7 @@ private fun OptionChip(
         modifier
             .height(52.dp)
             .clip(RoundedCornerShape(16.dp))
+            .border(1.dp, if (selected) BrandBlue else LineColor, RoundedCornerShape(16.dp))
             .background(if (selected) BrandBlue else FieldBg)
             .clickable(enabled = !selected) { onClick() },
         contentAlignment = Alignment.Center
@@ -1228,7 +1354,7 @@ private fun SettingsSwitch(checked: Boolean, enabled: Boolean, onToggle: () -> U
                 .width(58.dp)
                 .height(34.dp)
                 .clip(RoundedCornerShape(17.dp))
-                .background(if (checked) BrandBlue else Color(0xFFDDE3EA))
+                .background(if (checked) BrandBlue else Color(0xFFE8E4DC))
                 .padding(3.dp),
             contentAlignment = if (checked) Alignment.CenterEnd else Alignment.CenterStart
         ) {
@@ -1261,11 +1387,11 @@ fun EndScreen(vm: BabyViewModel, type: String, onHome: () -> Unit) {
     val c = when (type) {
         "daily" -> EndContent(
             "🌙", "今天看完啦", "今天的动画时间用完啦，明天再来吧", "好的",
-            Color(0xFFEDE9FF)
+            Color(0xFFEFEDFF)
         )
         "done" -> EndContent(
             "🎉", "看完啦！", "真棒！这个动画片看完啦", "回首页",
-            Color(0xFFE6F8EE)
+            Color(0xFFE8F7EE)
         )
         else -> EndContent(
             "😌", "休息一下吧", "单次观看时间到啦，让眼睛放松一下，看看远处吧", "休息好了",
@@ -1301,7 +1427,7 @@ fun EndScreen(vm: BabyViewModel, type: String, onHome: () -> Unit) {
             Text(c.desc, fontSize = 17.sp, color = SubColor, textAlign = TextAlign.Center, lineHeight = 26.sp)
             Spacer(Modifier.height(16.dp))
             Row(
-                Modifier.clip(RoundedCornerShape(14.dp)).background(Color(0xFFF7F3EA))
+                Modifier.clip(RoundedCornerShape(14.dp)).background(Color(0xFFFFFDF9))
                     .padding(horizontal = 14.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {

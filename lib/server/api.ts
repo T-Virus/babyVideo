@@ -6,6 +6,7 @@
 import { NextResponse } from "next/server";
 import {
   CATEGORIES,
+  ZONE_ORDER,
   videoKindLabel,
   type Collection,
   type Episode,
@@ -13,7 +14,7 @@ import {
   type Pace,
   type VideoKind,
 } from "@/lib/data";
-import type { Zone } from "@/lib/core";
+import { ageRangeOfZones, type Zone } from "@/lib/core";
 import { DEFAULT_DEVICE_ID } from "@/lib/server/db";
 
 export function ok<T>(data: T, status = 200): NextResponse {
@@ -53,6 +54,24 @@ export async function readJson(req: Request): Promise<Record<string, unknown> | 
   }
 }
 
+/** 宝宝生日统一校验：YYYY-MM-DD 真实日期、不早于 2018 年、不晚于今天 */
+export function validateBirthday(birthday: unknown): string | null {
+  if (typeof birthday !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(birthday)) {
+    return null;
+  }
+  const [y, m, d] = birthday.split("-").map(Number);
+  const dt = new Date(y, m - 1, d);
+  if (dt.getFullYear() !== y || dt.getMonth() !== m - 1 || dt.getDate() !== d) {
+    return null;
+  }
+  if (y < 2018 || dt.getTime() > Date.now()) return null;
+  return birthday;
+}
+
+/** 0.2.13 婴幼儿配色令牌：新建合集封面默认柔和渐变 */
+export const DEFAULT_COVER_FROM = "#FFF4D6";
+export const DEFAULT_COVER_TO = "#FFE4C4";
+
 function str(v: unknown, fallback = ""): string {
   return typeof v === "string" ? v.trim() : fallback;
 }
@@ -62,7 +81,7 @@ function int(v: unknown, fallback = 0): number {
   return Number.isFinite(n) ? Math.trunc(n) : fallback;
 }
 
-const ZONES: Zone[] = ["启蒙", "探索", "进阶"];
+const ZONES: Zone[] = [...ZONE_ORDER];
 const PACES: Pace[] = ["极慢", "慢", "正常"];
 const ORIENTATIONS: Orientation[] = ["landscape", "portrait"];
 const VIDEO_KINDS: VideoKind[] = ["local", "direct", "hls", "page", "embed"];
@@ -77,6 +96,14 @@ function httpUrlField(v: unknown, max = 4096): string | null {
   } catch {
     return null;
   }
+}
+
+// 封面允许本地 / 相对路径或 http(s) 图片链接；空字符串表示清除
+function coverField(v: unknown): string | null {
+  const s = str(v).slice(0, 2048);
+  if (!s) return "";
+  if (s.startsWith("/")) return s;
+  return httpUrlField(s, 2048);
 }
 
 export function parseCollectionPatch(
@@ -106,9 +133,11 @@ export function parseCollectionPatch(
       : [];
     if (zones.length === 0) return null;
     patch.zones = zones;
+    // 适用月龄完全由分区派生，不接受手工覆盖
+    const range = ageRangeOfZones(zones);
+    patch.minAge = range.minAge;
+    patch.maxAge = range.maxAge;
   }
-  if (raw.minAge !== undefined) patch.minAge = Math.max(0, int(raw.minAge));
-  if (raw.maxAge !== undefined) patch.maxAge = Math.max(0, int(raw.maxAge));
   if (raw.pace !== undefined) {
     if (typeof raw.pace !== "string" || !PACES.includes(raw.pace as Pace)) return null;
     patch.pace = raw.pace as Pace;
@@ -118,10 +147,14 @@ export function parseCollectionPatch(
       return null;
     patch.orientation = raw.orientation as Orientation;
   }
-  if (raw.cover !== undefined) patch.cover = str(raw.cover);
+  if (raw.cover !== undefined) {
+    const cover = coverField(raw.cover);
+    if (cover === null) return null;
+    patch.cover = cover;
+  }
   if (raw.emoji !== undefined) patch.emoji = str(raw.emoji, "🎬") || "🎬";
-  if (raw.from !== undefined) patch.from = str(raw.from, "#fff0dc") || "#fff0dc";
-  if (raw.to !== undefined) patch.to = str(raw.to, "#ffd39e") || "#ffd39e";
+  if (raw.from !== undefined) patch.from = str(raw.from, DEFAULT_COVER_FROM) || DEFAULT_COVER_FROM;
+  if (raw.to !== undefined) patch.to = str(raw.to, DEFAULT_COVER_TO) || DEFAULT_COVER_TO;
   if (raw.source !== undefined) patch.source = str(raw.source, "本地媒体库") || "本地媒体库";
   if (raw.playable !== undefined) patch.playable = Boolean(raw.playable);
   return patch;
@@ -132,19 +165,21 @@ export function parseCollectionInput(
 ): Omit<Collection, "id"> | null {
   const patch = parseCollectionPatch(raw);
   if (!patch || !patch.title) return null;
+  const zones = patch.zones ?? ["启蒙"];
+  const range = ageRangeOfZones(zones);
   return {
     title: patch.title,
     desc: patch.desc ?? "陪宝宝一起看这个合集吧。",
     cat: patch.cat ?? [CATEGORIES[0].id],
-    zones: patch.zones ?? ["启蒙"],
-    minAge: patch.minAge ?? 0,
-    maxAge: patch.maxAge ?? 144,
+    zones,
+    minAge: range.minAge,
+    maxAge: range.maxAge,
     pace: patch.pace ?? "慢",
     orientation: patch.orientation ?? "landscape",
     cover: patch.cover ?? "",
     emoji: patch.emoji ?? "🎬",
-    from: patch.from ?? "#fff0dc",
-    to: patch.to ?? "#ffd39e",
+    from: patch.from ?? DEFAULT_COVER_FROM,
+    to: patch.to ?? DEFAULT_COVER_TO,
     source: patch.source ?? "本地媒体库",
     playable: patch.playable ?? true,
   };
@@ -176,7 +211,11 @@ export function parseEpisodePatch(
     patch.orientation = raw.orientation as Orientation;
   }
   if (raw.file !== undefined) patch.file = str(raw.file);
-  if (raw.cover !== undefined) patch.cover = str(raw.cover);
+  if (raw.cover !== undefined) {
+    const cover = coverField(raw.cover);
+    if (cover === null) return null;
+    patch.cover = cover;
+  }
   if (raw.emoji !== undefined) patch.emoji = str(raw.emoji);
   if (raw.from !== undefined) patch.from = str(raw.from);
   if (raw.to !== undefined) patch.to = str(raw.to);

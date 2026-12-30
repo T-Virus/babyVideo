@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import {
   CATEGORIES,
+  ZONE_ORDER,
   fmtDuration,
   videoKindLabel,
   type Collection,
@@ -12,20 +13,26 @@ import {
   type VideoKind,
   type Zone,
 } from "@/lib/data";
+import { ageRangeOfZones } from "@/lib/core";
 import { useContent } from "@/lib/content-context";
 import { Cover } from "@/components/Cover";
 import { SelectMenu } from "@/components/select-menu";
 import { Modal } from "@/components/modal";
 import { probeVideoMeta, ratioLabel } from "@/lib/media-aspect";
 
-const ZONES: Zone[] = ["启蒙", "探索", "进阶"];
+const ZONE_AGE_HINT: Record<Zone, string> = {
+  启蒙: "0-2岁",
+  探索: "3岁",
+  进阶: "4岁",
+  成长: "5岁+",
+};
 const PACES: Pace[] = ["极慢", "慢", "正常"];
 const EMOJI_CHOICES = [
   "🦷", "🙂", "🚂", "🔺", "🐶", "🔤", "☀️", "🦊",
   "🚀", "🖍️", "🎵", "🌛", "📖", "🎬", "⭐", "🧸",
 ];
 const GRADIENT_PRESETS = [
-  { from: "#fff0dc", to: "#ffd39e" },
+  { from: "#FFF4D6", to: "#FFE4C4" },
   { from: "#ffe4f5", to: "#ffbee4" },
   { from: "#dff0ff", to: "#aad7ff" },
   { from: "#d9fbe9", to: "#a2efcc" },
@@ -104,6 +111,53 @@ export const fieldCls =
   "mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm outline-none focus:border-blue-400 focus:ring-2 focus:ring-blue-100 transition";
 export const labelCls = "block text-slate-500 text-xs font-bold";
 
+/** 封面图片链接输入：仅接受 http(s) 地址或以 / 开头的站内路径 */
+function CoverUrlField({
+  value,
+  onChange,
+  onApply,
+}: {
+  value: string;
+  onChange: (v: string) => void;
+  onApply: (url: string | null) => void;
+}) {
+  const submit = () => {
+    const s = value.trim();
+    if (s.startsWith("/")) return onApply(s);
+    try {
+      const u = new URL(s);
+      return onApply(u.protocol === "http:" || u.protocol === "https:" ? s : null);
+    } catch {
+      return onApply(null);
+    }
+  };
+  return (
+    <div className="flex gap-1.5">
+      <input
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") {
+            e.preventDefault();
+            submit();
+          }
+        }}
+        placeholder="或粘贴图片链接 https://..."
+        className="min-w-0 flex-1 h-9 rounded-xl border border-slate-200 bg-white px-3 text-xs outline-none focus:border-blue-400 focus:ring-2 focus:ring-blue-100"
+      />
+      <button
+        type="button"
+        onClick={submit}
+        className="h-9 px-3 shrink-0 rounded-xl bg-blue-500 text-white text-xs font-bold hover:bg-blue-600"
+      >
+        使用链接
+      </button>
+    </div>
+  );
+}
+
+const COVER_URL_ERR = "请输入 http:// 或 https:// 开头的图片链接，或以 / 开头的站内路径";
+
 // ---------------- 新建 / 编辑合集 ----------------
 export function CollectionForm({
   initial,
@@ -118,8 +172,6 @@ export function CollectionForm({
   const [desc, setDesc] = useState("");
   const [cat, setCat] = useState(CATEGORIES[0].id);
   const [zones, setZones] = useState<Zone[]>(["启蒙", "探索"]);
-  const [minAge, setMinAge] = useState(12);
-  const [maxAge, setMaxAge] = useState(72);
   const [pace, setPace] = useState<Pace>("慢");
   const [orientation, setOrientation] = useState<Orientation>("landscape");
   const [cover, setCover] = useState("");
@@ -130,6 +182,7 @@ export function CollectionForm({
   const [err, setErr] = useState("");
   const [uploading, setUploading] = useState(false);
   const [coverHint, setCoverHint] = useState("");
+  const [coverUrlInput, setCoverUrlInput] = useState("");
   const { uploadFile } = useContent();
 
   useEffect(() => {
@@ -138,11 +191,10 @@ export function CollectionForm({
       setDesc(initial.desc);
       setCat(initial.cat[0] ?? CATEGORIES[0].id);
       setZones(initial.zones);
-      setMinAge(initial.minAge);
-      setMaxAge(initial.maxAge);
       setPace(initial.pace);
       setOrientation(initial.orientation ?? "landscape");
       setCover(initial.cover);
+      setCoverUrlInput(initial.cover);
       setCoverHint(initial.cover ? "已使用自定义封面" : "");
       setEmoji(initial.emoji);
       setFrom(initial.from);
@@ -154,11 +206,10 @@ export function CollectionForm({
       setDesc("");
       setCat(CATEGORIES[0].id);
       setZones(["启蒙", "探索"]);
-      setMinAge(12);
-      setMaxAge(72);
       setPace("慢");
       setOrientation("landscape");
       setCover("");
+      setCoverUrlInput("");
       setCoverHint("");
       setEmoji("🎬");
       setFrom(preset.from);
@@ -167,6 +218,8 @@ export function CollectionForm({
     }
     setErr("");
   }, [initial]);
+
+  const ageRange = ageRangeOfZones(zones);
 
   const toggleZone = (z: Zone) => {
     setZones((prev) =>
@@ -184,6 +237,7 @@ export function CollectionForm({
         uploadFile(file, "cover"),
       ]);
       setCover(uploaded.url);
+      setCoverUrlInput(uploaded.url);
       setCoverHint(hint);
     } catch (e) {
       setErr(e instanceof Error ? e.message : "封面上传失败，请换一张试试");
@@ -206,8 +260,8 @@ export function CollectionForm({
       desc: desc.trim() || "陪宝宝一起看这个合集吧。",
       cat: [cat],
       zones,
-      minAge: Math.max(0, Number(minAge) || 0),
-      maxAge: Math.max(0, Number(maxAge) || 0),
+      minAge: ageRange.minAge,
+      maxAge: ageRange.maxAge,
       pace,
       orientation,
       cover,
@@ -250,8 +304,22 @@ export function CollectionForm({
               onChange={(e) => onImage(e.target.files?.[0])}
               className="block w-full text-xs text-slate-500 file:mr-2 file:px-3 file:py-2 file:rounded-lg file:border-0 file:bg-orange-500 file:text-white file:font-bold hover:file:bg-orange-600"
             />
+            <CoverUrlField
+              value={coverUrlInput}
+              onChange={setCoverUrlInput}
+              onApply={(url) => {
+                if (url === null) {
+                  setErr(COVER_URL_ERR);
+                  return;
+                }
+                setErr("");
+                setCover(url);
+                setCoverUrlInput(url);
+                setCoverHint(url ? "已使用图片链接" : "");
+              }}
+            />
             <div className="text-xs text-slate-500 leading-relaxed">
-              📐 {coverRecommend(orientation)}
+              📐 {coverRecommend(orientation)}；留空使用默认封面
             </div>
             {coverHint && (
               <div className="text-xs text-emerald-600 font-bold">{coverHint}</div>
@@ -260,11 +328,12 @@ export function CollectionForm({
               <button
                 onClick={() => {
                   setCover("");
+                  setCoverUrlInput("");
                   setCoverHint("");
                 }}
                 className="text-xs text-slate-400 hover:text-orange-500 font-bold"
               >
-                清除上传图片，改用默认封面
+                清除封面图片，改用默认封面
               </button>
             )}
             <div className="text-xs text-slate-400">
@@ -374,46 +443,39 @@ export function CollectionForm({
         </div>
       </Section>
 
-      <Section step="3" title="适用规则" hint="决定儿童端哪些宝宝能看到">
+      <Section step="3" title="适用规则" hint="根据所选分区自动生成月龄范围">
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div className="sm:col-span-2">
             <span className={labelCls}>适用分区</span>
-            <div className="mt-2 flex gap-2">
-              {ZONES.map((z) => (
+            <div className="mt-2 flex flex-wrap gap-2">
+              {ZONE_ORDER.map((z) => (
                 <button
                   key={z}
                   onClick={() => toggleZone(z)}
-                  className={`h-9 px-5 rounded-xl text-xs font-bold transition ${
+                  className={`h-11 px-4 rounded-xl text-xs font-bold transition flex flex-col items-center justify-center leading-tight ${
                     zones.includes(z)
                       ? "bg-orange-500 text-white"
                       : "bg-slate-100 text-slate-500 hover:bg-slate-200"
                   }`}
                 >
-                  {z}
+                  <span>{z}</span>
+                  <span className="text-[10px] font-medium opacity-85 whitespace-nowrap">{ZONE_AGE_HINT[z]}</span>
                 </button>
               ))}
             </div>
           </div>
-          <label>
-            <span className={labelCls}>最小月龄</span>
-            <input
-              type="number"
-              min={0}
-              value={minAge}
-              onChange={(e) => setMinAge(Number(e.target.value))}
-              className={fieldCls}
-            />
-          </label>
-          <label>
-            <span className={labelCls}>最大月龄</span>
-            <input
-              type="number"
-              min={0}
-              value={maxAge}
-              onChange={(e) => setMaxAge(Number(e.target.value))}
-              className={fieldCls}
-            />
-          </label>
+          <div>
+            <span className={labelCls}>最小月龄（自动）</span>
+            <div className={`${fieldCls} bg-slate-50 text-slate-600`}>
+              {ageRange.minAge} 个月
+            </div>
+          </div>
+          <div>
+            <span className={labelCls}>最大月龄（自动）</span>
+            <div className={`${fieldCls} bg-slate-50 text-slate-600`}>
+              {ageRange.maxAge === 0 ? "不限" : `${ageRange.maxAge} 个月`}
+            </div>
+          </div>
           <label className="sm:col-span-2 flex items-center gap-2 text-sm text-slate-600 pt-1">
             <input
               type="checkbox"
@@ -480,6 +542,7 @@ export function EpisodeForm({
   );
   const [file, setFile] = useState(initial?.videoUrl ? "" : initial?.file ?? "");
   const [cover, setCover] = useState(initial?.cover ?? "");
+  const [coverUrlInput, setCoverUrlInput] = useState(initial?.cover ?? "");
   const [emoji, setEmoji] = useState(initial?.emoji ?? "");
   const [err, setErr] = useState("");
   const [uploading, setUploading] = useState(false);
@@ -635,6 +698,7 @@ export function EpisodeForm({
         uploadFile(f, "cover"),
       ]);
       setCover(uploaded.url);
+      setCoverUrlInput(uploaded.url);
       setCoverHint(hint);
     } catch (e) {
       setErr(e instanceof Error ? e.message : "封面上传失败");
@@ -864,11 +928,12 @@ export function EpisodeForm({
             >
               <Cover
                 spec={{
-                  cover,
+                  cover: cover || selectedCollection.cover,
                   emoji: emoji || selectedCollection.emoji,
                   from: selectedCollection.from,
                   to: selectedCollection.to,
                 }}
+                fallbackCover={selectedCollection.cover}
                 orientation={orientation}
                 emojiSize="text-3xl sm:text-4xl"
               />
@@ -881,8 +946,22 @@ export function EpisodeForm({
               onChange={(e) => onImage(e.target.files?.[0])}
               className="block w-full text-xs text-slate-500 file:mr-2 file:px-3 file:py-2 file:rounded-lg file:border-0 file:bg-slate-800 file:text-white file:font-bold hover:file:bg-slate-700"
             />
+            <CoverUrlField
+              value={coverUrlInput}
+              onChange={setCoverUrlInput}
+              onApply={(url) => {
+                if (url === null) {
+                  setErr(COVER_URL_ERR);
+                  return;
+                }
+                setErr("");
+                setCover(url);
+                setCoverUrlInput(url);
+                setCoverHint(url ? "已使用图片链接" : "");
+              }}
+            />
             <div className="text-xs text-slate-500 leading-relaxed">
-              📐 {coverRecommend(orientation)}
+              📐 {coverRecommend(orientation)}；留空自动使用合集封面，合集也无封面时用默认封面
             </div>
             {coverHint && (
               <div className="text-xs text-emerald-600 font-bold">{coverHint}</div>
@@ -897,11 +976,12 @@ export function EpisodeForm({
               <button
                 onClick={() => {
                   setCover("");
+                  setCoverUrlInput("");
                   setCoverHint("");
                 }}
                 className="text-xs text-slate-400 hover:text-orange-500 font-bold"
               >
-                清除上传封面
+                清除分集封面，改用合集封面
               </button>
             )}
             {uploading && <div className="text-xs text-slate-400">图片处理中...</div>}

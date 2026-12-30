@@ -193,6 +193,7 @@ export function VideoPreviewModal({
               <div className="relative w-full h-full">
                 <Cover
                   spec={coverOf(collection, episode)}
+                  fallbackCover={collection.cover}
                   orientation={effective}
                   fit="contain"
                   emojiSize="text-5xl sm:text-7xl"

@@ -52,10 +52,11 @@ export function orientationName(orientation: string): string {
 @Component
 export struct CoverTile {
   @Prop serverBase: string = '';
-  @Prop cover: string = '';
+  @Prop @Watch('resetCoverStage') cover: string = '';
+  @Prop @Watch('resetCoverStage') fallbackCover: string = '';
   @Prop emoji: string = '🎬';
-  @Prop from: string = '#FFF3E4';
-  @Prop to: string = '#D9EBFF';
+  @Prop from: string = '#FFF4D6';
+  @Prop to: string = '#D3E8FF';
   @Prop orientation: string = 'landscape';
   @Prop badge: string = '';
   @Prop duration: string = '';
@@ -63,6 +64,23 @@ export struct CoverTile {
   @Prop emojiSize: number = 42;
   @Prop radius: number = 20;
   @Prop fixedHeight: number = 0;
+  @Prop fillHeight: boolean = false;
+  @State coverStage: number = 0;
+
+  private resetCoverStage(): void {
+    this.coverStage = 0;
+  }
+
+  private activeCover(): string {
+    const chain: string[] = [];
+    if (this.cover.length > 0) {
+      chain.push(this.cover);
+    }
+    if (this.fallbackCover.length > 0 && this.fallbackCover !== this.cover) {
+      chain.push(this.fallbackCover);
+    }
+    return chain[this.coverStage] ?? '';
+  }
 
   private absolute(path: string): string {
     if (path.length === 0) {
@@ -76,9 +94,13 @@ export struct CoverTile {
 
   @Builder
   CoverContent() {
-      if (this.cover.length > 0) {
-        Image(this.absolute(this.cover))
-          .width('100%').height('100%').objectFit(ImageFit.Cover)
+      if (this.activeCover().length > 0) {
+        Image(this.absolute(this.activeCover()))
+          .width('100%').height('100%')
+          .objectFit(this.fixedHeight > 0 && this.orientation === 'portrait' ? ImageFit.Contain : ImageFit.Cover)
+          .onError(() => {
+            this.coverStage += 1;
+          })
       } else {
         Text(this.emoji.length > 0 ? this.emoji : '🎬')
           .fontSize(this.emojiSize)
@@ -107,7 +129,12 @@ export struct CoverTile {
   }
 
   build() {
-    if (this.fixedHeight > 0) {
+    if (this.fillHeight) {
+      Stack() { this.CoverContent() }
+        .width('100%').height('100%')
+        .borderRadius(this.radius).clip(true)
+        .linearGradient({ angle: 135, colors: [[this.from, 0.0], [this.to, 1.0]] })
+    } else if (this.fixedHeight > 0) {
       Stack() { this.CoverContent() }
         .width('100%').height(this.fixedHeight)
         .borderRadius(this.radius).clip(true)

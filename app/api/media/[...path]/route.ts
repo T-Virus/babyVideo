@@ -26,6 +26,10 @@ export async function GET(req: Request, { params }: Ctx) {
 
   const size = stat.size;
   const type = mimeOf(file);
+  const baseHeaders = {
+    "X-Content-Type-Options": "nosniff",
+    "Content-Security-Policy": "default-src 'none'; sandbox",
+  };
   const range = req.headers.get("range");
 
   if (range) {
@@ -65,6 +69,7 @@ export async function GET(req: Request, { params }: Ctx) {
     return new Response(stream, {
       status: 206,
       headers: {
+        ...baseHeaders,
         "Content-Type": type,
         "Content-Length": String(end - start + 1),
         "Content-Range": `bytes ${start}-${end}/${size}`,
@@ -78,6 +83,7 @@ export async function GET(req: Request, { params }: Ctx) {
   return new Response(stream, {
     status: 200,
     headers: {
+      ...baseHeaders,
       "Content-Type": type,
       "Content-Length": String(size),
       "Accept-Ranges": "bytes",

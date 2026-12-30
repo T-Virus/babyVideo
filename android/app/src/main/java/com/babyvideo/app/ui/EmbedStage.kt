@@ -7,6 +7,7 @@ import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
@@ -14,7 +15,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -34,6 +34,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import coil.compose.AsyncImage
+import com.babyvideo.app.BabyViewModel
 import java.net.URI
 
 // ============================================================
@@ -146,9 +147,11 @@ private fun configureEmbedWebView(web: WebView, baseUrl: String, onLoaded: () ->
 
 @Composable
 fun EmbedStage(
+    vm: BabyViewModel,
     url: String,
     playing: Boolean,
     poster: String?,
+    fallbackPoster: String?,
     emoji: String,
     from: String,
     to: String,
@@ -157,8 +160,16 @@ fun EmbedStage(
 ) {
     val target = remember(url, playing) { embedPlayUrl(url, playing) }
     var loading by remember(target) { mutableStateOf(true) }
+    val posters = remember(poster, fallbackPoster) {
+        listOfNotNull(
+            poster?.takeIf { it.isNotEmpty() },
+            fallbackPoster?.takeIf { it.isNotEmpty() }
+        ).distinct()
+    }
+    var posterFail by remember(poster, fallbackPoster) { mutableStateOf(0) }
+    val activePoster = posters.getOrNull(posterFail).orEmpty()
 
-    Box(modifier.clip(RoundedCornerShape(24.dp)), contentAlignment = Alignment.Center) {
+    Box(modifier.background(Color.Black), contentAlignment = Alignment.Center) {
         if (playing) {
             // target 变化时重建 WebView（与 Web 端 iframe key={src} 行为一致）
             key(target) {
@@ -182,14 +193,14 @@ fun EmbedStage(
                     .align(Alignment.TopCenter)
                     .fillMaxWidth()
                     .height(44.dp)
-                    .background(Brush.verticalGradient(listOf(Color(0xFF0E141A), Color.Transparent)))
+                    .background(Brush.verticalGradient(listOf(Color(0xE6000000), Color.Transparent)))
             )
             Box(
                 Modifier
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
                     .height(56.dp)
-                    .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xFF0E141A))))
+                    .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xE6000000))))
             )
             // 透明点击层：禁止小朋友点击平台播放器 UI，点击画面仅切换暂停/继续
             Box(
@@ -209,15 +220,16 @@ fun EmbedStage(
             }
         } else {
             // 未起播/暂停：显示封面与播放按钮（与 Web CleanEmbed 一致）
-            val fromColor = parseColorSafe(from, Color(0xFFFFF0DC))
-            val toColor = parseColorSafe(to, Color(0xFFFFD39E))
+            val fromColor = parseColorSafe(from, Color(0xFFFFF4D6))
+            val toColor = parseColorSafe(to, Color(0xFFD3E8FF))
             Box(Modifier.matchParentSize().background(Brush.linearGradient(listOf(fromColor, toColor))))
-            if (!poster.isNullOrBlank()) {
+            if (activePoster.isNotEmpty()) {
                 AsyncImage(
-                    model = poster,
+                    model = vm.absoluteUrl(activePoster),
                     contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.matchParentSize()
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier.matchParentSize(),
+                    onError = { posterFail = (posterFail + 1).coerceAtMost(posters.size) }
                 )
             } else {
                 Text(
@@ -227,15 +239,13 @@ fun EmbedStage(
                     modifier = Modifier.align(Alignment.Center)
                 )
             }
-            Box(
-                Modifier.matchParentSize().background(Color.Black.copy(alpha = 0.35f)),
-                contentAlignment = Alignment.Center
-            ) {
+            Box(Modifier.matchParentSize().background(Color.Black), contentAlignment = Alignment.Center) {
                 Box(
-                    Modifier.size(76.dp).clip(CircleShape).background(BrandBlue),
+                    Modifier.size(48.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.45f))
+                        .border(1.dp, Color.White.copy(alpha = 0.25f), CircleShape),
                     contentAlignment = Alignment.Center
                 ) {
-                    Text("▶", color = Color.White, fontSize = 30.sp, fontWeight = FontWeight.Bold)
+                    Text("▶", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
                 }
             }
             Box(

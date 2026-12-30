@@ -29,6 +29,14 @@ export interface ProgressEpisode {
   playable: boolean;
 }
 
+export interface LastPlayed {
+  episodeId: string;
+  no: number;
+  posSec: number;
+  durationSec: number;
+  updatedAt: number;
+}
+
 const PROGRESS_KEY = "baby.watch.progress";
 const AUTO_NEXT_KEY = "baby.auto.next";
 const MAX_ENTRIES = 500;
@@ -203,6 +211,31 @@ export function nextPlayableEpisode<T extends ProgressEpisode>(
  * 2. 最近更新的已看完分集 → 推荐下一集（若有），否则重看该集；
  * 3. 无记录 → 第一集从头开始。
  */
+/** 合集最近一次播放的分集与进度（用于信息卡上「上次播放」回显） */
+export function lastPlayedEpisode<T extends ProgressEpisode>(
+  collectionId: string,
+  episodes: readonly T[]
+): LastPlayed | null {
+  const ordered = playableEpisodes(
+    episodes.filter((e) => e.collectionId === collectionId)
+  );
+  const map = readMap();
+  let best: LastPlayed | null = null;
+  for (const ep of ordered) {
+    const entry = map[ep.id];
+    if (entry && (!best || entry.updatedAt > best.updatedAt)) {
+      best = {
+        episodeId: ep.id,
+        no: ep.no,
+        posSec: entry.posSec,
+        durationSec: entry.durationSec,
+        updatedAt: entry.updatedAt,
+      };
+    }
+  }
+  return best;
+}
+
 export function collectionResume(
   collectionId: string,
   episodes: ProgressEpisode[]

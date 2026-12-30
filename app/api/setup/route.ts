@@ -8,7 +8,7 @@ import {
   ruleOf,
   zoneOf,
 } from "@/lib/core";
-import { dayKeyOf, deviceIdOf, fail, ok, readJson } from "@/lib/server/api";
+import { dayKeyOf, deviceIdOf, fail, ok, readJson, validateBirthday } from "@/lib/server/api";
 import { getDailyUsage, getSettings, patchSettings } from "@/lib/server/db";
 
 export const runtime = "nodejs";
@@ -48,18 +48,8 @@ export async function POST(req: Request) {
   if (getSettings(deviceId).birthdaySet) {
     return fail("宝宝生日已设置，如需修改请前往家长中心", 403);
   }
-  const birthday = body.birthday;
-  if (typeof birthday !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(birthday)) {
-    return fail("生日格式必须为 YYYY-MM-DD");
-  }
-  const [y, m, d] = birthday.split("-").map(Number);
-  const dt = new Date(y, m - 1, d);
-  if (dt.getFullYear() !== y || dt.getMonth() !== m - 1 || dt.getDate() !== d) {
-    return fail("生日日期无效");
-  }
-  if (y < 2018 || dt.getTime() > Date.now()) {
-    return fail("请选择宝宝的真实出生日期");
-  }
+  const birthday = validateBirthday(body.birthday);
+  if (!birthday) return fail("请选择宝宝的真实出生日期（YYYY-MM-DD）");
   patchSettings({ birthday, birthdaySet: true }, deviceId);
   return ok(buildProfile(deviceId, dayKey));
 }

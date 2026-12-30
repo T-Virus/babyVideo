@@ -2102,3 +2102,110 @@ test("后台批量删除：分集与合集级联删除，未授权拒绝", async
   assert.equal((await req(`/api/collections?id=${c1.id}`)).status, 404);
   assert.equal((await req(`/api/episodes?id=${e3.id}`)).status, 404);
 });
+
+test("后台重置今日时长与封面图片链接校验", async () => {
+  if (!adminToken) {
+    const login = await req("/api/auth/login", { method: "POST", body: { key: ADMIN_KEY } });
+    assert.equal(login.status, 200);
+    adminToken = login.json.data.token;
+  }
+  const used = await req("/api/usage", { method: "POST", body: { sec: 90 } });
+  assert.equal(used.status, 200);
+  assert.ok(used.json.data.usedSec >= 90);
+
+  // 未授权不得重置
+  const denied = await req("/api/settings", {
+    method: "PATCH",
+    body: { resetDailyUsage: true },
+  });
+  assert.equal(denied.status, 401);
+
+  // 授权重置：今日用量归零，时长上限设置保持不变
+  const before = (await req("/api/settings")).json.data;
+  const reset = await req("/api/settings", {
+    method: "PATCH",
+    headers: adminHeaders(),
+    body: { resetDailyUsage: true },
+  });
+  assert.equal(reset.status, 200);
+  assert.equal(reset.json.data.dailyUsedSec, 0);
+  assert.equal(reset.json.data.customDailySec, before.customDailySec);
+  assert.equal((await req("/api/bootstrap")).json.data.settings.dailyUsedSec, 0);
+
+  // 合集与分集封面支持图片链接，拒绝非 http(s)/站内路径
+  const col = (
+    await req("/api/collections", {
+      method: "POST",
+      headers: adminHeaders(),
+      body: { title: "封面链接合集", cover: "https://example.com/collection.png" },
+    })
+  ).json.data;
+  assert.equal(col.cover, "https://example.com/collection.png");
+  const badCol = await req(`/api/collections/${col.id}`, {
+    method: "PATCH",
+    headers: adminHeaders(),
+    body: { cover: "javascript:alert(1)" },
+  });
+  assert.notEqual(badCol.status, 200);
+  const ep = (
+    await req("/api/episodes", {
+      method: "POST",
+      headers: adminHeaders(),
+      body: {
+        title: "封面链接分集",
+        collectionId: col.id,
+        no: 1,
+        cover: "https://example.com/episode.jpg",
+      },
+    })
+  ).json.data;
+  assert.equal(ep.cover, "https://example.com/episode.jpg");
+  const cleared = await req(`/api/episodes/${ep.id}`, {
+    method: "PATCH",
+    headers: adminHeaders(),
+    body: { cover: "" },
+  });
+  assert.equal(cleared.status, 200);
+  assert.ok(!cleared.json.data.cover);
+});
+
+test("适用月龄由分区自动派生，新增 5 岁+ 成长分区", async () => {
+  // 手填月龄被忽略，完全按所选分区派生
+  const growth = await req("/api/collections", {
+    method: "POST",
+    headers: adminHeaders(),
+    body: { title: "成长分区合集", zones: ["成长"], minAge: 12, maxAge: 99 },
+  });
+  assert.equal(growth.status, 201);
+  assert.deepEqual(growth.json.data.zones, ["成长"]);
+  assert.equal(growth.json.data.minAge, 60);
+  assert.equal(growth.json.data.maxAge, 0);
+
+  const patched = await req(`/api/collections/${growth.json.data.id}`, {
+    method: "PATCH",
+    headers: adminHeaders(),
+    body: { zones: ["探索", "进阶"], minAge: 0, maxAge: 200 },
+  });
+  assert.equal(patched.status, 200);
+  assert.equal(patched.json.data.minAge, 36);
+  assert.equal(patched.json.data.maxAge, 59);
+
+  const bad = await req("/api/collections", {
+    method: "POST",
+    headers: adminHeaders(),
+    body: { title: "未知分区", zones: ["大童"] },
+  });
+  assert.equal(bad.status, 400);
+
+  // 5 岁宝宝进入成长档，默认单次 25 分钟 / 每日 60 分钟
+  const setBirth = await req("/api/settings", {
+    method: "POST",
+    headers: adminHeaders(),
+    body: { birthday: "2021-06-01", resetLimits: true },
+  });
+  assert.equal(setBirth.status, 200);
+  const boot = (await req("/api/bootstrap")).json.data;
+  assert.equal(boot.settings.zone, "成长");
+  assert.equal(boot.settings.onceLimitSec, 25 * 60);
+  assert.equal(boot.settings.dailyLimitSec, 60 * 60);
+});
