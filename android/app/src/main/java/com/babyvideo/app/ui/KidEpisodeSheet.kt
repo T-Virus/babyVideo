@@ -29,6 +29,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.font.FontWeight
@@ -39,12 +40,13 @@ import com.babyvideo.app.BabyViewModel
 import com.babyvideo.app.data.CollectionItem
 import com.babyvideo.app.data.Core
 import com.babyvideo.app.data.EpisodeItem
+import com.babyvideo.app.data.WatchProgress
 import com.babyvideo.app.data.episodeRanges
 import kotlin.math.ceil
 
 /**
- * 宝宝端选集抽屉（合集页 / 播放页共用）：
- * 顶部拖动条 + 标题 + 每 10 集分段 Tab（高 56）+ 图像小卡网格（2 列，宽屏 3 列）+ 关闭（高 56）。
+ * 宝宝端选集抽屉（V3 原型主题，合集页 / 播放页共用）：
+ * 顶部拖动条 + 标题/集数 + 每 10 集分段 Tab（珊瑚橙选中）+ 图像小卡网格（2 列，宽屏 3 列）+ 关闭。
  * 分集可播性沿用 Core.visibleEpisode（分区 / 月龄 / 慢节奏 / 外链管控），不改任何业务规则。
  */
 @Composable
@@ -67,7 +69,7 @@ fun KidEpisodeSheet(
     val cols = if (screenClass() == ScreenClass.Compact) 2 else 3
     val rows = ceil(items.size / cols.toFloat()).toInt().coerceAtLeast(1)
     val maxH = LocalConfiguration.current.screenHeightDp.dp * 0.86f
-    val wantH = (192 + rows * 82 + 76).dp
+    val wantH = (206 + rows * 78 + 74).dp
     val panelH = minOf(maxH, wantH)
     val age = vm.age
     val zone = vm.zone
@@ -75,25 +77,37 @@ fun KidEpisodeSheet(
     val blockExternal = vm.blockExternalLinks
 
     VSheet(panelHeight = panelH, onClose = onClose) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .background(KdPaperTop)
+                .padding(horizontal = 16.dp)
+        ) {
             Spacer(Modifier.height(10.dp))
             Box(
                 Modifier
                     .align(Alignment.CenterHorizontally)
-                    .size(38.dp, 4.dp)
-                    .clip(RoundedCornerShape(2.dp))
-                    .background(LineColor)
+                    .size(40.dp, 5.dp)
+                    .clip(RoundedCornerShape(3.dp))
+                    .background(KdCreamLine)
             )
-            Spacer(Modifier.height(14.dp))
+            Spacer(Modifier.height(12.dp))
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     "挑一个小故事",
                     fontSize = 20.sp,
                     fontWeight = FontWeight.ExtraBold,
-                    color = InkColor,
+                    color = KdInkStrong,
                     modifier = Modifier.weight(1f),
                 )
-                Text("共 ${episodes.size} 集", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = SubColor)
+                Box(
+                    Modifier
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(KdCream)
+                        .padding(horizontal = 10.dp, vertical = 5.dp)
+                ) {
+                    Text("共 ${episodes.size} 集", fontSize = 11.5.sp, fontWeight = FontWeight.ExtraBold, color = KdInkSoft)
+                }
             }
             Spacer(Modifier.height(12.dp))
             Row(
@@ -102,25 +116,25 @@ fun KidEpisodeSheet(
             ) {
                 labels.forEachIndexed { idx, label ->
                     val selected = idx == active
-                    val shape = RoundedCornerShape(18.dp)
+                    val shape = RoundedCornerShape(999.dp)
                     Box(
                         Modifier
-                            .height(56.dp)
+                            .height(42.dp)
                             .clip(shape)
-                            .background(if (selected) BrandBlue else CardColor)
-                            .then(if (selected) Modifier else Modifier.border(1.dp, LineColor, shape))
+                            .background(if (selected) KdCoral else Color(0xFFFFF6E8))
+                            .then(if (selected) Modifier else Modifier.border(1.dp, KdCreamLine, shape))
                             .clickable {
                                 active = idx
                                 onRangeChange(idx)
                             }
-                            .padding(horizontal = 18.dp),
+                            .padding(horizontal = 16.dp),
                         contentAlignment = Alignment.Center,
                     ) {
                         Text(
                             label,
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = if (selected) OnPrimary else SubColor,
+                            fontSize = 13.5.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = if (selected) Color(0xFFFFFDF7) else KdInkSoft,
                         )
                     }
                 }
@@ -129,7 +143,7 @@ fun KidEpisodeSheet(
             if (episodes.isEmpty()) {
                 Text(
                     "这个合集还没有分集",
-                    color = SubColor,
+                    color = KdInkSoft,
                     fontSize = 15.sp,
                     fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.padding(vertical = 24.dp),
@@ -156,16 +170,15 @@ fun KidEpisodeSheet(
                 }
             }
             Spacer(Modifier.height(10.dp))
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .height(56.dp)
-                    .clip(RoundedCornerShape(18.dp))
-                    .background(BrandBlueSoft)
-                    .clickable { onClose() },
-                contentAlignment = Alignment.Center,
+            KdClayBox(
+                modifier = Modifier.fillMaxWidth().height(52.dp),
+                shape = RoundedCornerShape(18.dp),
+                edge = KdEdgeSoft,
+                edgeSize = 4.dp,
+                gradient = listOf(Color(0xFFFFFEF9), Color(0xFFFFF2DD)),
+                onClick = onClose,
             ) {
-                Text("关　闭", fontSize = 17.sp, fontWeight = FontWeight.ExtraBold, color = BrandBlueDeep)
+                Text("关　闭", fontSize = 16.sp, fontWeight = FontWeight.ExtraBold, color = KdInkStrong)
             }
             Spacer(Modifier.height(12.dp))
         }
@@ -183,13 +196,24 @@ private fun SheetEpisodeCard(
 ) {
     val shape = RoundedCornerShape(18.dp)
     val orientation = ep.orientation ?: collection.orientation
+    val entry = vm.watchProgress.get(ep.id)
+    val completed = vm.watchProgress.isCompleted(entry)
+    val pct = if (entry != null && entry.durationSec > 0) {
+        ((entry.posSec * 100f) / entry.durationSec).toInt().coerceIn(0, 100)
+    } else 0
+    val status = when {
+        current -> "正在看"
+        completed -> "已看完"
+        entry != null && entry.posSec >= WatchProgress.RESUME_MIN_SEC && pct > 0 -> "看到 $pct%"
+        else -> null
+    }
     Row(
         Modifier
             .fillMaxWidth()
-            .height(70.dp)
+            .height(68.dp)
             .clip(shape)
-            .background(if (current) BrandBlueSoft else CardColor)
-            .then(if (current) Modifier.border(2.dp, BrandBlue, shape) else Modifier)
+            .background(if (current) Color(0xFFFFF0E2) else Color(0xFFFFFDF8))
+            .then(if (current) Modifier.border(2.dp, KdCoral, shape) else Modifier.border(1.dp, Color(0xFFF1E5D3), shape))
             .alpha(if (playable) 1f else 0.55f)
             .clickable(enabled = playable) { onPick() }
             .padding(horizontal = 8.dp),
@@ -202,25 +226,44 @@ private fun SheetEpisodeCard(
             from = ep.from ?: collection.from,
             to = ep.to ?: collection.to,
             orientation = orientation,
-            modifier = Modifier.width(60.dp),
-            emojiSp = 22,
+            modifier = Modifier.width(58.dp),
+            emojiSp = 20,
             radius = 12.dp,
             contentScale = if (orientation == "portrait") ContentScale.Fit else ContentScale.Crop,
-            fixedHeight = 48.dp,
+            fixedHeight = 46.dp,
             fallbackCover = collection.cover,
         )
         Spacer(Modifier.width(8.dp))
         Column(Modifier.weight(1f)) {
             Text(
                 ep.title,
-                fontSize = 13.sp,
-                fontWeight = FontWeight.Bold,
-                color = InkColor,
+                fontSize = 12.5.sp,
+                fontWeight = FontWeight.ExtraBold,
+                color = KdInkStrong,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
             Spacer(Modifier.height(2.dp))
-            Text("第 ${ep.no} 集", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = MutedColor)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("第 ${ep.no} 集", fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold, color = KdInkMuted, maxLines = 1)
+                if (status != null) {
+                    Spacer(Modifier.width(5.dp))
+                    Box(
+                        Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(if (current) KdCoral else KdCream)
+                            .padding(horizontal = 6.dp, vertical = 1.dp)
+                    ) {
+                        Text(
+                            status,
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = if (current) Color(0xFFFFFDF7) else KdInkSoft,
+                            maxLines = 1,
+                        )
+                    }
+                }
+            }
         }
     }
 }

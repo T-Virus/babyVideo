@@ -114,7 +114,7 @@ export struct VBackButton {
 @Component
 export struct VCtaButton {
   @Prop text: string = '';
-  @Prop enabled: boolean = true;
+  @Prop active: boolean = true;
   @Prop btnHeight: number = 62;
   @Prop bgColor: string = COLOR_PRIMARY;
   @Prop fgColor: string = COLOR_ON_PRIMARY;
@@ -124,18 +124,18 @@ export struct VCtaButton {
     Button(this.text)
       .type(ButtonType.Normal)
       .width('100%').height(this.btnHeight).borderRadius(22)
-      .backgroundColor(this.enabled ? this.bgColor : COLOR_DISABLED_BG)
-      .fontColor(this.enabled ? this.fgColor : COLOR_MUTED)
-      .fontSize(20).fontWeight(FontWeight.ExtraBold)
-      .enabled(this.enabled)
+      .backgroundColor(this.active ? this.bgColor : COLOR_DISABLED_BG)
+      .fontColor(this.active ? this.fgColor : COLOR_MUTED)
+      .fontSize(20).fontWeight(FontWeight.Bold)
+      .enabled(this.active)
       .shadow({
-        radius: this.enabled ? 12 : 0,
-        color: this.enabled ? '#55D9845F' : '#00000000',
+        radius: this.active ? 12 : 0,
+        color: this.active ? '#55D9845F' : '#00000000',
         offsetX: 0,
-        offsetY: this.enabled ? 6 : 0
+        offsetY: this.active ? 6 : 0
       })
       .onClick(() => {
-        if (this.enabled) {
+        if (this.active) {
           this.onTap();
         }
       })
@@ -164,21 +164,21 @@ export struct VPill {
 @Component
 export struct VSmallButton {
   @Prop text: string = '';
-  @Prop enabled: boolean = true;
+  @Prop active: boolean = true;
   onTap: () => void = () => {};
 
   build() {
     Row() {
       Text(this.text)
         .fontSize(15).fontWeight(FontWeight.Bold)
-        .fontColor(this.enabled ? COLOR_PRIMARY_DEEP : COLOR_MUTED)
+        .fontColor(this.active ? COLOR_PRIMARY_DEEP : COLOR_MUTED)
         .maxLines(1)
     }
     .height(48).padding({ left: 16, right: 16 }).justifyContent(FlexAlign.Center)
-    .backgroundColor(this.enabled ? COLOR_PRIMARY_SOFT : COLOR_DISABLED_BG)
+    .backgroundColor(this.active ? COLOR_PRIMARY_SOFT : COLOR_DISABLED_BG)
     .borderRadius(16)
     .onClick(() => {
-      if (this.enabled) {
+      if (this.active) {
         this.onTap();
       }
     })
@@ -217,7 +217,7 @@ export struct VOutlineButton {
 @Component
 export struct VSwitch {
   @Prop checked: boolean = false;
-  @Prop enabled: boolean = true;
+  @Prop active: boolean = true;
   onToggle: () => void = () => {};
 
   build() {
@@ -233,9 +233,9 @@ export struct VSwitch {
       .alignItems(VerticalAlign.Center)
     }
     .width(72).height(56).justifyContent(FlexAlign.Center).alignItems(VerticalAlign.Center)
-    .opacity(this.enabled ? 1 : 0.5)
+    .opacity(this.active ? 1 : 0.5)
     .onClick(() => {
-      if (this.enabled) {
+      if (this.active) {
         this.onToggle();
       }
     })
@@ -247,7 +247,7 @@ export struct VSwitch {
 export struct VChip {
   @Prop text: string = '';
   @Prop selected: boolean = false;
-  @Prop enabled: boolean = true;
+  @Prop active: boolean = true;
   onTap: () => void = () => {};
 
   build() {
@@ -262,7 +262,7 @@ export struct VChip {
     .borderRadius(18)
     .border({ width: this.selected ? 0 : 1, color: COLOR_LINE })
     .onClick(() => {
-      if (this.enabled && !this.selected) {
+      if (this.active && !this.selected) {
         this.onTap();
       }
     })
@@ -287,7 +287,7 @@ export struct VEmptyState {
       .backgroundColor(COLOR_MINT_SOFT).borderRadius(28)
 
       Text(this.title)
-        .fontSize(19).fontWeight(FontWeight.ExtraBold).fontColor(COLOR_INK)
+        .fontSize(19).fontWeight(FontWeight.Bold).fontColor(COLOR_INK)
         .textAlign(TextAlign.Center).margin({ top: 16 })
       Text(this.desc)
         .fontSize(14).fontWeight(600).fontColor(COLOR_SUB)
@@ -297,7 +297,7 @@ export struct VEmptyState {
           .type(ButtonType.Normal)
           .width(220).height(56).borderRadius(22).margin({ top: 20 })
           .backgroundColor(COLOR_PRIMARY).fontColor(COLOR_ON_PRIMARY)
-          .fontSize(18).fontWeight(FontWeight.ExtraBold)
+          .fontSize(18).fontWeight(FontWeight.Bold)
           .onClick(() => {
             this.onAction();
           })
@@ -346,7 +346,7 @@ export struct VCollectionCard {
       .width('100%').height(this.coverHeight)
 
       Text(this.collection.title)
-        .fontSize(15).fontWeight(FontWeight.ExtraBold).fontColor(COLOR_INK)
+        .fontSize(15).fontWeight(FontWeight.Bold).fontColor(COLOR_INK)
         .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
         .width('100%').margin({ top: 8 })
       Text(this.count > 0 ? this.count.toString() + ' 个故事' : '准备中')
@@ -469,19 +469,19 @@ export struct VEpisodeSheet {
 
       Column() {
         Text(ep.title)
-          .fontSize(13).fontWeight(FontWeight.Bold).fontColor(COLOR_INK)
+          .fontSize(12.5).fontWeight(FontWeight.Bold).fontColor('#472812')
           .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
         Text('第 ' + ep.no.toString() + ' 集')
-          .fontSize(11).fontWeight(600).fontColor(COLOR_MUTED).margin({ top: 2 })
+          .fontSize(10.5).fontWeight(600).fontColor('#A08A72').margin({ top: 2 })
       }
       .alignItems(HorizontalAlign.Start).layoutWeight(1).margin({ left: 8 })
     }
     .width('100%').height(70).padding({ left: 8, right: 8 })
-    .backgroundColor(ep.id === this.currentEpisodeId ? COLOR_PRIMARY_SOFT : COLOR_CARD)
+    .backgroundColor(ep.id === this.currentEpisodeId ? '#FFF0E2' : '#FFFDF8')
     .borderRadius(18)
     .border({
       width: ep.id === this.currentEpisodeId ? 2 : 0,
-      color: COLOR_PRIMARY
+      color: 0xFFFF9166
     })
     .opacity(this.canPlay(ep) ? 1 : 0.55)
     .onClick(() => {
@@ -496,15 +496,17 @@ export struct VEpisodeSheet {
       Column() {
         Row() {
         }
-        .width(38).height(4).borderRadius(2).backgroundColor(COLOR_LINE)
+        .width(40).height(5).borderRadius(3).backgroundColor('#E7D6BE')
         .margin({ top: 10 })
 
         Row() {
           Text('挑一个小故事')
-            .fontSize(20).fontWeight(FontWeight.ExtraBold).fontColor(COLOR_INK)
+            .fontSize(20).fontWeight(FontWeight.Bold).fontColor('#472812')
             .layoutWeight(1)
           Text('共 ' + this.episodes().length.toString() + ' 集')
-            .fontSize(13).fontWeight(FontWeight.Bold).fontColor(COLOR_SUB)
+            .fontSize(11.5).fontWeight(FontWeight.Bold).fontColor('#7A5A3E')
+            .padding({ left: 10, right: 10, top: 5, bottom: 5 })
+            .backgroundColor('#FFF4E1').borderRadius(999)
         }
         .width('100%').alignItems(VerticalAlign.Center).margin({ top: 14 })
 
@@ -514,12 +516,12 @@ export struct VEpisodeSheet {
               Row() {
                 Text(label)
                   .fontSize(15).fontWeight(FontWeight.Bold)
-                  .fontColor(idx === this.safeActive() ? COLOR_ON_PRIMARY : COLOR_SUB)
+                  .fontColor(idx === this.safeActive() ? '#FFFDF7' : '#7A5A3E')
               }
-              .height(56).padding({ left: 18, right: 18 }).justifyContent(FlexAlign.Center)
-              .backgroundColor(idx === this.safeActive() ? COLOR_PRIMARY : COLOR_CARD)
-              .borderRadius(18)
-              .border({ width: idx === this.safeActive() ? 0 : 1, color: COLOR_LINE })
+              .height(42).padding({ left: 16, right: 16 }).justifyContent(FlexAlign.Center)
+              .backgroundColor(idx === this.safeActive() ? '#FF9166' : '#FFF6E8')
+              .borderRadius(999)
+              .border({ width: idx === this.safeActive() ? 0 : 1, color: '#E7D6BE' })
               .onClick(() => {
                 this.active = idx;
                 this.onRangeChange(idx);
@@ -532,7 +534,7 @@ export struct VEpisodeSheet {
 
         if (this.items().length === 0) {
           Text('这个合集还没有分集')
-            .fontSize(15).fontWeight(600).fontColor(COLOR_SUB)
+            .fontSize(14).fontWeight(600).fontColor('#7A5A3E')
             .width('100%').padding({ top: 24, bottom: 24 })
         } else {
           Scroll() {
@@ -561,15 +563,15 @@ export struct VEpisodeSheet {
 
         Button('关　闭')
           .type(ButtonType.Normal)
-          .width('100%').height(56).borderRadius(18).margin({ top: 10, bottom: 12 })
-          .backgroundColor(COLOR_PRIMARY_SOFT).fontColor(COLOR_PRIMARY_DEEP)
-          .fontSize(17).fontWeight(FontWeight.ExtraBold)
+          .width('100%').height(52).borderRadius(18).margin({ top: 10, bottom: 12 })
+          .backgroundColor('#FFF3E2').fontColor('#472812')
+          .fontSize(16).fontWeight(FontWeight.Bold)
           .onClick(() => {
             this.onClose();
           })
       }
       .width('100%').height('82%').padding({ left: 16, right: 16 })
-      .backgroundColor(COLOR_BG)
+      .backgroundColor('#FFFCF5')
       .borderRadius({ topLeft: 28, topRight: 28 })
       .onClick(() => {
       })

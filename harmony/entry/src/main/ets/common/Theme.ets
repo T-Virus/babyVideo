@@ -60,3 +60,27 @@ export const COLOR_ZONE_GROW: string = '#8F5518';
 export const COLOR_DARK_STAGE: string = '#141A21';
 export const COLOR_DISABLED_BG: string = '#EFE8DB';
 export const COLOR_TAG_BG: string = '#F1F5E9';
+
+// ============================================================
+// 宝宝端 V3「黏土玩具」主题（对齐 prototype/index.html 与 Web .kd-* / Android KidV3.kt）
+// 仅宝宝端页面使用；家长中心 SettingsView 继续使用上方 V2 令牌
+// ============================================================
+export const K3_INK_STRONG: string = '#472812';
+export const K3_INK: string = '#5B3720';
+export const K3_INK_SOFT: string = '#7A5A3E';
+export const K3_INK_MUTED: string = '#A08A72';
+export const K3_CORAL: string = '#FF9166';
+export const K3_CORAL_LIGHT: string = '#FFB184';
+export const K3_CORAL_DEEP: string = '#D66642';
+export const K3_ON_CTA: string = '#3F1F0E';
+export const K3_SKY_TOP: string = '#B8E7FC';
+export const K3_SKY_MID: string = '#DDF4FF';
+export const K3_SKY_LOW: string = '#FFF4E2';
+export const K3_PAPER_TOP: string = '#FFFCF5';
+export const K3_PAPER_BOTTOM: string = '#FFF9F0';
+export const K3_PAPER_CARD: string = '#FFFDF7';
+export const K3_CREAM: string = '#FFF4E1';
+export const K3_CREAM_LINE: string = '#E7D6BE';
+export const K3_SUN: string = '#FFD54A';
+export const K3_EDGE_WARM: string = '#26825A2D';
+export const K3_EDGE_SOFT: string = '#1F8A6034';

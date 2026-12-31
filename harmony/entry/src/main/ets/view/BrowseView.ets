@@ -1,116 +1,118 @@
 import { CollectionItem, EpisodeItem, SettingsProfile, emptySettings } from '../common/Models';
-import { visibleCollection } from '../common/Core';
-import { CATEGORIES, CategoryItem } from '../common/Categories';
+import { ceilMinutes, visibleCollection } from '../common/Core';
 import {
-  VBackButton,
-  VCollectionCard,
-  VEmptyState,
-  chunkCollections,
-  kidCatColor,
-  rowFillers
-} from './KidUi';
+  KID_CAT_ORDER,
+  KidCat,
+  KidCatHero,
+  KidLibraryCard,
+  KidPanelFoot,
+  KidSkyBg,
+  KidState,
+  KidSubHeader,
+  KidTile,
+  kidCat,
+  kidCatOfCollection
+} from './KidV3';
 import {
-  COLOR_BG,
-  COLOR_INK,
-  COLOR_SUB
+  K3_INK,
+  K3_PAPER_BOTTOM,
+  K3_PAPER_TOP,
+  K3_SKY_MID
 } from '../common/Theme';
 
 // ============================================================
-// 浏览类页面（V2 极简版）：分类入口 / 分类内合集列表 / 我喜欢的故事
-// 与 Web /app/categories、/app/category/[id]、/app/favorites 及 Android KidBrowse.kt 一致
+// 浏览类页面（V3 原型主题）：分类入口 / 分类内合集列表 / 我的收藏
+// 天空头部 + 圆角纸面面板 + 分类头图 + 2 列合集卡片网格 + 底部时间脚注
+// 数据仍走 visibleCollection，不改业务规则
 // ============================================================
 
-@Builder
-function BrowseHeader(title: string, subtitle: string, onBack: () => void) {
-  Row() {
-    VBackButton({
-      onTap: () => {
-        onBack();
-      }
-    })
-    Column() {
-      Text(title)
-        .fontSize(24).fontWeight(FontWeight.ExtraBold).fontColor(COLOR_INK)
-        .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
-      Text(subtitle)
-        .fontSize(13).fontWeight(600).fontColor(COLOR_SUB).margin({ top: 2 })
-    }
-    .alignItems(HorizontalAlign.Start).layoutWeight(1).margin({ left: 12 })
-  }
-  .width('100%').alignItems(VerticalAlign.Center)
-}
-
-/** 分类入口：7 个大图标卡片 */
 @Component
 export struct CategoriesView {
   @StorageProp('winWidth') winWidth: number = 360;
   onBack: () => void = () => {};
   onOpenCategory: (id: string) => void = () => {};
+  onOpenFavorites: () => void = () => {};
+  onOpenParent: () => void = () => {};
 
   private pad(): number {
     return this.winWidth >= 640 ? 24 : 16;
   }
 
-  private rows(): CategoryItem[][] {
-    const out: CategoryItem[][] = [];
-    for (let i: number = 0; i < CATEGORIES.length; i += 2) {
-      const row: CategoryItem[] = [CATEGORIES[i]];
-      if (i + 1 < CATEGORIES.length) {
-        row.push(CATEGORIES[i + 1]);
+  private catRows(): string[][] {
+    const out: string[][] = [];
+    for (let i: number = 0; i < KID_CAT_ORDER.length; i += 2) {
+      const row: string[] = [KID_CAT_ORDER[i]];
+      if (i + 1 < KID_CAT_ORDER.length) {
+        row.push(KID_CAT_ORDER[i + 1]);
       }
       out.push(row);
     }
     return out;
   }
 
-  private rowKey(row: CategoryItem[], idx: number): string {
-    return idx.toString() + '-' + row[0].id;
+  private rowKey(row: string[], idx: number): string {
+    return idx.toString() + '-' + row[0];
   }
 
   build() {
-    Column() {
-      Scroll() {
-        Column() {
-          BrowseHeader('想看哪一种？', '点一个图案就好', this.onBack)
+    Stack({ alignContent: Alignment.Top }) {
+      KidSkyBg()
 
-          Column({ space: 12 }) {
-            ForEach(this.rows(), (row: CategoryItem[], idx: number) => {
+      Column() {
+        KidSubHeader({
+          eyebrow: '全部动画',
+          title: '想看哪一种？',
+          showParent: true,
+          onBack: () => {
+            this.onBack();
+          },
+          onOpenParent: () => {
+            this.onOpenParent();
+          }
+        })
+
+        Scroll() {
+          Column() {
+            ForEach(this.catRows(), (row: string[], idx: number) => {
               Row({ space: 12 }) {
-                ForEach(row, (cat: CategoryItem) => {
+                ForEach(row, (id: string) => {
                   Column() {
-                    Text(cat.emoji).fontSize(40)
-                    Text(cat.name)
-                      .fontSize(18).fontWeight(FontWeight.ExtraBold).fontColor(COLOR_INK)
-                      .margin({ top: 22 })
+                    KidTile({
+                      cat: kidCat(id),
+                      label: kidCat(id).name,
+                      onTap: () => {
+                        if (id === 'favorites') {
+                          this.onOpenFavorites();
+                        } else {
+                          this.onOpenCategory(id);
+                        }
+                      }
+                    })
                   }
-                  .layoutWeight(1).constraintSize({ minHeight: 140 })
-                  .padding(14).alignItems(HorizontalAlign.Start)
-                  .backgroundColor(kidCatColor(cat.id)).borderRadius(24)
-                  .onClick(() => {
-                    this.onOpenCategory(cat.id);
-                  })
-                }, (cat: CategoryItem) => cat.id)
+                  .layoutWeight(1)
+                }, (id: string) => id)
                 if (row.length < 2) {
                   Column() {
                   }
                   .layoutWeight(1)
                 }
               }
-              .width('100%').alignItems(VerticalAlign.Top)
-            }, (row: CategoryItem[], idx: number) => this.rowKey(row, idx))
+              .width('100%').alignItems(VerticalAlign.Top).margin({ bottom: 2 })
+            }, (row: string[], idx: number) => this.rowKey(row, idx))
           }
-          .width('100%').margin({ top: 16 })
+          .width('100%').padding({ left: 14, right: 14, top: 14, bottom: 16 })
         }
-        .width('100%').alignItems(HorizontalAlign.Start)
-        .padding({ left: this.pad(), right: this.pad(), top: 20, bottom: 28 })
+        .width('100%').layoutWeight(1).scrollBar(BarState.Off)
+        .borderRadius({ topLeft: 28, topRight: 28 })
+        .linearGradient({ angle: 180, colors: [[K3_PAPER_TOP, 0.0], [K3_PAPER_BOTTOM, 1.0]] })
       }
-      .width('100%').layoutWeight(1).scrollBar(BarState.Off)
+      .width('100%').height('100%').padding({ left: this.pad(), right: this.pad(), top: 8 })
     }
-    .width('100%').height('100%').backgroundColor(COLOR_BG)
+    .width('100%').height('100%').backgroundColor(K3_SKY_MID)
   }
 }
 
-/** 分类内合集列表：2 列（宽屏 3 列）大封面卡 */
+/** 分类内合集列表 */
 @Component
 export struct CategoryView {
   @StorageProp('winWidth') winWidth: number = 360;
@@ -120,25 +122,24 @@ export struct CategoryView {
   @Prop episodes: EpisodeItem[] = [];
   @Prop settings: SettingsProfile = emptySettings();
   @Prop dailyLocked: boolean = false;
+  @Prop remainDailySec: number = 0;
+  @Prop progressRevision: number = 0;
   onBack: () => void = () => {};
   onOpenCollection: (cid: string) => void = () => {};
   onEnd: (type: string) => void = () => {};
+  onOpenParent: () => void = () => {};
 
   private pad(): number {
     return this.winWidth >= 640 ? 24 : 16;
   }
 
-  private cols(): number {
-    return this.winWidth >= 600 ? 3 : 2;
-  }
-
-  private titleOf(): string {
-    for (let i: number = 0; i < CATEGORIES.length; i++) {
-      if (CATEGORIES[i].id === this.categoryId) {
-        return CATEGORIES[i].emoji + ' ' + CATEGORIES[i].name;
+  private meta(): KidCat | null {
+    for (let i: number = 0; i < KID_CAT_ORDER.length; i++) {
+      if (KID_CAT_ORDER[i] === this.categoryId && this.categoryId !== 'favorites') {
+        return kidCat(this.categoryId);
       }
     }
-    return '分类';
+    return null;
   }
 
   private visible(): CollectionItem[] {
@@ -154,81 +155,141 @@ export struct CategoryView {
   }
 
   private rows(): CollectionItem[][] {
-    return chunkCollections(this.visible(), this.cols());
+    const list: CollectionItem[] = this.visible();
+    const out: CollectionItem[][] = [];
+    for (let i: number = 0; i < list.length; i += 2) {
+      const row: CollectionItem[] = [list[i]];
+      if (i + 1 < list.length) {
+        row.push(list[i + 1]);
+      }
+      out.push(row);
+    }
+    return out;
   }
 
   private rowKey(row: CollectionItem[], idx: number): string {
     return idx.toString() + '-' + row[0].id;
   }
 
-  private countOf(cid: string): number {
-    let n: number = 0;
-    for (let i: number = 0; i < this.episodes.length; i++) {
-      const ep: EpisodeItem = this.episodes[i];
-      if (ep.collectionId === cid && ep.playable && ep.file.length > 0) {
-        n++;
-      }
+  private footTitle(): string {
+    if (this.dailyLocked || this.remainDailySec <= 0) {
+      return '今天的动画时间用完啦';
     }
-    return n;
+    return '今天还有 ' + ceilMinutes(this.remainDailySec).toString() + ' 分钟';
   }
 
   build() {
-    Column() {
-      Scroll() {
-        Column() {
-          BrowseHeader(this.titleOf(), '选一个故事来看看', this.onBack)
+    Stack({ alignContent: Alignment.Top }) {
+      KidSkyBg()
 
-          if (this.visible().length === 0) {
-            VEmptyState({
-              icon: '☁️',
-              title: '这里还没有适合的故事',
-              desc: '换一种看看，或者请家长在后台添加新的动画。'
-            })
-          } else {
-            Column({ space: 14 }) {
-              ForEach(this.rows(), (row: CollectionItem[], idx: number) => {
-                Row({ space: 12 }) {
-                  ForEach(row, (c: CollectionItem) => {
-                    Column() {
-                      VCollectionCard({
-                        serverBase: this.serverBase,
-                        collection: c,
-                        count: this.countOf(c.id),
-                        locked: this.dailyLocked,
-                        coverHeight: this.cols() === 2 ? 172 : 200,
-                        onTap: () => {
-                          if (this.dailyLocked) {
-                            this.onEnd('daily');
-                          } else {
-                            this.onOpenCollection(c.id);
-                          }
+      Column() {
+        KidSubHeader({
+          eyebrow: '分类 · ' + this.visible().length.toString() + ' 个故事',
+          title: this.meta() === null ? '找不到这个分类' : (this.meta() as KidCat).name,
+          showParent: true,
+          onBack: () => {
+            this.onBack();
+          },
+          onOpenParent: () => {
+            this.onOpenParent();
+          }
+        })
+
+        Column() {
+          Scroll() {
+            Column() {
+              if (this.meta() === null) {
+                KidState({
+                  art: 'book',
+                  title: '这里没有故事',
+                  desc: '回去换一个分类看看吧。',
+                  actionLabel: '去选分类',
+                  onAction: () => {
+                    this.onBack();
+                  }
+                })
+              } else if (this.visible().length === 0) {
+                KidState({
+                  art: 'moon',
+                  title: '这里还没有合适的故事',
+                  desc: '换一个分类看看，或者请家长在后台添加新的动画。',
+                  actionLabel: '换个分类',
+                  onAction: () => {
+                    this.onBack();
+                  },
+                  ghostLabel: '家长设置',
+                  onGhost: () => {
+                    this.onOpenParent();
+                  }
+                })
+              } else {
+                KidCatHero({
+                  cat: this.meta() as KidCat,
+                  tagline: (this.meta() as KidCat).tagline,
+                  sub: (this.meta() as KidCat).sub,
+                  chip: '共 ' + this.visible().length.toString() + ' 个故事'
+                })
+                Column({ space: 12 }) {
+                  ForEach(this.rows(), (row: CollectionItem[], idx: number) => {
+                    Row({ space: 12 }) {
+                      ForEach(row, (c: CollectionItem) => {
+                        Column() {
+                          KidLibraryCard({
+                            serverBase: this.serverBase,
+                            collection: c,
+                            episodes: this.episodes,
+                            progressRevision: this.progressRevision,
+                            onTap: () => {
+                              if (this.dailyLocked) {
+                                this.onEnd('daily');
+                              } else {
+                                this.onOpenCollection(c.id);
+                              }
+                            }
+                          })
                         }
-                      })
+                        .layoutWeight(1)
+                      }, (c: CollectionItem) => c.id)
+                      if (row.length < 2) {
+                        Column() {
+                        }
+                        .layoutWeight(1)
+                      }
                     }
-                    .layoutWeight(1)
-                  }, (c: CollectionItem) => c.id)
-                  ForEach(rowFillers(row.length, this.cols()), (s: number, i: number) => {
-                    Column() {
-                    }
-                    .layoutWeight(1)
-                  }, (s: number, i: number) => i.toString())
+                    .width('100%').alignItems(VerticalAlign.Top)
+                  }, (row: CollectionItem[], idx: number) => this.rowKey(row, idx))
                 }
-                .width('100%').alignItems(VerticalAlign.Top)
-              }, (row: CollectionItem[], idx: number) => this.rowKey(row, idx))
+                .width('100%').margin({ top: 12 })
+              }
             }
-            .width('100%').margin({ top: 16 })
+            .width('100%').padding({ left: 14, right: 14, top: 14, bottom: 14 })
+            .alignItems(HorizontalAlign.Start)
+          }
+          .width('100%').layoutWeight(1).scrollBar(BarState.Off)
+
+          if (this.meta() !== null) {
+            Column() {
+              KidPanelFoot({
+                cat: this.meta() as KidCat,
+                title: this.footTitle(),
+                sub: '按 ' + this.settings.age.years.toString() + ' 岁 · ' + this.settings.zone + '分区挑选，慢慢看不用急',
+                chip: '单次最多 ' + Math.max(1, Math.floor(this.settings.onceLimitSec / 60)).toString() + ' 分钟'
+              })
+            }
+            .width('100%').padding({ left: 14, right: 14, bottom: 14, top: 4 })
           }
         }
-        .width('100%').alignItems(HorizontalAlign.Start)
-        .padding({ left: this.pad(), right: this.pad(), top: 20, bottom: 28 })
+        .width('100%').layoutWeight(1)
+        .borderRadius({ topLeft: 28, topRight: 28 })
+        .linearGradient({ angle: 180, colors: [[K3_PAPER_TOP, 0.0], [K3_PAPER_BOTTOM, 1.0]] })
       }
-      .width('100%').layoutWeight(1).scrollBar(BarState.Off)
+      .width('100%').height('100%').padding({ left: this.pad(), right: this.pad(), top: 8 })
     }
-    .width('100%').height('100%').backgroundColor(COLOR_BG)
+    .width('100%').height('100%').backgroundColor(K3_SKY_MID)
   }
 }
 
-/** 我喜欢的故事：仅展示当前可见的收藏合集 */
+/** 我的收藏：仅展示当前可见的收藏合集 */
 @Component
 export struct FavoritesView {
   @StorageProp('winWidth') winWidth: number = 360;
@@ -238,16 +299,14 @@ export struct FavoritesView {
   @Prop settings: SettingsProfile = emptySettings();
   @Prop favorites: string[] = [];
   @Prop dailyLocked: boolean = false;
+  @Prop progressRevision: number = 0;
   onBack: () => void = () => {};
   onOpenCollection: (cid: string) => void = () => {};
   onEnd: (type: string) => void = () => {};
+  onOpenParent: () => void = () => {};
 
   private pad(): number {
     return this.winWidth >= 640 ? 24 : 16;
-  }
-
-  private cols(): number {
-    return this.winWidth >= 600 ? 3 : 2;
   }
 
   private visible(): CollectionItem[] {
@@ -267,76 +326,100 @@ export struct FavoritesView {
   }
 
   private rows(): CollectionItem[][] {
-    return chunkCollections(this.visible(), this.cols());
+    const list: CollectionItem[] = this.visible();
+    const out: CollectionItem[][] = [];
+    for (let i: number = 0; i < list.length; i += 2) {
+      const row: CollectionItem[] = [list[i]];
+      if (i + 1 < list.length) {
+        row.push(list[i + 1]);
+      }
+      out.push(row);
+    }
+    return out;
   }
 
   private rowKey(row: CollectionItem[], idx: number): string {
     return idx.toString() + '-' + row[0].id;
   }
 
-  private countOf(cid: string): number {
-    let n: number = 0;
-    for (let i: number = 0; i < this.episodes.length; i++) {
-      const ep: EpisodeItem = this.episodes[i];
-      if (ep.collectionId === cid && ep.playable && ep.file.length > 0) {
-        n++;
-      }
-    }
-    return n;
-  }
-
   build() {
-    Column() {
-      Scroll() {
-        Column() {
-          BrowseHeader('我喜欢的故事', '收藏起来的动画', this.onBack)
+    Stack({ alignContent: Alignment.Top }) {
+      KidSkyBg()
 
-          if (this.visible().length === 0) {
-            VEmptyState({
-              icon: '⭐',
-              title: '还没有喜欢的故事',
-              desc: '在故事页面点一下小星星，喜欢的故事就会出现在这里啦。'
-            })
-          } else {
-            Column({ space: 14 }) {
-              ForEach(this.rows(), (row: CollectionItem[], idx: number) => {
-                Row({ space: 12 }) {
-                  ForEach(row, (c: CollectionItem) => {
-                    Column() {
-                      VCollectionCard({
-                        serverBase: this.serverBase,
-                        collection: c,
-                        count: this.countOf(c.id),
-                        locked: this.dailyLocked,
-                        coverHeight: this.cols() === 2 ? 172 : 200,
-                        onTap: () => {
-                          if (this.dailyLocked) {
-                            this.onEnd('daily');
-                          } else {
-                            this.onOpenCollection(c.id);
-                          }
-                        }
-                      })
-                    }
-                    .layoutWeight(1)
-                  }, (c: CollectionItem) => c.id)
-                  ForEach(rowFillers(row.length, this.cols()), (s: number, i: number) => {
-                    Column() {
-                    }
-                    .layoutWeight(1)
-                  }, (s: number, i: number) => i.toString())
-                }
-                .width('100%').alignItems(VerticalAlign.Top)
-              }, (row: CollectionItem[], idx: number) => this.rowKey(row, idx))
-            }
-            .width('100%').margin({ top: 16 })
+      Column() {
+        KidSubHeader({
+          eyebrow: '收藏 · ' + this.visible().length.toString() + ' 个故事',
+          title: '我的收藏',
+          showParent: true,
+          onBack: () => {
+            this.onBack();
+          },
+          onOpenParent: () => {
+            this.onOpenParent();
           }
+        })
+
+        Scroll() {
+          Column() {
+            if (this.visible().length === 0) {
+              KidState({
+                art: 'star',
+                title: '还没有喜欢的故事',
+                desc: '点开喜欢的动画，按一下星星就能收藏啦。',
+                actionLabel: '去挑一个故事',
+                onAction: () => {
+                  this.onBack();
+                }
+              })
+            } else {
+              KidCatHero({
+                cat: kidCat('favorites'),
+                tagline: kidCat('favorites').tagline,
+                sub: kidCat('favorites').sub,
+                chip: '喜欢的故事都在这里'
+              })
+              Column({ space: 12 }) {
+                ForEach(this.rows(), (row: CollectionItem[], idx: number) => {
+                  Row({ space: 12 }) {
+                    ForEach(row, (c: CollectionItem) => {
+                      Column() {
+                        KidLibraryCard({
+                          serverBase: this.serverBase,
+                          collection: c,
+                          episodes: this.episodes,
+                          progressRevision: this.progressRevision,
+                          onTap: () => {
+                            if (this.dailyLocked) {
+                              this.onEnd('daily');
+                            } else {
+                              this.onOpenCollection(c.id);
+                            }
+                          }
+                        })
+                      }
+                      .layoutWeight(1)
+                    }, (c: CollectionItem) => c.id)
+                    if (row.length < 2) {
+                      Column() {
+                      }
+                      .layoutWeight(1)
+                    }
+                  }
+                  .width('100%').alignItems(VerticalAlign.Top)
+                }, (row: CollectionItem[], idx: number) => this.rowKey(row, idx))
+              }
+              .width('100%').margin({ top: 12 })
+            }
+          }
+          .width('100%').padding({ left: 14, right: 14, top: 14, bottom: 16 })
+          .alignItems(HorizontalAlign.Start)
         }
-        .width('100%').alignItems(HorizontalAlign.Start)
-        .padding({ left: this.pad(), right: this.pad(), top: 20, bottom: 28 })
+        .width('100%').layoutWeight(1).scrollBar(BarState.Off)
+        .borderRadius({ topLeft: 28, topRight: 28 })
+        .linearGradient({ angle: 180, colors: [[K3_PAPER_TOP, 0.0], [K3_PAPER_BOTTOM, 1.0]] })
       }
-      .width('100%').layoutWeight(1).scrollBar(BarState.Off)
+      .width('100%').height('100%').padding({ left: this.pad(), right: this.pad(), top: 8 })
     }
-    .width('100%').height('100%').backgroundColor(COLOR_BG)
+    .width('100%').height('100%').backgroundColor(K3_SKY_MID)
   }
 }

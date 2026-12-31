@@ -225,12 +225,12 @@ export function setActiveRange(collectionId: string, index: number): void {
   const map: Record<string, number> = readActiveRanges();
   map[collectionId] = Math.max(0, Math.floor(index));
   const keys: string[] = Object.keys(map);
-  if (keys.length > MAX_ACTIVE_RANGES) {
-    for (let i: number = 0; i < keys.length - MAX_ACTIVE_RANGES; i++) {
-      delete map[keys[i]];
-    }
+  const dropped: number = keys.length > MAX_ACTIVE_RANGES ? keys.length - MAX_ACTIVE_RANGES : 0;
+  const kept: Record<string, number> = {};
+  for (let i: number = dropped; i < keys.length; i++) {
+    kept[keys[i]] = map[keys[i]];
   }
-  store.putSync(KEY_ACTIVE_RANGE, JSON.stringify(map));
+  store.putSync(KEY_ACTIVE_RANGE, JSON.stringify(kept));
   store.flush().then(() => {
   }).catch(() => {
   });

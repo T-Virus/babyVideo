@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import "./globals.css";
+import "./kid-proto.css";
 import { BabyProvider } from "@/lib/baby-context";
 import { ContentProvider } from "@/lib/content-context";
 import { ParentAuthProvider } from "@/lib/parent-auth";

@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { IconBack, IconLock } from "@/components/kid-kit";
 
 interface AuthState {
   configured: boolean;
@@ -23,6 +24,30 @@ async function parentAuth(action: string, body: Record<string, unknown> = {}) {
 }
 
 /**
+ * 家长中心外框：与宝宝端原型舞台同一套呈现
+ * - 宽屏 / 横屏：天空背景 + 居中圆角框（四周留边距），内容只在框内滚动
+ * - 竖屏窄屏：铺满视口（与宝宝端竖屏一致），内容同样在框内滚动
+ */
+function ParentFrame({
+  children,
+  header,
+}: {
+  children: ReactNode;
+  header?: ReactNode;
+}) {
+  return (
+    <div className="kps-root">
+      <div className="kps-view">
+        <div className="kps-frame">
+          {header ? <div className="kps-pinned">{header}</div> : null}
+          <div className="kps-scroll">{children}</div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/**
  * 宝宝端所有跳转入口的统一门禁：
  * - mode="parent"：家长中心专用，未设置密码时先设置，解锁后可修改/锁定
  * - mode="authorize"：生日页、管理后台等入口，仅当已设置访问密码时要求解锁；
@@ -31,9 +56,12 @@ async function parentAuth(action: string, body: Record<string, unknown> = {}) {
 export function ParentPinGate({
   children,
   mode = "parent",
+  header,
 }: {
   children: ReactNode;
   mode?: "parent" | "authorize";
+  /** 固定在顶部的页头（不随内容滚动），仅 mode="parent" 使用 */
+  header?: ReactNode;
 }) {
   const [state, setState] = useState<AuthState | null>(null);
   const [pin, setPin] = useState("");
@@ -140,6 +168,16 @@ export function ParentPinGate({
   };
 
   if (!state) {
+    if (mode === "parent") {
+      return (
+        <ParentFrame>
+          <div className="kds-gate-loading">
+            <span className="k-spinner" style={{ borderTopColor: "#FF9166" }} />
+            <p>正在检查访问密码…</p>
+          </div>
+        </ParentFrame>
+      );
+    }
     return (
       <div className="min-h-[100dvh] bg-[#FFF9EF] flex items-center justify-center">
         <span className="k-spinner" style={{ borderTopColor: "#F19C78" }} />
@@ -152,76 +190,240 @@ export function ParentPinGate({
   const needsUnlock = state.configured && !state.authenticated;
 
   if (!needsSetup && !needsUnlock) {
+    if (mode !== "parent") return <>{children}</>;
     return (
-      <>
+      <ParentFrame header={header}>
         {children}
-        {mode === "parent" && (
-          <div className="mx-auto w-full max-w-3xl lg:max-w-4xl px-5 sm:px-6 lg:px-8 -mt-3 sm:-mt-4 pb-[max(2rem,env(safe-area-inset-bottom))]">
-            <section className="kid-card mt-3 sm:mt-4 p-4 sm:p-5">
-              <div className="flex items-center gap-3">
-                <span className="w-12 h-12 rounded-full bg-[#FFE9DC] flex items-center justify-center text-[22px] shrink-0">
-                  🔑
-                </span>
-                <div className="flex-1 min-w-0">
-                  <h2 className="text-[18px] sm:text-[20px] font-semibold">访问密码</h2>
+        <div className="kds-tail">
+          <div className="kds-tail-inner">
+              <section className="kds-card">
+                <div className="kds-card-head">
+                  <span
+                    className="kds-ico"
+                    style={{ background: "#FFE7D6" }}
+                    aria-hidden
+                  >
+                    🔑
+                  </span>
+                  <div className="kds-card-copy">
+                    <h2>访问密码</h2>
+                    <p>进入家长中心需要输入，可在这里修改或锁定</p>
+                  </div>
                 </div>
-                <div className="flex gap-2 shrink-0">
+                <div className="kds-pw-actions">
                   <button
                     onClick={() => setShowChange((v) => !v)}
-                    className="k-btn k-btn-secondary k-btn-sm !px-3"
+                    className="kds-btn kds-btn-sm"
                   >
                     {showChange ? "取消" : "修改密码"}
                   </button>
                   <button
                     onClick={lock}
                     disabled={busy}
-                    className="k-btn k-btn-secondary k-btn-sm !px-3"
+                    className="kds-btn kds-btn-sm"
                   >
                     锁定
                   </button>
                 </div>
-              </div>
 
-              {showChange && (
-                <div className="mt-4 space-y-3 border-t border-[#EEE8DC] pt-4">
+                {showChange && (
+                  <div className="kds-pw-form">
+                    <input
+                      type="password"
+                      value={pin}
+                      onChange={(e) => setPin(e.target.value)}
+                      placeholder="当前访问密码"
+                      autoComplete="current-password"
+                      className="kds-field"
+                    />
+                    <input
+                      type="password"
+                      value={newPin}
+                      onChange={(e) => setNewPin(e.target.value)}
+                      placeholder="新访问密码（6~32 位）"
+                      autoComplete="new-password"
+                      className="kds-field"
+                    />
+                    <input
+                      type="password"
+                      value={confirmPin}
+                      onChange={(e) => setConfirmPin(e.target.value)}
+                      placeholder="确认新密码"
+                      autoComplete="new-password"
+                      className="kds-field"
+                    />
+                    {err && <p className="kds-pw-err">⚠️ {err}</p>}
+                    <button
+                      onClick={change}
+                      disabled={busy || !pin || !newPin || !confirmPin}
+                      className="kd-cta"
+                      style={{ minHeight: 50, fontSize: 16 }}
+                    >
+                      {busy ? "正在保存…" : "保存新密码"}
+                    </button>
+                  </div>
+                )}
+              </section>
+          </div>
+        </div>
+      </ParentFrame>
+    );
+  }
+
+  // 家长中心门禁：V3 天空 + 纸面卡 + 珊瑚橙按钮，与宝宝端同一套视觉语言
+  if (mode === "parent") {
+    return (
+      <ParentFrame
+        header={
+          <header className="kds-head">
+            <Link href="/" className="kd-round-btn" aria-label="返回首页">
+              <IconBack />
+            </Link>
+            <div className="kds-head-copy">
+              <span className="kds-eyebrow">家长中心</span>
+              <h1>家长验证</h1>
+              <p>宝宝模式里只有大人能进入这里</p>
+            </div>
+          </header>
+        }
+      >
+        <div className="kds-inner">
+          <div className="kd-pin-card kds-gate-card">
+            <span className="kd-pin-lock" aria-hidden>
+              <IconLock />
+            </span>
+            <h1>{needsSetup ? "设置家长中心访问密码" : "请输入访问密码"}</h1>
+            <p className="kd-pin-desc">
+              {needsSetup
+                ? "设置 6~32 位访问密码，之后进入家长中心都需要输入；可随时在家长中心内修改"
+                : "家长设置仅限大人进入，输入访问密码后才能查看与操作"}
+            </p>
+
+            {err && <p className="kds-gate-err">⚠️ {err}</p>}
+
+            {needsSetup ? (
+              <div className="kds-form">
+                <div>
+                  <label htmlFor="kds-new-pin">访问密码（6~32 位）</label>
                   <input
-                    type="password"
-                    value={pin}
-                    onChange={(e) => setPin(e.target.value)}
-                    placeholder="当前访问密码"
-                    autoComplete="current-password"
-                    className="k-field w-full"
-                  />
-                  <input
+                    id="kds-new-pin"
                     type="password"
                     value={newPin}
                     onChange={(e) => setNewPin(e.target.value)}
-                    placeholder="新访问密码（6~32 位）"
+                    placeholder="不要用生日等易猜数字"
                     autoComplete="new-password"
-                    className="k-field w-full"
+                    autoFocus
+                    className="kds-field"
                   />
+                </div>
+                <div>
+                  <label htmlFor="kds-confirm-pin">确认访问密码</label>
                   <input
+                    id="kds-confirm-pin"
                     type="password"
                     value={confirmPin}
                     onChange={(e) => setConfirmPin(e.target.value)}
-                    placeholder="确认新密码"
+                    onKeyDown={(e) => e.key === "Enter" && setup()}
+                    placeholder="再次输入"
                     autoComplete="new-password"
-                    className="k-field w-full"
+                    className="kds-field"
                   />
-                  {err && <p className="text-[14px] font-semibold text-[#A8453C]">⚠️ {err}</p>}
+                </div>
+                <button
+                  onClick={setup}
+                  disabled={busy || !newPin || !confirmPin}
+                  className="kd-cta"
+                >
+                  {busy ? "正在保存…" : "设置密码并进入"}
+                </button>
+                <Link href="/" className="kd-pin-link">
+                  返回儿童端
+                </Link>
+              </div>
+            ) : (
+              <>
+                <div className="kds-form">
+                  <div>
+                    <label htmlFor="kds-pin">访问密码</label>
+                    <input
+                      id="kds-pin"
+                      type="password"
+                      value={pin}
+                      onChange={(e) => setPin(e.target.value)}
+                      onKeyDown={(e) => e.key === "Enter" && verify()}
+                      placeholder="请输入访问密码"
+                      autoComplete="current-password"
+                      autoFocus
+                      className="kds-field"
+                    />
+                  </div>
                   <button
-                    onClick={change}
-                    disabled={busy || !pin || !newPin || !confirmPin}
-                    className="k-btn k-btn-primary k-btn-block"
+                    onClick={verify}
+                    disabled={busy || state.lockedSec > 0 || !pin}
+                    className="kd-cta"
                   >
-                    {busy ? "正在保存…" : "保存新密码"}
+                    {state.lockedSec > 0
+                      ? `已锁定 ${state.lockedSec} 秒`
+                      : busy
+                      ? "正在验证…"
+                      : "解锁"}
                   </button>
                 </div>
-              )}
-            </section>
+                <div className="kds-gate-actions">
+                  <button
+                    onClick={() => setShowRecover((v) => !v)}
+                    className="kd-pin-link"
+                  >
+                    {showRecover ? "取消重设" : "忘记密码？用后台授权密钥重设"}
+                  </button>
+                  {showRecover && (
+                    <div className="kds-gate-recover">
+                      <div>
+                        <label htmlFor="kds-admin-key">后台授权密钥</label>
+                        <input
+                          id="kds-admin-key"
+                          type="text"
+                          value={adminKey}
+                          onChange={(e) => setAdminKey(e.target.value)}
+                          placeholder="粘贴 data/admin-key.txt 中的密钥"
+                          autoComplete="off"
+                          className="kds-field"
+                        />
+                      </div>
+                      <input
+                        type="password"
+                        value={newPin}
+                        onChange={(e) => setNewPin(e.target.value)}
+                        placeholder="新访问密码（6~32 位）"
+                        autoComplete="new-password"
+                        className="kds-field"
+                      />
+                      <input
+                        type="password"
+                        value={confirmPin}
+                        onChange={(e) => setConfirmPin(e.target.value)}
+                        placeholder="确认新访问密码"
+                        autoComplete="new-password"
+                        className="kds-field"
+                      />
+                      <button
+                        onClick={recover}
+                        disabled={busy || !adminKey.trim() || !newPin || !confirmPin}
+                        className="kd-cta"
+                      >
+                        {busy ? "正在重设…" : "重设访问密码并进入"}
+                      </button>
+                    </div>
+                  )}
+                  <Link href="/" className="kd-pin-link">
+                    返回儿童端
+                  </Link>
+                </div>
+              </>
+            )}
           </div>
-        )}
-      </>
+        </div>
+      </ParentFrame>
     );
   }
 

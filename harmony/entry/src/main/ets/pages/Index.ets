@@ -41,10 +41,14 @@ import { PlayerView } from '../view/PlayerView';
 import { SettingsView } from '../view/SettingsView';
 import { EndView } from '../view/EndView';
 import { UpdateView } from '../view/UpdateView';
-import { COLOR_BG, COLOR_PRIMARY, COLOR_PRIMARY_SOFT, COLOR_SUB } from '../common/Theme';
+import { ParentPinView } from '../view/ParentPinView';
+import {
+  COLOR_BG, COLOR_PRIMARY, COLOR_PRIMARY_SOFT, COLOR_SUB,
+  K3_CORAL, K3_INK_SOFT, K3_SKY_MID
+} from '../common/Theme';
 
 // 单页容器：管理启动、页面切换、会话用量与设置同步
-// 页面：setup（首次/离线）| home | categories | category | favorites | collection | player | settings | end
+// 页面：setup（首次/离线）| home | categories | category | favorites | collection | player | parent | settings | end
 
 @Entry
 @Component
@@ -786,13 +790,16 @@ struct Index {
     Stack() {
       if (!this.ready && this.bootError.length === 0) {
         Column() {
-          Text('👶').fontSize(44).textAlign(TextAlign.Center)
-            .width(92).height(92).backgroundColor(COLOR_PRIMARY_SOFT).borderRadius(46)
-          LoadingProgress().width(36).height(36).color(COLOR_PRIMARY).margin({ top: 18 })
+          Stack() {
+            Image($r('app.media.kid_bunny')).width('100%').height('100%').objectFit(ImageFit.Cover)
+          }
+          .width(84).height(84).borderRadius(28).backgroundColor('#FFFDF7').clip(true)
+          LoadingProgress().width(32).height(32).color(K3_CORAL).margin({ top: 18 })
           Text('正在连接服务端…')
-            .fontSize(16).fontWeight(600).fontColor(COLOR_SUB).margin({ top: 12 })
+            .fontSize(14).fontWeight(FontWeight.Bold).fontColor(K3_INK_SOFT).margin({ top: 12 })
         }
         .width('100%').height('100%').justifyContent(FlexAlign.Center)
+        .linearGradient({ angle: 180, colors: [['#B8E7FC', 0.0], ['#DDF4FF', 0.34], ['#FFF4E2', 1.0]] })
       } else if (!this.ready || !this.settings.birthdaySet) {
         SetupView({
           offline: this.bootError,
@@ -860,6 +867,12 @@ struct Index {
           onOpenCategory: (id: string): void => {
             this.categoryId = id;
             this.page = 'category';
+          },
+          onOpenFavorites: (): void => {
+            this.page = 'favorites';
+          },
+          onOpenParent: (): void => {
+            this.page = 'parent';
           }
         })
       } else if (this.page === 'category') {
@@ -870,8 +883,10 @@ struct Index {
           episodes: this.episodes,
           settings: this.settings,
           dailyLocked: this.dailyLocked,
+          remainDailySec: this.remainDailySec,
+          progressRevision: this.progressRevision,
           onBack: (): void => {
-            this.page = 'categories';
+            this.page = 'home';
           },
           onOpenCollection: (cid: string): void => {
             this.openCollection(cid);
@@ -879,6 +894,9 @@ struct Index {
           onEnd: (type: string): void => {
             this.endType = type;
             this.page = 'end';
+          },
+          onOpenParent: (): void => {
+            this.page = 'parent';
           }
         })
       } else if (this.page === 'favorites') {
@@ -889,6 +907,7 @@ struct Index {
           settings: this.settings,
           favorites: this.favorites,
           dailyLocked: this.dailyLocked,
+          progressRevision: this.progressRevision,
           onBack: (): void => {
             this.page = 'home';
           },
@@ -898,6 +917,9 @@ struct Index {
           onEnd: (type: string): void => {
             this.endType = type;
             this.page = 'end';
+          },
+          onOpenParent: (): void => {
+            this.page = 'parent';
           }
         })
       } else if (this.page === 'collection') {
@@ -910,6 +932,7 @@ struct Index {
           remainDailySec: this.remainDailySec,
           activeRange: this.activeRange,
           favorites: this.favorites,
+          progressRevision: this.progressRevision,
           onSelectRange: (idx: number): void => {
             this.activeRange = idx;
             setActiveRange(this.collectionId, idx);
@@ -926,6 +949,29 @@ struct Index {
           onEnd: (type: string): void => {
             this.endType = type;
             this.page = 'end';
+          },
+          onOpenParent: (): void => {
+            this.page = 'parent';
+          }
+        })
+      } else if (this.page === 'parent') {
+        ParentPinView({
+          parentPinConfigured: this.parentPinConfigured,
+          hasParentToken: this.parentToken.length > 0,
+          onBack: (): void => {
+            this.page = 'home';
+          },
+          onEnterSettings: (): void => {
+            this.page = 'settings';
+          },
+          onRefreshGate: (): Promise<void> => {
+            return this.refreshParentGate();
+          },
+          onVerifyPin: (pin: string): Promise<string> => {
+            return this.verifyParentPin(pin);
+          },
+          onRecoverPin: (adminKey: string, newPin: string): Promise<string> => {
+            return this.recoverParentPin(adminKey, newPin);
           }
         })
       } else if (this.page === 'player') {
@@ -972,17 +1018,21 @@ struct Index {
           remainDailySec: this.remainDailySec,
           favorites: this.favorites,
           progressRevision: this.progressRevision,
+          onOpenParent: (): void => {
+            this.page = 'parent';
+          },
           onOpenCategories: (): void => {
             this.page = 'categories';
+          },
+          onOpenCategory: (id: string): void => {
+            this.categoryId = id;
+            this.page = 'category';
           },
           onOpenFavorites: (): void => {
             this.page = 'favorites';
           },
           onOpenPlayer: (eid: string): void => {
             this.openPlayer(eid);
-          },
-          onOpenSettings: (): void => {
-            this.page = 'settings';
           },
           onOpenCollection: (cid: string): void => {
             this.openCollection(cid);
@@ -1021,6 +1071,6 @@ struct Index {
         })
       }
     }
-    .width('100%').height('100%').backgroundColor(COLOR_BG)
+    .width('100%').height('100%').backgroundColor(K3_SKY_MID)
   }
 }

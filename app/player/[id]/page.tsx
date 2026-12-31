@@ -16,7 +16,9 @@ import {
 } from "@/lib/core";
 import { CleanEmbed } from "@/components/clean-embed";
 import { SourceVideo } from "@/components/source-video";
-import { KidEpisodeSheet } from "@/components/kid-episode-sheet";
+import KidStage from "@/components/kid-proto/stage";
+import { EpisodeSheet, PLAY_SVG, STATE_ART_ERROR, SubTop } from "@/components/kid-proto/ui";
+import { kidCatOfCollection } from "@/lib/kid-theme";
 import {
   IconBack,
   IconEpisodes,
@@ -99,7 +101,7 @@ export default function PlayerPage() {
   const [qualityId, setQualityId] = useState("auto");
   const [speed, setSpeed] = useState(1);
   const [resumeHint, setResumeHint] = useState("");
-  const containerRef = useRef<HTMLDivElement>(null);
+  const containerRef = useRef<HTMLElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const hideTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const secRef = useRef(0);
@@ -426,12 +428,7 @@ export default function PlayerPage() {
   }, [nativeSource, mediaError, retryVideo, bumpControls]);
 
   useEffect(() => {
-    if (isFullscreen) {
-      bumpControls();
-    } else {
-      setControlsVisible(true);
-      if (hideTimer.current) clearTimeout(hideTimer.current);
-    }
+    bumpControls();
     return () => {
       if (hideTimer.current) clearTimeout(hideTimer.current);
     };
@@ -590,12 +587,16 @@ export default function PlayerPage() {
 
   if (serverGate === "checking") {
     return (
-      <main className="min-h-[100dvh] bg-[#141A21] text-white flex flex-col items-center justify-center gap-3">
-        <span className="k-spinner" />
-        <span className="text-[15px] font-semibold text-white/80">
-          正在确认今天能不能看…
-        </span>
-      </main>
+      <KidStage>
+        <section className="screen sub-screen is-active">
+          <div className="sub-sky" aria-hidden="true">
+            <span className="sun-glow" />
+          </div>
+          <div className="cat-empty" style={{ position: "absolute", inset: 0 }}>
+            <h2>正在确认今天能不能看…</h2>
+          </div>
+        </section>
+      </KidStage>
     );
   }
 
@@ -603,68 +604,102 @@ export default function PlayerPage() {
 
   if (!episode || !collection) {
     return (
-      <main className="min-h-[100dvh] bg-[#FFF9EF] flex items-center justify-center p-5">
-        <div className="kid-card kid-card-lg w-full max-w-sm px-6 py-10 text-center animate-pop">
-          <div className="mx-auto w-20 h-20 rounded-full bg-[#FFE9DC] flex items-center justify-center text-[38px]">
-            😕
+      <KidStage>
+        <section className="screen sub-screen is-active">
+          <SubTop eyebrow="播放" title="找不到这一集" />
+          <div className="paper-panel cat-panel">
+            <div className="cat-empty">
+              <div className="state-art">{STATE_ART_ERROR}</div>
+              <h2>找不到这一集</h2>
+              <p>可能已被删除或链接有误</p>
+              <Link className="cta-btn" href="/">
+                <span className="cta-ico">{PLAY_SVG}</span>
+                返回首页
+              </Link>
+            </div>
           </div>
-          <p className="mt-4 text-[22px] font-bold text-[#31433D]">找不到这一集</p>
-          <p className="mt-2 text-[16px] text-[#4F625B]">可能已被删除或链接有误</p>
-          <Link href="/" className="k-btn k-btn-primary k-btn-block mt-6">
-            返回首页
-          </Link>
-        </div>
-      </main>
+        </section>
+      </KidStage>
     );
   }
 
   if (gateResult === "NotVisible") {
     return (
-      <main className="min-h-[100dvh] bg-[#FFF9EF] flex items-center justify-center p-5">
-        <div className="kid-card kid-card-lg w-full max-w-sm px-6 py-10 text-center animate-pop">
-          <div className="mx-auto w-20 h-20 rounded-full bg-[#FFE9DC] flex items-center justify-center text-[38px]">
-            🔒
+      <KidStage>
+        <section className="screen sub-screen is-active">
+          <SubTop eyebrow="播放" title="这一集暂时不能看" />
+          <div className="paper-panel cat-panel">
+            <div className="cat-empty">
+              <div className="state-art">{STATE_ART_ERROR}</div>
+              <h2>现在还不能看哦</h2>
+              <p>换个适合宝宝的动画吧，或请家长在设置里看看生日与慢节奏选项。</p>
+              <div className="state-actions" style={{ marginTop: 0 }}>
+                <Link className="cta-btn" href={`/collection/${encodeURIComponent(collection.id)}`}>
+                  <span className="cta-ico">{PLAY_SVG}</span>
+                  返回合集
+                </Link>
+                <Link className="state-btn ghost" href="/">
+                  返回首页
+                </Link>
+              </div>
+            </div>
           </div>
-          <h1 className="mt-4 text-[22px] font-bold text-[#31433D]">这一集暂时不能看</h1>
-          <p className="mt-2 text-[16px] text-[#4F625B]">换个适合宝宝的动画吧</p>
-          <Link
-            href={`/collection/${collection.id}`}
-            className="k-btn k-btn-primary k-btn-block mt-6"
-          >
-            返回合集
-          </Link>
-        </div>
-      </main>
+        </section>
+      </KidStage>
     );
   }
 
   const spec = coverOf(collection, episode);
   const pct = duration > 0 ? Math.min(100, (sec / duration) * 100) : 0;
-  const showControls = !isFullscreen || controlsVisible;
+  const showControls = controlsVisible;
+  const ctrlStyle = {
+    opacity: showControls ? 1 : 0,
+    pointerEvents: showControls ? ("auto" as const) : ("none" as const),
+  };
+
+  const remainLabel =
+    remainDailySec > 0
+      ? `今日还剩 ${Math.max(1, Math.ceil(remainDailySec / 60))} 分钟`
+      : "今日时间已用完";
 
   return (
-    <div
-      ref={containerRef}
-      onMouseMove={() => isFullscreen && bumpControls()}
-      onTouchStart={() => isFullscreen && bumpControls()}
-      onClick={() => isFullscreen && bumpControls()}
-      className={
-        isFullscreen
-          ? "kid-scroll fixed inset-0 w-full h-full overflow-hidden z-50 bg-black text-white select-none"
-          : "kid-scroll w-full h-[100dvh] overflow-hidden bg-black text-white select-none"
-      }
-    >
-      {/* 全屏舞台：画面直接铺满视口，竖屏视频等比居中，与黑底融为一体，无卡片边框 */}
-      <div className="absolute inset-0 flex items-center justify-center overflow-hidden bg-black">
-        <button
+    <KidStage>
+      <section
+        ref={containerRef}
+        onMouseMove={() => bumpControls()}
+        onTouchStart={() => bumpControls()}
+        className={`screen player-screen is-active ${!playing || Boolean(mediaError) ? "is-paused" : ""} ${
+          showControls ? "" : "controls-hidden"
+        }`}
+        aria-label="播放器"
+      >
+        <div
+          className="player-backdrop"
+          aria-hidden="true"
+          style={
+            activeCover
+              ? { backgroundImage: `url(${activeCover})` }
+              : { background: `linear-gradient(135deg, ${spec.from}, ${spec.to})` }
+          }
+        />
+
+        <div
+          className="player-surface"
+          role="button"
+          tabIndex={0}
+          aria-label="播放画面，轻点显示或隐藏控制栏"
           onClick={() => {
+            if (!controlsVisible) {
+              bumpControls();
+              return;
+            }
             if (nativeSource && mediaError) retryVideo();
             else togglePlay();
           }}
-          className="relative w-full h-full flex items-center justify-center overflow-hidden bg-black"
-          aria-label={nativeSource ? (playing ? "暂停" : "播放") : "播放或暂停"}
         >
-          {externalEmbed ? (
+          <div className="player-viewport">
+            <div className="video-scene">
+                        {externalEmbed ? (
             <CleanEmbed
               url={plan.embedUrl}
               platform={plan.embedPlatform}
@@ -685,7 +720,7 @@ export default function PlayerPage() {
               reloadKey={reloadNonce}
               controls={false}
               poster={activeCover || undefined}
-              className="absolute inset-0 w-full h-full object-contain bg-black pointer-events-none"
+              className="kp-video-fill"
               onLoadedMetadata={(e) => {
                 const v = e.currentTarget;
                 const d = v.duration;
@@ -751,7 +786,7 @@ export default function PlayerPage() {
                 key={activeCover}
                 src={activeCover}
                 alt=""
-                className="absolute inset-0 w-full h-full object-contain bg-black"
+                className="kp-video-fill"
                 onError={() => setCoverIdx((i) => Math.min(i + 1, coverChain.length))}
               />
             ) : (
@@ -787,158 +822,144 @@ export default function PlayerPage() {
                 </div>
               </div>
             ))}
+            </div>
+            <div className="video-vignette" />
 
-          {nativeSource && mediaError && (
-            <span className="absolute inset-0 bg-black/80 flex flex-col items-center justify-center gap-3 text-white px-6 text-center">
-              <IconRetry className="w-12 h-12 text-white/70" />
-              <span className="font-bold text-[19px]">视频加载失败</span>
-              <span className="text-[14px] text-white/65 font-medium">
-                点击画面重试
-              </span>
-            </span>
-          )}
-
-          {nativeSource && !mediaError && !mediaReady && playing && (
-            <span className="absolute inset-0 flex flex-col items-center justify-center gap-3 text-white pointer-events-none">
-              <span className="k-spinner" />
-              <span className="text-[14px] font-semibold text-white/75">
-                视频加载中…
-              </span>
-            </span>
-          )}
-
-          {nativeSource && !mediaError && mediaReady && buffering && playing && (
-            <span className="absolute bottom-28 left-1/2 -translate-x-1/2 px-4 py-2 rounded-full bg-black/65 text-white text-[13px] font-semibold pointer-events-none flex items-center gap-2">
-              <span className="k-spinner !w-4 !h-4 !border-2" />
-              缓冲中…
-            </span>
-          )}
-
-          {!mediaError && !playing && (
-            <span className="absolute inset-0 flex items-center justify-center pointer-events-none">
-              <span className="k-icon-48 bg-black/45 backdrop-blur-sm border border-white/25 text-white shadow-[0_8px_24px_rgba(0,0,0,0.35)]">
-                <IconPlay className="w-5 h-5 ml-0.5" />
-              </span>
-            </span>
-          )}
-        </button>
-      </div>
-
-      {/* 顶部控制层：返回 + 当前故事，3 秒后随控件一起自动隐藏 */}
-      <div
-        className="p-head"
-        style={{
-          opacity: showControls ? 1 : 0,
-          pointerEvents: showControls ? "auto" : "none",
-        }}
-      >
-        <Link
-          href={`/collection/${collection.id}`}
-          className="p-round p-head-btn"
-          aria-label="返回合集"
-        >
-          <IconBack className="w-5 h-5" />
-        </Link>
-        <div className="p-title">
-          <small>{collection.title}</small>
-          <strong>第 {episode.no} 集 · {episode.title}</strong>
-        </div>
-        <span aria-hidden style={{ width: 52, height: 52, flex: "0 0 52px" }} />
-      </div>
-
-      {/* 底部控制层：宝宝只看到 播放/暂停（最大）· 上一集 · 下一集 · 进度条 · 选集 */}
-      <div
-        className="p-bottom"
-        style={{
-          opacity: showControls ? 1 : 0,
-          pointerEvents: showControls ? "auto" : "none",
-        }}
-      >
-        <div className="p-controls">
-          <button
-            type="button"
-            disabled={!prevEp}
-            onClick={() => prevEp && router.push(`/player/${prevEp.id}`)}
-            className="p-round"
-            aria-label={prevEp ? "上一集" : "已经是第一集"}
-          >
-            <IconPrev className="w-6 h-6" />
-          </button>
-          <button
-            type="button"
-            onClick={togglePlay}
-            className="p-main"
-            aria-label={
-              mediaError ? "重试播放" : playing ? "暂停" : "播放"
-            }
-          >
-            {mediaError ? (
-              <IconRetry className="w-8 h-8" />
-            ) : playing ? (
-              <IconPause className="w-8 h-8" />
-            ) : (
-              <IconPlay className="w-9 h-9 ml-1" />
+            {nativeSource && mediaError && (
+              <div className="pl-feedback">
+                <IconRetry />
+                <span className="fb-title">视频加载失败</span>
+                <span className="fb-sub">点击画面重试</span>
+              </div>
             )}
-          </button>
+
+            {nativeSource && !mediaError && !mediaReady && playing && (
+              <div className="pl-feedback">
+                <span className="spinner" />
+                <span className="fb-title">视频加载中…</span>
+              </div>
+            )}
+
+            {nativeSource && !mediaError && mediaReady && buffering && playing && (
+              <div className="pl-feedback" style={{ background: "transparent" }}>
+                <span className="fb-buffer">
+                  <span className="spinner sm" />
+                  缓冲中…
+                </span>
+              </div>
+            )}
+
+            {!mediaError && !playing && (
+              <div className="pl-paused" aria-hidden="true">
+                <IconPlay />
+              </div>
+            )}
+
+            {resumeHint && <div className="pl-resume-toast">{resumeHint}</div>}
+          </div>
+        </div>
+
+        <div className="pl-top" style={ctrlStyle}>
+          <Link
+            href={`/collection/${encodeURIComponent(collection.id)}`}
+            className="pl-round glass"
+            aria-label="返回合集"
+          >
+            <IconBack />
+          </Link>
+          <div className="pl-title">
+            <small>{collection.title}</small>
+            <strong>
+              第 {episode.no} 集 · {episode.title}
+            </strong>
+          </div>
+          <div className="pl-top-right">
+            <span className="pl-remain">{remainLabel}</span>
+          </div>
+        </div>
+
+        <div className="pl-bottom" style={ctrlStyle}>
+          <div className="pl-controls">
+            <button
+              type="button"
+              disabled={!prevEp}
+              onClick={() => prevEp && router.push(`/player/${prevEp.id}`)}
+              className="pl-round"
+              aria-label={prevEp ? `上一集：第 ${prevEp.no} 集` : "已经是第一集"}
+            >
+              <IconPrev />
+            </button>
+            <button
+              type="button"
+              onClick={togglePlay}
+              className="pl-main"
+              aria-label={mediaError ? "重试播放" : playing ? "暂停" : "播放"}
+            >
+              {mediaError ? <IconRetry /> : playing ? <IconPause /> : <IconPlay className="ico-play" />}
+            </button>
+            <button
+              type="button"
+              disabled={!nextEp}
+              onClick={() => nextEp && router.push(`/player/${nextEp.id}`)}
+              className="pl-round"
+              aria-label={nextEp ? `下一集：第 ${nextEp.no} 集` : "已经是最后一集"}
+            >
+              <IconNext />
+            </button>
+          </div>
+
+          <div
+            className="pl-progress"
+            role="slider"
+            aria-label="播放进度"
+            aria-valuemin={0}
+            aria-valuemax={duration > 0 ? duration : 0}
+            aria-valuenow={Math.min(sec, duration)}
+            aria-valuetext={`${fmtClock(sec)} / ${fmtClock(duration)}`}
+            aria-disabled="true"
+          >
+            <div className="pl-progress-fill" style={{ width: `${pct}%` }} />
+            <div className="pl-knob" style={{ left: `${pct}%` }} />
+          </div>
+          <div className="pl-times">
+            <span>{fmtClock(sec)}</span>
+            <span>{fmtClock(duration)}</span>
+          </div>
+
           <button
             type="button"
-            disabled={!nextEp}
-            onClick={() => nextEp && router.push(`/player/${nextEp.id}`)}
-            className="p-round"
-            aria-label={nextEp ? "下一集" : "已经是最后一集"}
+            className="pl-pick"
+            onClick={() => {
+              bumpControls();
+              setShowEpisodes(true);
+            }}
+            aria-label={`选集，共 ${eps.length} 集`}
           >
-            <IconNext className="w-6 h-6" />
+            <IconEpisodes />
+            <span>选故事</span>
           </button>
         </div>
 
-        <div
-          className="p-progress"
-          role="progressbar"
-          aria-label="播放进度"
-          aria-valuemin={0}
-          aria-valuemax={duration > 0 ? duration : 0}
-          aria-valuenow={Math.min(sec, duration)}
-          aria-valuetext={`${fmtClock(sec)} / ${fmtClock(duration)}`}
-        >
-          <i style={{ width: `${pct}%` }} />
-        </div>
-        <div className="p-time">
-          <span>{fmtClock(sec)}</span>
-          <span>{fmtClock(duration)}</span>
-        </div>
+        <span className="pl-hint">轻点画面显示控制栏</span>
 
-        <button
-          type="button"
-          className="p-pick"
-          onClick={() => {
-            bumpControls();
-            setShowEpisodes(true);
-          }}
-          aria-label={`选集，共 ${eps.length} 集`}
-        >
-          <IconEpisodes className="w-[18px] h-[18px]" />
-          选故事
-        </button>
-      </div>
-
-      {resumeHint && <div className="p-toast">{resumeHint}</div>}
-
-      {/* 选集抽屉：与合集详情共用同一套图像小卡片面板 */}
-      <KidEpisodeSheet
-        open={showEpisodes && Boolean(collection)}
-        onClose={() => setShowEpisodes(false)}
-        collection={collection}
-        episodes={eps}
-        currentEpisodeId={episode.id}
-        initialRange={
-          sheetRanges.length > 0
-            ? episodeRangeIndexOfNo(sheetRanges, episode.no) + 1
-            : 0
-        }
-        onPick={(picked) => {
-          if (picked.id !== episode.id) router.push(`/player/${picked.id}`);
-        }}
-      />
-    </div>
+        {showEpisodes && (
+          <EpisodeSheet
+            art={(kidCatOfCollection(collection.cat) || { art: "star" }).art}
+            episodes={eps}
+            mode="player"
+            currentEpId={episode.id}
+            initialTab={sheetRanges.length > 0 ? episodeRangeIndexOfNo(sheetRanges, episode.no) + 1 : 0}
+            onClose={() => {
+              setShowEpisodes(false);
+              bumpControls();
+            }}
+            onPick={(picked) => {
+              if (picked.id !== episode.id) router.push(`/player/${picked.id}`);
+              else setShowEpisodes(false);
+            }}
+          />
+        )}
+      </section>
+    </KidStage>
   );
 }

@@ -7,6 +7,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -19,6 +20,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
@@ -105,17 +107,33 @@ fun PlayerScreen(
     val collection = episode?.let { vm.collectionOf(it.collectionId) }
 
     if (episode == null || collection == null) {
-        Box(
-            Modifier.fillMaxSize().background(BgColor).statusBarsPadding().navigationBarsPadding(),
-            contentAlignment = Alignment.Center
-        ) {
-            VEmptyState(
-                icon = "😕",
-                title = "找不到这一集",
-                desc = "可能已被删除或链接有误",
-                action = "返回首页",
-                onAction = onBack,
-            )
+        KdSkyBackground {
+            Column(
+                Modifier
+                    .widthIn(max = 560.dp)
+                    .fillMaxSize()
+                    .statusBarsPadding()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 16.dp)
+            ) {
+                KdSubHead(eyebrow = "播放", title = "找不到这一集", onBack = onBack)
+                Spacer(Modifier.height(8.dp))
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .weight(1f)
+                        .clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
+                        .background(Brush.verticalGradient(listOf(KdPaperTop, KdPaperBottom))),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    KdStateCard(
+                        art = com.babyvideo.app.R.drawable.kid_moon,
+                        title = "找不到这一集",
+                        desc = "可能已被删除或链接有误，回去挑别的故事吧。",
+                        actions = listOf("返回" to onBack),
+                    )
+                }
+            }
         }
         return
     }
@@ -525,38 +543,68 @@ fun PlayerScreen(
             when (val g = gate) {
                 is GateState.Checking -> CenterNote(loading = true, title = "正在确认今天能不能看…")
 
-                is GateState.Failed -> Box(
-                    Modifier.fillMaxSize().background(BgColor),
-                    contentAlignment = Alignment.Center
-                ) {
+                is GateState.Failed -> KdSkyBackground {
                     Column(
-                        Modifier.padding(horizontal = 20.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally
+                        Modifier
+                            .widthIn(max = 560.dp)
+                            .fillMaxSize()
+                            .statusBarsPadding()
+                            .navigationBarsPadding()
+                            .padding(horizontal = 16.dp)
                     ) {
-                        VEmptyState(
-                            icon = "📡",
-                            title = "暂时无法连接服务端",
-                            desc = g.message,
-                        )
-                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            VSmallButton("重试", onClick = { gateAttempt += 1 })
-                            VSmallButton("返回", onClick = onBack)
+                        KdSubHead(eyebrow = "播放", title = "暂时无法连接服务端", onBack = onBack)
+                        Spacer(Modifier.height(8.dp))
+                        Box(
+                            Modifier
+                                .fillMaxWidth()
+                                .weight(1f)
+                                .clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
+                                .background(Brush.verticalGradient(listOf(KdPaperTop, KdPaperBottom))),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            KdStateCard(
+                                art = com.babyvideo.app.R.drawable.kid_moon,
+                                title = "暂时无法连接服务端",
+                                desc = g.message,
+                                actions = listOf(
+                                    "重新试试" to { gateAttempt += 1 },
+                                    "返回" to onBack,
+                                ),
+                            )
                         }
                     }
                 }
 
                 is GateState.Blocked -> if (g.reason == "invisible") {
-                    Box(
-                        Modifier.fillMaxSize().background(BgColor),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        VEmptyState(
-                            icon = "🔒",
-                            title = "这一集暂时不能看",
-                            desc = "换个适合宝宝的动画吧",
-                            action = "返回合集",
-                            onAction = onBack,
-                        )
+                    KdSkyBackground {
+                        Column(
+                            Modifier
+                                .widthIn(max = 560.dp)
+                                .fillMaxSize()
+                                .statusBarsPadding()
+                                .navigationBarsPadding()
+                                .padding(horizontal = 16.dp)
+                        ) {
+                            KdSubHead(eyebrow = "播放", title = "这一集暂时不能看", onBack = onBack)
+                            Spacer(Modifier.height(8.dp))
+                            Box(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
+                                    .background(Brush.verticalGradient(listOf(KdPaperTop, KdPaperBottom))),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                KdStateCard(
+                                    art = com.babyvideo.app.R.drawable.kid_moon,
+                                    title = "这一集暂时不能看",
+                                    desc = "换个适合宝宝的动画吧。",
+                                    actions = listOf(
+                                        "返回合集" to onBack,
+                                    ),
+                                )
+                            }
+                        }
                     }
                 } else {
                     CenterNote(
@@ -601,21 +649,21 @@ fun PlayerScreen(
             }
         }
         if (controlsVisible) {
-            // 顶部控制层：返回 + 当前故事（播放方向随设备手持方向自动感知，无需手动切换）
+            // 顶部控制层：返回 + 当前故事 + 今日剩余时间
             Row(
                 Modifier
                     .align(Alignment.TopCenter)
                     .fillMaxWidth()
-                    .background(Brush.verticalGradient(listOf(Color(0xCC000000), Color.Transparent)))
+                    .background(Brush.verticalGradient(listOf(Color(0xCC0B0F14), Color.Transparent)))
                     .statusBarsPadding()
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Box(
                     Modifier
-                        .size(52.dp)
-                        .clip(RoundedCornerShape(18.dp))
-                        .background(Color.White.copy(alpha = 0.15f))
+                        .size(44.dp)
+                        .clip(CircleShape)
+                        .background(Color.White.copy(alpha = 0.16f))
                         .clickable(
                             interactionSource = remember { MutableInteractionSource() },
                             indication = null,
@@ -623,31 +671,43 @@ fun PlayerScreen(
                         ),
                     contentAlignment = Alignment.Center,
                 ) {
-                    PlayerIconGlyph(PlayerIcon.Back, color = Color.White, iconSize = 21.dp)
+                    PlayerIconGlyph(PlayerIcon.Back, color = Color.White, iconSize = 19.dp)
                 }
                 Column(
-                    Modifier.weight(1f).padding(horizontal = 6.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
+                    Modifier.weight(1f).padding(horizontal = 10.dp),
+                    horizontalAlignment = Alignment.Start
                 ) {
                     Text(
                         collection.title,
-                        color = Color.White.copy(alpha = 0.68f),
-                        fontSize = 12.sp,
+                        color = Color.White.copy(alpha = 0.70f),
+                        fontSize = 11.5.sp,
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
-                    Spacer(Modifier.height(2.dp))
+                    Spacer(Modifier.height(1.dp))
                     Text(
                         "第 ${episode.no} 集 · ${episode.title}",
                         color = Color.White,
                         fontSize = 15.sp,
-                        fontWeight = FontWeight.Bold,
+                        fontWeight = FontWeight.ExtraBold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
-                Spacer(Modifier.size(52.dp))
+                val remainLabel = if (vm.dailyLocked || vm.remainDailySec <= 0) {
+                    "今日时间用完"
+                } else {
+                    "今日还剩 ${kotlin.math.ceil(vm.remainDailySec / 60.0).toInt().coerceAtLeast(1)} 分钟"
+                }
+                Box(
+                    Modifier
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(Color(0x73000000))
+                        .padding(horizontal = 11.dp, vertical = 7.dp)
+                ) {
+                    Text(remainLabel, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1)
+                }
             }
             // 底部控制层：宝宝只看到 播放/暂停（最大）· 上一集 · 下一集 · 进度条 · 选故事
             Box(
@@ -688,44 +748,65 @@ fun PlayerScreen(
                     }
                     Spacer(Modifier.height(18.dp))
                     val totalSec = if (duration > 0) duration.toFloat() else seekMax
-                    KidProgress(
-                        progress = if (totalSec > 0f) progressSec / totalSec else 0f,
-                        modifier = Modifier.fillMaxWidth(),
-                        track = Color.White.copy(alpha = 0.26f),
-                        start = Color(0xFFF5C6A5),
-                        end = Color(0xFFF5C6A5),
-                        height = 6.dp,
-                    )
-                    Spacer(Modifier.height(7.dp))
+                    val pct = if (totalSec > 0f) (progressSec / totalSec).coerceIn(0f, 1f) else 0f
+                    BoxWithConstraints(Modifier.fillMaxWidth().height(18.dp)) {
+                        val barW = maxWidth
+                        Box(
+                            Modifier
+                                .fillMaxWidth()
+                                .height(6.dp)
+                                .align(Alignment.CenterStart)
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(Color.White.copy(alpha = 0.24f))
+                        )
+                        Box(
+                            Modifier
+                                .fillMaxWidth(pct)
+                                .height(6.dp)
+                                .align(Alignment.CenterStart)
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(Brush.horizontalGradient(listOf(KdCoralLight, KdCoral)))
+                        )
+                        Box(
+                            Modifier
+                                .align(Alignment.CenterStart)
+                                .offset(x = ((barW - 14.dp) * pct).coerceAtLeast(0.dp))
+                                .size(14.dp)
+                                .clip(CircleShape)
+                                .background(Color(0xFFFFFDF7))
+                                .border(2.dp, KdCoral, CircleShape)
+                        )
+                    }
+                    Spacer(Modifier.height(4.dp))
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         Text(
                             fmtClock(progressSec.roundToInt()),
-                            color = Color.White.copy(alpha = 0.72f),
+                            color = Color.White.copy(alpha = 0.78f),
                             fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold
+                            fontWeight = FontWeight.Bold
                         )
                         Text(
                             fmtClock(totalSec.roundToInt()),
-                            color = Color.White.copy(alpha = 0.72f),
+                            color = Color.White.copy(alpha = 0.78f),
                             fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold
+                            fontWeight = FontWeight.Bold
                         )
                     }
                     Spacer(Modifier.height(12.dp))
                     val pickShape = RoundedCornerShape(999.dp)
                     Row(
                         Modifier
-                            .height(56.dp)
+                            .height(48.dp)
                             .clip(pickShape)
-                            .background(Color.White.copy(alpha = 0.10f))
-                            .border(1.dp, Color.White.copy(alpha = 0.28f), pickShape)
+                            .background(Color.White.copy(alpha = 0.12f))
+                            .border(1.dp, Color.White.copy(alpha = 0.30f), pickShape)
                             .clickable { showEpisodes = true }
-                            .padding(horizontal = 24.dp),
+                            .padding(horizontal = 22.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        PlayerIconGlyph(PlayerIcon.Episodes, color = Color.White, iconSize = 18.dp)
+                        PlayerIconGlyph(PlayerIcon.Episodes, color = Color.White, iconSize = 17.dp)
                         Spacer(Modifier.width(8.dp))
-                        Text("选故事", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                        Text("选故事", color = Color.White, fontSize = 14.5.sp, fontWeight = FontWeight.ExtraBold)
                     }
                 }
             }
@@ -736,9 +817,9 @@ fun PlayerScreen(
                 contentAlignment = Alignment.Center
             ) {
                 Box(
-                    Modifier.clip(RoundedCornerShape(18.dp))
-                        .background(Color.Black.copy(alpha = 0.75f))
-                        .padding(horizontal = 20.dp, vertical = 12.dp)
+                    Modifier.clip(RoundedCornerShape(999.dp))
+                        .background(Color(0xE65B3720))
+                        .padding(horizontal = 20.dp, vertical = 11.dp)
                 ) {
                     Text(
                         resumeHint,
@@ -772,13 +853,13 @@ fun PlayerScreen(
     }
 }
 
-/** 圆形控制按钮：60×60 圆角 22 的半透明方块（上一集 / 下一集） */
+/** 圆形控制按钮：56×56 圆角圆形的半透明按钮（上一集 / 下一集） */
 @Composable
 private fun RoundControl(icon: PlayerIcon, onClick: () -> Unit) {
     Box(
         Modifier
-            .size(60.dp)
-            .clip(RoundedCornerShape(22.dp))
+            .size(56.dp)
+            .clip(CircleShape)
             .background(Color.White.copy(alpha = 0.15f))
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
@@ -787,38 +868,40 @@ private fun RoundControl(icon: PlayerIcon, onClick: () -> Unit) {
             ),
         contentAlignment = Alignment.Center,
     ) {
-        PlayerIconGlyph(icon, color = Color.White, iconSize = 24.dp)
+        PlayerIconGlyph(icon, color = Color.White, iconSize = 22.dp)
     }
 }
 
-/** 主播放按钮：78×78 圆角 28 珊瑚橙底配墨绿图标，底部硬阴影（与 Web .p-main 一致） */
+/** 主播放按钮：78×84 珊瑚橙渐变 + 底部厚边（对齐原型 .kd-pl-main） */
 @Composable
 private fun MainControl(icon: PlayerIcon, onClick: () -> Unit) {
-    Column(
-        Modifier.clickable(
-            interactionSource = remember { MutableInteractionSource() },
-            indication = null,
-            onClick = onClick,
-        ),
-        horizontalAlignment = Alignment.CenterHorizontally,
+    Box(
+        Modifier
+            .width(78.dp)
+            .height(84.dp)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onClick,
+            )
     ) {
         Box(
             Modifier
-                .size(78.dp)
+                .matchParentSize()
+                .padding(top = 6.dp)
                 .clip(RoundedCornerShape(28.dp))
-                .background(BrandBlue),
-            contentAlignment = Alignment.Center,
-        ) {
-            PlayerIconGlyph(icon, color = OnPrimary, iconSize = 34.dp)
-        }
-        Spacer(Modifier.height(5.dp))
+                .background(KdCoralDeep)
+        )
         Box(
             Modifier
-                .width(62.dp)
-                .height(5.dp)
-                .clip(RoundedCornerShape(999.dp))
-                .background(Color(0xFFC87450))
-        )
+                .matchParentSize()
+                .padding(bottom = 6.dp)
+                .clip(RoundedCornerShape(28.dp))
+                .background(Brush.verticalGradient(listOf(KdCoralLight, KdCoral))),
+            contentAlignment = Alignment.Center,
+        ) {
+            PlayerIconGlyph(icon, color = KdOnCta, iconSize = 34.dp)
+        }
     }
 }
 
@@ -836,11 +919,11 @@ private fun CenterNote(
         verticalArrangement = Arrangement.Center
     ) {
         if (loading) {
-            CircularProgressIndicator(color = BrandBlue, strokeWidth = 4.dp, modifier = Modifier.size(40.dp))
+            CircularProgressIndicator(color = KdCoralLight, strokeWidth = 4.dp, modifier = Modifier.size(40.dp))
         }
         if (icon != null) Text(icon, fontSize = 56.sp)
         Spacer(Modifier.height(16.dp))
-        Text(title, color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
+        Text(title, color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold, textAlign = TextAlign.Center)
         if (subtitle != null) {
             Spacer(Modifier.height(8.dp))
             Text(
@@ -888,25 +971,52 @@ private fun RealStage(
         )
         if (mediaError != null) {
             Box(
-                Modifier.matchParentSize().background(Color.Black.copy(alpha = 0.72f)),
+                Modifier.matchParentSize().background(Color.Black.copy(alpha = 0.68f)),
                 contentAlignment = Alignment.Center
             ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("😢", fontSize = 44.sp)
-                    Spacer(Modifier.height(10.dp))
-                    Text("视频加载失败", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
-                    Spacer(Modifier.height(4.dp))
-                    Text("可检查网络或稍后重试", color = Color.White.copy(alpha = 0.6f), fontSize = 12.sp)
-                    Spacer(Modifier.height(16.dp))
-                    PillButton("↻ 重试", modifier = Modifier.width(140.dp), onClick = onRetry)
+                Row(
+                    Modifier
+                        .clip(RoundedCornerShape(20.dp))
+                        .background(Color(0xEB0F151C))
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = onRetry,
+                        )
+                        .padding(horizontal = 18.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    PlayerIconGlyph(PlayerIcon.Retry, color = KdCoralLight, iconSize = 26.dp)
+                    Spacer(Modifier.width(12.dp))
+                    Column {
+                        Text("视频加载失败", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.ExtraBold)
+                        Spacer(Modifier.height(2.dp))
+                        Text("点这里再试一次", color = Color.White.copy(alpha = 0.68f), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    }
                 }
             }
         } else if (playing && (!mediaReady || buffering)) {
-            CircularProgressIndicator(
-                color = BrandBlue,
-                strokeWidth = 4.dp,
-                modifier = Modifier.size(44.dp)
-            )
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                CircularProgressIndicator(
+                    color = KdCoralLight,
+                    strokeWidth = 3.5.dp,
+                    modifier = Modifier.size(38.dp)
+                )
+                Spacer(Modifier.height(10.dp))
+                Box(
+                    Modifier
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(Color(0x990B0F14))
+                        .padding(horizontal = 12.dp, vertical = 6.dp)
+                ) {
+                    Text(
+                        if (!mediaReady) "视频加载中…" else "缓冲中…",
+                        color = Color.White,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                    )
+                }
+            }
         }
     }
 }

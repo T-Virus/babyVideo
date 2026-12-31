@@ -396,7 +396,7 @@ export struct SettingsView {
 
       Column() {
         Text(title)
-          .fontSize(18).fontWeight(FontWeight.ExtraBold).fontColor(COLOR_INK)
+          .fontSize(18).fontWeight(FontWeight.Bold).fontColor(COLOR_INK)
           .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
         if (desc.length > 0) {
           Text(desc)
@@ -466,13 +466,13 @@ export struct SettingsView {
   SwitchRow(title: string, desc: string, checked: boolean, enabled: boolean, onToggle: () => void) {
     Row() {
       Column() {
-        Text(title).fontSize(15).fontWeight(FontWeight.ExtraBold).fontColor(COLOR_INK)
+        Text(title).fontSize(15).fontWeight(FontWeight.Bold).fontColor(COLOR_INK)
         Text(desc).fontSize(12).fontWeight(600).fontColor(COLOR_SUB).margin({ top: 2 })
       }
       .alignItems(HorizontalAlign.Start).layoutWeight(1)
       VSwitch({
         checked: checked,
-        enabled: enabled,
+        active: enabled,
         onToggle: () => {
           onToggle();
         }
@@ -495,7 +495,7 @@ export struct SettingsView {
       Row() {
         Column() {
           Text(this.parentPinConfigured ? '请输入访问密码' : '设置访问密码')
-            .fontSize(20).fontWeight(FontWeight.ExtraBold).fontColor(COLOR_INK)
+            .fontSize(20).fontWeight(FontWeight.Bold).fontColor(COLOR_INK)
           Text(this.parentPinConfigured
             ? '家长设置仅限大人进入，输入访问密码后才能查看与操作。'
             : '设置 6~32 位访问密码，之后进入家长设置都需要输入；可随时在这里修改。')
@@ -513,7 +513,7 @@ export struct SettingsView {
         Column() {
           VCtaButton({
             text: '解锁',
-            enabled: !this.busy && this.pinInput.trim().length >= 6,
+            active: !this.busy && this.pinInput.trim().length >= 6,
             onTap: () => {
               this.unlockPin();
             }
@@ -543,7 +543,7 @@ export struct SettingsView {
           Column() {
             VCtaButton({
               text: '重设访问密码并进入',
-              enabled: !this.busy && this.keyInput.trim().length > 0 &&
+              active: !this.busy && this.keyInput.trim().length > 0 &&
                 this.newPinInput.trim().length >= 6 && this.newPinInput === this.confirmPinInput,
               onTap: () => {
                 this.recoverPin();
@@ -562,7 +562,7 @@ export struct SettingsView {
         Column() {
           VCtaButton({
             text: '设置密码并进入',
-            enabled: !this.busy && this.newPinInput.trim().length >= 6 && this.newPinInput === this.confirmPinInput,
+            active: !this.busy && this.newPinInput.trim().length >= 6 && this.newPinInput === this.confirmPinInput,
             onTap: () => {
               this.setupPin();
             }
@@ -598,7 +598,7 @@ export struct SettingsView {
         })
 
         Column() {
-          Text('家长设置').fontSize(24).fontWeight(FontWeight.ExtraBold).fontColor(COLOR_INK)
+          Text('家长设置').fontSize(24).fontWeight(FontWeight.Bold).fontColor(COLOR_INK)
           Text('请勿让孩子单独操作').fontSize(13).fontWeight(600).fontColor(COLOR_SUB).margin({ top: 2 })
         }
         .alignItems(HorizontalAlign.Start).layoutWeight(1).margin({ left: 12 })
@@ -642,7 +642,7 @@ export struct SettingsView {
                 Column() {
                   VCtaButton({
                     text: '保存生日',
-                    enabled: !this.busy,
+                    active: !this.busy,
                     btnHeight: 56,
                     onTap: () => {
                       this.saveBirthday();
@@ -724,7 +724,7 @@ export struct SettingsView {
               this.SectionHead('📺', COLOR_LILAC_SOFT, '画面与播放',
                 '清晰度：' + this.qualityLabel() + ' · 倍速：' + speedText(this.speed))
               Text('清晰度')
-                .fontSize(15).fontWeight(FontWeight.ExtraBold).fontColor(COLOR_INK)
+                .fontSize(15).fontWeight(FontWeight.Bold).fontColor(COLOR_INK)
                 .width('100%').margin({ top: 14 })
               Row({ space: 8 }) {
                 ForEach(this.qualityOptions, (q: QualOption) => {
@@ -749,7 +749,7 @@ export struct SettingsView {
 
               this.SectionDivider()
               Text('播放速度')
-                .fontSize(15).fontWeight(FontWeight.ExtraBold).fontColor(COLOR_INK)
+                .fontSize(15).fontWeight(FontWeight.Bold).fontColor(COLOR_INK)
                 .width('100%').margin({ top: 4 })
               Row({ space: 6 }) {
                 ForEach(SPEED_OPTIONS, (v: number) => {
@@ -887,7 +887,7 @@ export struct SettingsView {
                   Column() {
                     VCtaButton({
                       text: '验证授权密钥',
-                      enabled: !this.busy && this.keyInput.trim().length > 0,
+                      active: !this.busy && this.keyInput.trim().length > 0,
                       btnHeight: 56,
                       onTap: () => {
                         this.unlock();
@@ -920,7 +920,7 @@ export struct SettingsView {
                   Column() {
                     VCtaButton({
                       text: '保存并重新连接',
-                      enabled: !this.busy,
+                      active: !this.busy,
                       btnHeight: 56,
                       onTap: () => {
                         this.saveBase();
@@ -1005,7 +1005,7 @@ export struct SettingsView {
                 Column() {
                   VCtaButton({
                     text: '保存新密码',
-                    enabled: !this.busy && this.pinInput.trim().length > 0 &&
+                    active: !this.busy && this.pinInput.trim().length > 0 &&
                       this.newPinInput.trim().length >= 6 && this.newPinInput === this.confirmPinInput,
                     btnHeight: 56,
                     onTap: () => {

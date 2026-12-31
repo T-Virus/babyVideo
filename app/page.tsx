@@ -1,32 +1,53 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import type { CSSProperties, TouchEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useBaby } from "@/lib/baby-context";
+import type { RecentEntry } from "@/lib/content-context";
 import { useContent } from "@/lib/content-context";
-import { coverOf } from "@/lib/data";
 import { evaluate, visibleCollection, type GateContext } from "@/lib/core";
-import { Cover } from "@/components/Cover";
-import { KidCollectionCard } from "@/components/kid-collection-card";
+import type { Collection } from "@/lib/data";
+import { kidCat, kidCatOfCollection } from "@/lib/kid-theme";
+import KidStage, { kidToast } from "@/components/kid-proto/stage";
+import {
+  ART,
+  DOT_X,
+  DOT_Y,
+  HOME_HOT,
+  HOME_PAGES,
+  PANEL_TOP,
+  TILE_RECTS,
+} from "@/components/kid-proto/assets";
+import {
+  BRAND_SVG,
+  HILL_SVG,
+  LOCK_SVG,
+  STATE_ART_EMPTY,
+  STATE_ART_ERROR,
+} from "@/components/kid-proto/ui";
+
+type AltTile =
+  | { kind: "col"; col: Collection; badge: string; progress?: number }
+  | { kind: "add"; label: string; sub: string };
 
 /**
- * 宝宝首页（V2 极简版）：
- * 只看图、点图、播放。头部只有问候 + 家长锁入口，一行时长提示，
- * 有断点记录时优先「接着看」，4 张精选大封面，其余内容通过「看看更多动画」进入分类页。
- * 不出现搜索框、筛选标签、统计面板。
+ * 宝宝首页（100% 还原 prototype/index.html）：
+ * 第 1 页直接铺参考图并叠加精确热区；第 2 页「接着看」、第 3 页「我的收藏」由同一套令牌绘制；
+ * 底部 3 颗分页圆点；另有加载中 / 加载失败 / 暂无内容 / 今日时间用完状态与时间气泡。
  */
-export default function HomePage() {
+function KidHomeStage() {
   const router = useRouter();
   const {
     birthdaySet,
     synced,
     age,
     zone,
-    dailyUsedSec,
     dailyLimitSec,
     onceLimitSec,
     sessionUsedSec,
+    dailyUsedSec,
     paceOnly,
     blockExternalLinks,
     dailyLocked,
@@ -44,10 +65,53 @@ export default function HomePage() {
     refresh,
   } = useContent();
 
-  // 首次启动只引导填生日；完成后直接进入首页
+  const [page, setPage] = useState<number>(1);
+  const [popOpen, setPopOpen] = useState(false);
+
   useEffect(() => {
     if (synced && !birthdaySet) router.replace("/birthday?from=onboarding");
   }, [synced, birthdaySet, router]);
+
+  useEffect(() => {
+    if (dailyLocked) setPage(1);
+  }, [dailyLocked]);
+
+  useEffect(() => {
+    if (!newDayNotice) return;
+    kidToast("新的一天开始啦，今天又可以看动画咯！");
+    dismissNewDay();
+  }, [newDayNotice, dismissNewDay]);
+
+  useEffect(() => {
+    if (!popOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setPopOpen(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [popOpen]);
+
+  const touchRef = useRef<{ x: number; y: number } | null>(null);
+  const onTouchStart = (e: TouchEvent) => {
+    const t = e.touches[0];
+    touchRef.current = { x: t.clientX, y: t.clientY };
+  };
+  const onTouchEnd = (e: TouchEvent) => {
+    const start = touchRef.current;
+    touchRef.current = null;
+    if (!start) return;
+    const t = e.changedTouches[0];
+    const dx = t.clientX - start.x;
+    const dy = t.clientY - start.y;
+    if (Math.abs(dx) < 48 || Math.abs(dx) < Math.abs(dy) * 1.4) return;
+    goPage(page + (dx < 0 ? 1 : -1));
+  };
+
+  const goPage = (p: number) => {
+    const next = Math.max(1, Math.min(3, p));
+    setPopOpen(false);
+    setPage(next);
+  };
 
   const gateCtx: GateContext = {
     age,
@@ -61,282 +125,515 @@ export default function HomePage() {
     blockExternalLinks,
   };
 
-  // 所有推荐都来自适龄 / 节奏 / 可播 gate，不直接展示未通过过滤的合集
-  const visibleCollections = allCollections.filter((c) =>
-    visibleCollection(c, gateCtx)
-  );
+  const visibleCollections = allCollections.filter((c) => visibleCollection(c, gateCtx));
   const visibleIds = new Set(visibleCollections.map((c) => c.id));
 
-  const hasPlayableEpisode = (collectionId: string) => {
-    const col = visibleCollections.find((c) => c.id === collectionId);
-    if (!col) return false;
-    return episodesOf(collectionId).some(
-      (e) => evaluate(e, col, gateCtx) !== "NotVisible"
+  const continueList: RecentEntry[] = recent
+    .filter(
+      (r) =>
+        r.episode &&
+        r.collection &&
+        visibleIds.has(r.collection.id) &&
+        !r.completed &&
+        r.posSec >= 3 &&
+        evaluate(r.episode, r.collection, gateCtx) !== "NotVisible"
+    )
+    .slice(0, 8);
+
+  const favCollections: Collection[] = favorites
+    .map((id) => visibleCollections.find((c) => c.id === id))
+    .filter((c): c is Collection => Boolean(c))
+    .slice(0, 8);
+
+  const remainMin = Math.ceil(remainDailySec / 60);
+  const showLoading = loading && allCollections.length === 0;
+  const showError = !showLoading && Boolean(error) && allCollections.length === 0;
+  const showEmptyBase = !showLoading && !showError && allCollections.length === 0;
+  const showNoMatch =
+    !showLoading && !showError && allCollections.length > 0 && visibleCollections.length === 0;
+  const isNormalBase = !showLoading && !showError && !showEmptyBase && !showNoMatch;
+  const lockedNow = dailyLocked || remainMin <= 0;
+  const state: "loading" | "error" | "empty" | "daily" | "normal" = showLoading
+    ? "loading"
+    : showError
+      ? "error"
+      : showEmptyBase || showNoMatch
+        ? "empty"
+        : lockedNow
+          ? "daily"
+          : "normal";
+  const isNormal = state === "normal";
+  const showAlt = (isNormal && page !== 1) || state === "loading" || state === "error" || state === "empty";
+  const favCount = favorites.filter((id) => visibleIds.has(id)).length;
+
+  const altTiles: AltTile[] = useMemo(() => {
+    if (page === 2) {
+      return continueList.map((r) => {
+        const ep = r.episode!;
+        const col = r.collection!;
+        const dur = r.durationSec > 0 ? r.durationSec : ep.duration;
+        const pctRaw = dur > 0 ? Math.round((r.posSec / dur) * 100) : 0;
+        const pct = Math.max(2, Math.min(98, pctRaw));
+        return {
+          kind: "col" as const,
+          col,
+          badge: `第 ${ep.no} 集 · ${Math.max(1, Math.min(99, pctRaw))}%`,
+          progress: pct,
+        };
+      });
+    }
+    return favCollections.map((col) => ({ kind: "col" as const, col, badge: "★ 已收藏" }));
+  }, [page, continueList, favCollections]);
+
+  // 时间气泡数据（与 prototype renderPopover 完全一致）
+  const totalSec = Math.max(1, dailyLimitSec);
+  const remainSec = Math.max(0, remainDailySec);
+  const usedSec = Math.max(0, totalSec - remainSec);
+  const usedPct = Math.min(100, Math.max(0, Math.round((usedSec / totalSec) * 100)));
+  const daily = state === "daily" || remainSec <= 0;
+  const mins = Math.ceil(remainSec / 60);
+  const ageText = `${age.years} 岁${age.months > 0 ? ` ${age.months} 个月` : ""}`;
+  const canPop = state === "normal" || state === "daily";
+  const hiSub =
+    state === "loading"
+      ? "正在准备今天的故事…"
+      : state === "error"
+        ? "故事们暂时躲起来了，点下面再试试"
+        : state === "empty"
+          ? "还没有可看的动画，请家长添加故事"
+          : daily
+            ? "今天的动画时间用完啦，明天再来吧"
+            : "今天也有快乐的动画时间！";
+  const bannerText =
+    state === "loading"
+      ? "正在准备今天的故事…"
+      : state === "error"
+        ? "内容加载失败"
+        : state === "empty"
+          ? "还没有可看的动画"
+          : daily
+            ? "今天的动画时间用完啦"
+            : `今天还有 ${mins} 分钟动画时间`;
+
+  const tiles = (() => {
+    if (page === 2 && altTiles.length === 0) return null;
+    if (page === 3 && altTiles.length === 0) return null;
+    const list: AltTile[] = [...altTiles];
+    if (list.length < 8) {
+      list.push({
+        kind: "add",
+        label: page === 3 ? "发现更多故事" : "去挑一个故事",
+        sub: page === 3 ? "看看别的分类" : "回到分类",
+      });
+    }
+    return list.slice(0, 8);
+  })();
+
+  const renderTile = (item: AltTile, i: number) => {
+    const r = TILE_RECTS[i];
+    const top = r.top - PANEL_TOP;
+    const pos: CSSProperties = { left: r.left, top, width: r.w, height: r.h };
+    if (item.kind === "add") {
+      return (
+        <button
+          key={`add-${i}`}
+          type="button"
+          className="htile add"
+          style={pos}
+          aria-label={item.label}
+          onClick={() => goPage(1)}
+        >
+          <span className="add-plus">＋</span>
+          <strong>{item.label}</strong>
+          <small>{item.sub}</small>
+        </button>
+      );
+    }
+    const meta = kidCatOfCollection(item.col.cat);
+    const isContinue = page === 2;
+    const href = isContinue ? "" : "";
+    const onClick = () => {
+      if (isContinue) {
+        const rec = continueList[i];
+        if (rec?.episode) router.push(`/player/${encodeURIComponent(rec.episode.id)}`);
+      } else {
+        router.push(`/collection/${encodeURIComponent(item.col.id)}`);
+      }
+    };
+    return (
+      <button
+        key={`${item.col.id}-${i}`}
+        type="button"
+        className="htile"
+        style={
+          {
+            ...pos,
+            "--c1": meta.c1,
+            "--c2": meta.c2,
+            "--ci": meta.ink,
+          } as CSSProperties
+        }
+        aria-label={`${item.col.title}，${item.badge}`}
+        data-href={href}
+        onClick={onClick}
+      >
+        <span className="htile-art" style={{ backgroundImage: `url('${ART(meta.art)}')` }} />
+        <span className="htile-badge">{item.badge}</span>
+        <span className="htile-pill">{item.col.title}</span>
+        {item.progress ? (
+          <span className="htile-progress">
+            <i style={{ width: `${item.progress}%` }} />
+          </span>
+        ) : null}
+      </button>
     );
   };
 
-  // 首页只放 4 张精选卡片：优先有可播分集的合集，其余走「看看更多动画」
-  const featured = [...visibleCollections]
-    .sort(
-      (a, b) =>
-        Number(hasPlayableEpisode(b.id)) - Number(hasPlayableEpisode(a.id))
-    )
-    .slice(0, 4);
-
-  // 最近播放保留全部记录，首页只突出最近一条可续播记录
-  const resume = recent.find(
-    (r) =>
-      r.episode &&
-      r.collection &&
-      visibleIds.has(r.collection.id) &&
-      evaluate(r.episode, r.collection, gateCtx) !== "NotVisible"
-  );
-  const resumeCover = resume?.collection
-    ? coverOf(resume.collection, resume.episode ?? undefined)
-    : null;
-  const resumeDur = resume
-    ? resume.durationSec > 0
-      ? resume.durationSec
-      : resume.episode?.duration ?? 0
-    : 0;
-  const resumePct =
-    resume && resumeDur > 0
-      ? Math.min(100, Math.round((resume.posSec / resumeDur) * 100))
-      : 0;
-  const resumeDone = Boolean(
-    resume && (resume.completed || (resumeDur > 0 && resume.posSec >= resumeDur - 5))
-  );
-  const resumeSub = resume?.episode
-    ? resumeDone
-      ? `第 ${resume.episode.no} 集 · 已经看完啦`
-      : resumePct > 0
-      ? `第 ${resume.episode.no} 集 · 看到 ${resumePct}% 啦`
-      : `第 ${resume.episode.no} 集`
-    : "";
-
-  const remainMin = Math.ceil(remainDailySec / 60);
-  const timeHint =
-    dailyLocked || remainMin <= 0
-      ? "今天的动画时间用完啦，明天再来吧"
-      : `今天还有 ${remainMin} 分钟动画时间`;
-
-  const favCount = favorites.filter((id) => visibleIds.has(id)).length;
-  const showLoading = loading && allCollections.length === 0;
-
   return (
-    <main className="v-shell">
-      <div className="v-wrap">
-        <header className="v-home-head">
-          <div className="v-hello">
-            <div className="v-avatar" aria-hidden>
-              🐣
+    <KidStage>
+      <section
+        className={`screen home-screen is-active ${showAlt ? "has-alt" : "no-alt"}`}
+        aria-label="BabyVideo 首页"
+        onTouchStart={onTouchStart}
+        onTouchEnd={onTouchEnd}
+        onClick={(e) => {
+          if (!popOpen) return;
+          const el = e.target as HTMLElement;
+          if (!el.closest(".home-popover") && !el.closest(".hot-banner")) setPopOpen(false);
+        }}
+      >
+        <div
+          className="home-bg"
+          role="img"
+          aria-label="BabyVideo 首页：嗨，宝贝！今天也有快乐的动画时间！"
+        />
+
+        {/* 窄屏竖屏同一套首页的响应式排版：保留品牌 / 问候 / 时间横幅 / 2×4 分类卡 */}
+        <div className="home-live">
+          <div className="hl-bar">
+            <div className="hl-brand">
+              {BRAND_SVG}
+              <span>BabyVideo</span>
             </div>
-            <div>
-              <small>今天也有新发现</small>
-              <strong>嗨，宝贝！</strong>
-            </div>
-          </div>
-          <Link
-            href="/settings"
-            className="v-parent"
-            aria-label="家长入口（需要家长验证）"
-          >
-            🔒<span>家长</span>
-          </Link>
-        </header>
-
-        <div className="v-scroll">
-          {newDayNotice && (
-            <button
-              type="button"
-              className="v-newday"
-              onClick={dismissNewDay}
-              aria-label="新的一天开始啦，点一下关闭提示"
-            >
-              <span aria-hidden>🌅</span>
-              <span>新的一天开始啦，今天又可以看动画咯！</span>
-              <b>知道啦</b>
-            </button>
-          )}
-
-          <div className="v-hint" role="status">
-            <span className="sun" aria-hidden>
-              ☀️
-            </span>
-            <span>{timeHint}</span>
-          </div>
-
-          {resume && resume.collection && resume.episode && resumeCover && (
-            <>
-              <div className="v-sec">
-                <h2>接着看吧</h2>
-                <small>上次看到这里</small>
-              </div>
-              <Link
-                href={
-                  dailyLocked ? "/end?type=daily" : `/player/${resume.episodeId}`
-                }
-                className="v-resume"
-              >
-                <div className="v-resume-art">
-                  <Cover
-                    spec={resumeCover}
-                    orientation={
-                      resume.episode.orientation ||
-                      resume.collection.orientation
-                    }
-                    aspect="auto"
-                    fit={
-                      (resume.episode.orientation ||
-                        resume.collection.orientation) === "portrait"
-                        ? "contain"
-                        : "cover"
-                    }
-                    className="v-fill"
-                    emojiSize="text-[46px]"
-                  />
-                  <span className="v-resume-badge" aria-hidden>
-                    ▶
-                  </span>
-                  {resumePct > 0 && !resumeDone && (
-                    <span
-                      aria-hidden
-                      style={{
-                        position: "absolute",
-                        left: 0,
-                        right: 0,
-                        bottom: 0,
-                        height: 4,
-                        background: "rgba(255,253,248,.55)",
-                      }}
-                    >
-                      <i
-                        style={{
-                          display: "block",
-                          height: "100%",
-                          width: `${resumePct}%`,
-                          background: "#F19C78",
-                        }}
-                      />
-                    </span>
-                  )}
-                </div>
-                <div className="v-resume-copy">
-                  <div className="v-resume-label">
-                    {resumeDone ? "再看看这个故事" : "继续上次的故事"}
-                  </div>
-                  <strong>{resume.collection.title}</strong>
-                  <small>{resumeSub}</small>
-                  <span className="v-resume-play">
-                    <i aria-hidden>▶</i>
-                    {resumeDone ? "再看一遍" : "继续看"}
-                  </span>
-                </div>
-              </Link>
-            </>
-          )}
-
-          <div className="v-sec" style={{ marginTop: resume ? 18 : 4 }}>
-            <h2>{resume ? "挑一个喜欢的" : "今天看什么"}</h2>
-            <Link
-              href="/favorites"
-              className="v-fav-link"
-              aria-label={`我喜欢的故事${favCount > 0 ? `，${favCount} 个` : ""}`}
-            >
-              <span aria-hidden>★</span>
-              <span>我喜欢的故事</span>
+            <Link className="hl-parent" href="/parent" aria-label="家长入口，需要访问密码">
+              {LOCK_SVG}
+              <span>家长</span>
             </Link>
           </div>
-
-          {showLoading ? (
-            <div className="v-skel-grid" aria-hidden="true">
-              {Array.from({ length: 4 }).map((_, i) => (
-                <div key={i}>
-                  <div className="v-skel k-skeleton" />
-                  <div
-                    className="k-skeleton"
-                    style={{
-                      height: 16,
-                      width: "70%",
-                      borderRadius: 99,
-                      margin: "10px 4px 0",
-                    }}
-                  />
-                </div>
-              ))}
+          <div className="hl-hello">
+            <div>
+              <h1>嗨，宝贝！</h1>
+              <p>{hiSub}</p>
             </div>
-          ) : error && allCollections.length === 0 ? (
-            <section className="v-empty">
-              <div className="v-empty-art" aria-hidden>
-                📶
-              </div>
-              <h2>内容加载失败</h2>
-              <p>网络好像不太顺畅，请检查网络后再试一次</p>
-              <div className="v-actions">
+            <span className="hl-buddy" aria-hidden="true">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={ART("bunny")} alt="" />
+            </span>
+          </div>
+          <div className="hl-body">
+          <button
+            type="button"
+            className="hl-banner"
+            disabled={!canPop}
+            onClick={() => canPop && setPopOpen((v) => !v)}
+            aria-label="查看今天的动画时间"
+          >
+            <span className="hl-banner-ico" aria-hidden="true">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={ART("star")} alt="" />
+            </span>
+            <span className="hl-banner-text">{bannerText}</span>
+            {canPop && (
+              <span className="hl-banner-arrow" aria-hidden="true">
+                ›
+              </span>
+            )}
+          </button>
+          {!showAlt && (
+            <div className="hl-grid">
+              {HOME_HOT.map((item) => {
+                const meta = kidCat(item.cat);
+                const count =
+                  item.cat === "favorites"
+                    ? favCount
+                    : allCollections.filter((c) => c.cat.includes(item.cat)).length;
+                return (
+                  <button
+                    key={item.cat}
+                    type="button"
+                    className="hl-tile"
+                    style={
+                      {
+                        "--c1": meta.c1,
+                        "--c2": meta.c2,
+                        "--ci": meta.ink,
+                      } as CSSProperties
+                    }
+                    aria-label={`${item.label}，${count} 个故事`}
+                    onClick={() =>
+                      router.push(item.cat === "favorites" ? "/favorites" : `/category/${item.cat}`)
+                    }
+                  >
+                    <span className="hl-art">
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img src={ART(meta.art)} alt="" />
+                    </span>
+                    <span className="hl-pill">{item.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+          </div>
+        </div>
+
+        {/* 参考图上的精确热区 */}
+        <button
+          type="button"
+          className="hot hot-logo"
+          aria-label="BabyVideo，回到首页第一页"
+          onClick={() => goPage(1)}
+        />
+        <Link className="hot hot-parent" href="/parent" aria-label="家长入口，需要访问密码" />
+        {isNormal && (
+          <button
+            type="button"
+            className="hot hot-banner"
+            aria-label="查看今天的动画时间"
+            onClick={() => setPopOpen((v) => !v)}
+          />
+        )}
+        {isNormal && page === 1 && (
+          <div className="hot-cards">
+            {HOME_HOT.map((item, i) => {
+              const r = TILE_RECTS[i];
+              const count =
+                item.cat === "favorites"
+                  ? favCount
+                  : allCollections.filter((c) => c.cat.includes(item.cat)).length;
+              return (
                 <button
+                  key={item.cat}
                   type="button"
-                  onClick={() => void refresh()}
-                  className="k-btn k-btn-primary"
-                >
-                  重新加载
-                </button>
+                  className="hot hot-card"
+                  style={{ left: r.left, top: r.top, width: r.w, height: r.h }}
+                  data-tip={`${item.label} · ${count} 个故事`}
+                  aria-label={`${item.label}，${count} 个故事`}
+                  onClick={() =>
+                    router.push(item.cat === "favorites" ? "/favorites" : `/category/${item.cat}`)
+                  }
+                />
+              );
+            })}
+          </div>
+        )}
+
+        {/* 动态横幅（加载中 / 今日时间用完） */}
+        {(state === "loading" || state === "daily") && (
+          <div className={`home-banner-overlay ${state === "loading" ? "is-loading" : ""}`}>
+            <span className="hb-star">
+              {state === "loading" ? (
+                <span style={{ fontSize: 34 }}>☁️</span>
+              ) : (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img src={ART("star")} alt="" />
+              )}
+            </span>
+            <span className="hb-text">
+              {state === "loading" ? "正在准备今天的故事…" : "今天的动画时间用完啦，明天再来吧"}
+            </span>
+          </div>
+        )}
+
+        {/* 第 2~3 页 / 加载 / 失败 / 空状态 */}
+        {showAlt && (
+          <div className="home-alt">
+            {state === "loading" ? (
+              <div className="home-alt-panel">
+                {TILE_RECTS.map((r, i) => (
+                  <div
+                    key={i}
+                    className="sk-tile"
+                    style={{ left: r.left, top: r.top - PANEL_TOP, width: r.w, height: r.h }}
+                  >
+                    <span className="sk-pill" />
+                  </div>
+                ))}
+                <div className="sk-dots">
+                  <i />
+                  <i />
+                  <i />
+                </div>
               </div>
-            </section>
-          ) : allCollections.length === 0 ? (
-            <section className="v-empty">
-              <div className="v-empty-art" aria-hidden>
-                🌱
+            ) : state === "error" ? (
+              <div className="home-alt-panel">
+                <div className="home-state-card">
+                  <div className="state-art">{STATE_ART_ERROR}</div>
+                  <h2>内容加载失败</h2>
+                  <p>网络好像不太顺畅，请检查网络后再试一次。</p>
+                  <div className="state-actions">
+                    <button type="button" className="state-btn" onClick={() => refresh()}>
+                      重新加载
+                    </button>
+                    <Link className="state-btn ghost" href="/parent">
+                      家长设置
+                    </Link>
+                  </div>
+                </div>
               </div>
-              <h2>还没有可看的动画</h2>
-              <p>
-                请家长进入管理后台，新建合集、添加分集并上传视频，添加后这里就会自动出现。
-              </p>
-              <div className="v-actions">
-                <button
-                  type="button"
-                  onClick={() => void refresh()}
-                  className="k-btn k-btn-primary"
-                >
-                  刷新看看
-                </button>
-                <Link href="/settings" className="k-btn k-btn-outline">
-                  🔒 家长设置
-                </Link>
+            ) : state === "empty" ? (
+              <div className="home-alt-panel">
+                <div className="home-state-card">
+                  <div className="state-art">{STATE_ART_EMPTY}</div>
+                  <h2>还没有可看的动画</h2>
+                  <p>请家长进入管理后台，新建合集、添加分集并上传视频，添加后这里就会自动出现。</p>
+                  <div className="state-actions">
+                    <button type="button" className="state-btn" onClick={() => refresh()}>
+                      刷新看看
+                    </button>
+                    <Link className="state-btn ghost" href="/parent">
+                      家长设置
+                    </Link>
+                  </div>
+                </div>
               </div>
-            </section>
-          ) : visibleCollections.length === 0 ? (
-            <section className="v-empty">
-              <div className="v-empty-art" aria-hidden>
-                ☁️
+            ) : tiles === null ? (
+              <div className="home-alt-panel">
+                <div className="home-state-card">
+                  <div className="state-art">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={ART(page === 3 ? "star" : "book")}
+                      alt=""
+                      style={{ width: 132, height: 132, borderRadius: 36, objectFit: "cover" }}
+                    />
+                  </div>
+                  <h2>{page === 3 ? "还没有喜欢的故事" : "还没有接着看的故事"}</h2>
+                  <p>
+                    {page === 3
+                      ? "点开喜欢的动画，按一下星星就能收藏啦。"
+                      : "挑一个喜欢的故事，看一会儿就会出现在这里。"}
+                  </p>
+                  <div className="state-actions">
+                    <button type="button" className="state-btn" onClick={() => goPage(1)}>
+                      去挑一个故事
+                    </button>
+                  </div>
+                </div>
               </div>
-              <h2>还没有适合宝宝的故事</h2>
-              <p>请家长在设置里看看生日与慢节奏选项，调整后这里会自动更新。</p>
-              <div className="v-actions">
-                <Link href="/settings" className="k-btn k-btn-primary">
-                  🔒 家长设置
-                </Link>
-              </div>
-            </section>
-          ) : (
-            <>
-              <div className="v-grid">
-                {featured.map((c) => (
-                  <KidCollectionCard
-                    key={c.id}
-                    collection={c}
-                    count={episodesOf(c.id).length}
-                    dailyLocked={dailyLocked}
+            ) : (
+              <div className="home-alt-panel">
+                {tiles.map(renderTile)}
+                {DOT_X.map((x, i) => (
+                  <span
+                    key={x}
+                    className={`dot-visual ${i + 1 === page ? "on" : ""}`}
+                    style={{ left: x }}
                   />
                 ))}
+                <div className="home-hill">{HILL_SVG}</div>
               </div>
-              <Link href="/categories" className="v-more">
-                <b aria-hidden>＋</b>
-                看看更多动画
-              </Link>
-            </>
-          )}
-        </div>
-      </div>
-    </main>
+            )}
+          </div>
+        )}
+
+        {/* 第 1 页：3 颗分页圆点（覆盖参考图上的 4 颗圆点） */}
+        {!showAlt && (
+          <div className="home-ref-dots" aria-hidden="true">
+            <i className={page === 1 ? "on" : ""} style={{ left: 44 }} />
+            <i className={page === 2 ? "on" : ""} style={{ left: 85 }} />
+            <i className={page === 3 ? "on" : ""} style={{ left: 126 }} />
+          </div>
+        )}
+
+        {/* 今日时间用完 */}
+        {state === "daily" && (
+          <>
+            <div className="home-daily-veil" />
+            <div className="home-lock-card">
+              <div className="home-lock-art">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={ART("moon")} alt="" />
+              </div>
+              <h2>今天看完啦</h2>
+              <p>今天的动画时间用完啦，明天再来一起玩吧。</p>
+              <button
+                type="button"
+                className="lock-btn"
+                onClick={() => kidToast("明天再来一起看动画吧")}
+              >
+                知道啦
+              </button>
+            </div>
+          </>
+        )}
+
+        {/* 分页圆点热区（正常状态下始终可点） */}
+        {isNormal && (
+          <div className="dot-hot-layer">
+            {[1, 2, 3].map((p) => (
+              <button
+                key={p}
+                type="button"
+                className={`dot-hot ${page === p ? "on" : ""}`}
+                style={{ left: DOT_X[p - 1], top: DOT_Y }}
+                aria-label={`第 ${p} 页：${HOME_PAGES[p]}`}
+                title={`第 ${p} 页 · ${HOME_PAGES[p]}`}
+                onClick={() => goPage(p)}
+              />
+            ))}
+          </div>
+        )}
+
+        {/* 时间气泡 */}
+        {popOpen && (state === "normal" || state === "daily") && (
+          <>
+            <div className="home-pop-close" onClick={() => setPopOpen(false)} />
+            <div className="home-popover">
+              <div className="hp-head">
+                <strong>今天的动画时间</strong>
+                <button
+                  type="button"
+                  className="hp-close"
+                  aria-label="关闭"
+                  onClick={() => setPopOpen(false)}
+                >
+                  ×
+                </button>
+              </div>
+              <div className="hp-big">
+                {daily ? "今天用完啦" : `还剩 ${mins} 分钟`}
+                <small>
+                  {daily ? "明天再来一起玩" : `/ 每天最多 ${Math.round(totalSec / 60)} 分钟`}
+                </small>
+              </div>
+              <div className="hp-bar">
+                <i style={{ width: `${usedPct}%` }} />
+              </div>
+              <div className="hp-row">
+                <span>已经看了 {Math.round(usedSec / 60)} 分钟</span>
+                <span>{daily ? "已休息" : "还能再看一会儿"}</span>
+              </div>
+              <div className="hp-chips">
+                <span className="hp-chip">单次最多 {Math.round(onceLimitSec / 60)} 分钟</span>
+                <span className="hp-chip">
+                  {ageText} · {zone}分区
+                </span>
+              </div>
+              <p className="hp-tip">
+                {daily
+                  ? "今天的动画时间用完啦，好好休息，明天再来听新故事。"
+                  : "看完一集记得起来走一走、喝点水，保护小眼睛。"}
+              </p>
+            </div>
+          </>
+        )}
+      </section>
+    </KidStage>
   );
+}
+
+/** 首页入口：所有尺寸共用同一套原型界面，由舞台按窗口尺寸响应式适配 */
+export default function HomePage() {
+  return <KidHomeStage />;
 }

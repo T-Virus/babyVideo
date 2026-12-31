@@ -1,17 +1,15 @@
-import { VCtaButton } from './KidUi';
+import { KidBrand, KidCta, kidArt, kidEndMeta, KidEndMeta } from './KidV3';
 import {
-  COLOR_BLUE_SOFT,
-  COLOR_BG,
-  COLOR_INK,
-  COLOR_LILAC_SOFT,
-  COLOR_PRIMARY,
-  COLOR_SUB,
-  COLOR_YELLOW_SOFT
+  K3_CORAL_LIGHT,
+  K3_INK_MUTED,
+  K3_INK_SOFT,
+  K3_INK_STRONG,
+  K3_SUN
 } from '../common/Theme';
 
 // ============================================================
-// 结束页（V2 极简版）：每日用尽（daily）/ 单次到点（rest）/ 播完（done）
-// 柔和插画 + 正向语言，唯一操作「回到首页」，不展示统计数字、不做弹跳动画。
+// 结束页（V3 原型主题）：每日用尽（daily）/ 单次到点（rest）/ 播完（done）
+// 天空插画 + 正向语言，唯一操作「回到首页」，不展示统计数字
 // 与 Web app/end、Android KidEnd.kt 保持一致
 // ============================================================
 
@@ -22,92 +20,115 @@ export struct EndView {
   @Prop remainDailySec: number = 0;
   onHome: () => void = () => {};
 
-  private artBg(): string {
-    if (this.endType === 'daily') {
-      return COLOR_LILAC_SOFT;
+  private endKey(): string {
+    if (this.endType === 'daily' || this.endType === 'done') {
+      return this.endType;
     }
-    if (this.endType === 'done') {
-      return COLOR_YELLOW_SOFT;
-    }
-    return COLOR_BLUE_SOFT;
+    return 'rest';
   }
 
-  private emoji(): string {
-    if (this.endType === 'done') {
-      return '🎉';
-    }
-    return '🌙';
+  private meta(): KidEndMeta {
+    return kidEndMeta(this.endKey());
   }
 
-  private title(): string {
-    if (this.endType === 'daily') {
-      return '今天看完啦';
+  private skyTop(): string {
+    if (this.endKey() === 'daily') {
+      return '#C7E3FF';
     }
-    if (this.endType === 'done') {
-      return '真棒，看完啦！';
+    if (this.endKey() === 'done') {
+      return '#FFE7B5';
     }
-    return '眼睛休息时间到啦';
+    return '#BDEAFB';
   }
 
-  private desc(): string {
-    if (this.endType === 'daily') {
-      return '今天的动画时间用完啦，明天再来吧。';
+  private skyMid(): string {
+    if (this.endKey() === 'daily') {
+      return '#E5EEFF';
     }
-    if (this.endType === 'done') {
-      return '今天的故事看完啦，明天再发现新的故事吧。';
+    if (this.endKey() === 'done') {
+      return '#FFF1CF';
     }
-    return '看了好多有趣的故事啦！现在起来走一走、喝点水，等会儿再来玩吧。';
+    return '#DDF5FF';
   }
 
-  private btn(): string {
-    if (this.endType === 'done') {
-      return '回到首页';
+  private skyLow(): string {
+    if (this.endKey() === 'daily') {
+      return '#FFF2E4';
     }
-    return '好呀，回到首页';
-  }
-
-  private btnBg(): string {
-    if (this.endType === 'rest') {
-      return '#96BD9F';
+    if (this.endKey() === 'done') {
+      return '#FFF8EC';
     }
-    return COLOR_PRIMARY;
+    return '#FFF4E2';
   }
 
   build() {
     Column() {
+      Row() {
+        KidBrand({
+          onTap: () => {
+            this.onHome();
+          }
+        })
+      }
+      .width('100%').margin({ top: 8 })
+
       Column() {
-        Row() {
-          Text(this.emoji()).fontSize(64)
+        Stack() {
+          Stack() {
+            Image(kidArt(this.meta().art)).width('100%').height('100%').objectFit(ImageFit.Cover)
+          }
+          .width(150).height(150).borderRadius(46).backgroundColor('#FFFDF7').clip(true)
+
+          Row() {
+          }
+          .width(16).height(16).borderRadius(8).backgroundColor(K3_SUN)
+          .position({ x: '84%', y: 12 })
+
+          Row() {
+          }
+          .width(10).height(10).borderRadius(5).backgroundColor(K3_CORAL_LIGHT)
+          .position({ x: 2, y: '78%' })
+
+          Row() {
+          }
+          .width(8).height(8).borderRadius(4).backgroundColor('#9ED7F4')
+          .position({ x: '84%', y: '88%' })
         }
-        .width(132).height(132).justifyContent(FlexAlign.Center)
-        .backgroundColor(this.artBg()).borderRadius(36)
+        .width(176).height(176)
 
-        Text(this.title())
-          .fontSize(27).fontWeight(FontWeight.ExtraBold).fontColor(COLOR_INK)
-          .textAlign(TextAlign.Center).margin({ top: 26 })
+        Text(this.meta().title)
+          .fontSize(27).fontWeight(FontWeight.Bold).fontColor(K3_INK_STRONG)
+          .textAlign(TextAlign.Center).margin({ top: 14 })
 
-        Text(this.desc())
-          .fontSize(16).fontWeight(FontWeight.Medium).fontColor(COLOR_SUB)
-          .textAlign(TextAlign.Center).lineHeight(26).margin({ top: 12 })
+        Text(this.meta().desc)
+          .fontSize(15).fontWeight(600).fontColor(K3_INK_SOFT)
+          .textAlign(TextAlign.Center).lineHeight(24)
+          .constraintSize({ maxWidth: 320 }).margin({ top: 10 })
 
         Column() {
-          VCtaButton({
-            text: this.btn(),
-            btnHeight: 60,
-            bgColor: this.btnBg(),
+          KidCta({
+            text: this.meta().btn,
+            active: true,
+            btnHeight: 58,
+            showPlay: true,
             onTap: () => {
               this.onHome();
             }
           })
         }
-        .width('100%').margin({ top: 30 })
+        .width('100%').margin({ top: 28 })
+
+        if (this.meta().mini.length > 0) {
+          Text(this.meta().mini)
+            .fontSize(11.5).fontWeight(600).fontColor(K3_INK_MUTED)
+            .textAlign(TextAlign.Center).margin({ top: 10 })
+        }
       }
-      .width('100%').constraintSize({ maxWidth: 420 })
-      .alignItems(HorizontalAlign.Center)
+      .width('100%').layoutWeight(1)
+      .justifyContent(FlexAlign.Center).alignItems(HorizontalAlign.Center)
     }
     .width('100%').height('100%')
-    .padding({ left: 24, right: 24 })
-    .justifyContent(FlexAlign.Center)
-    .backgroundColor(COLOR_BG)
+    .padding({ left: 22, right: 22, bottom: 20 })
+    .linearGradient({ angle: 180, colors: [[this.skyTop(), 0.0], [this.skyMid(), 0.5], [this.skyLow(), 1.0]] })
   }
 }

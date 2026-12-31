@@ -54,7 +54,17 @@ export function entriesForSync(): ProgressSyncItem[] {
   for (let i = 0; i < keys.length; i++) {
     const e: WatchProgressEntry | undefined = map.get(keys[i]);
     if (e !== undefined) {
-      items.push({ episodeId: keys[i], ...e });
+      const item: ProgressSyncItem = {
+        episodeId: keys[i],
+        collectionId: e.collectionId,
+        posSec: e.posSec,
+        durationSec: e.durationSec,
+        updatedAt: e.updatedAt
+      };
+      if (e.completed !== undefined) {
+        item.completed = e.completed;
+      }
+      items.push(item);
     }
   }
   items.sort((a: ProgressSyncItem, b: ProgressSyncItem) => b.updatedAt - a.updatedAt);

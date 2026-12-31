@@ -26,6 +26,7 @@ import com.babyvideo.app.ui.EndScreen
 import com.babyvideo.app.ui.FavoritesScreen
 import com.babyvideo.app.ui.HomeScreen
 import com.babyvideo.app.ui.LoadingScreen
+import com.babyvideo.app.ui.ParentPinScreen
 import com.babyvideo.app.ui.PlayerScreen
 import com.babyvideo.app.ui.SettingsScreen
 import com.babyvideo.app.ui.SetupScreen
@@ -36,6 +37,7 @@ sealed interface Screen {
     data object Categories : Screen
     data class Category(val id: String) : Screen
     data object Favorites : Screen
+    data object ParentPin : Screen
     data object Settings : Screen
     data class CollectionDetail(val id: String) : Screen
     data class Player(val episodeId: String) : Screen
@@ -108,8 +110,10 @@ fun AppRoot(vm: BabyViewModel) {
             when (val s = screen) {
                 is Screen.Home -> HomeScreen(
                     vm = vm,
-                    onOpenSettings = { screen = Screen.Settings },
-                    onOpenCategories = { screen = Screen.Categories },
+                    onOpenParent = { screen = Screen.ParentPin },
+                    onOpenCategory = { id ->
+                        screen = if (id == "favorites") Screen.Favorites else Screen.Category(id)
+                    },
                     onOpenFavorites = { screen = Screen.Favorites },
                     onOpenCollection = { id -> screen = Screen.CollectionDetail(id) },
                     onOpenPlayer = { id -> screen = Screen.Player(id) },
@@ -119,6 +123,8 @@ fun AppRoot(vm: BabyViewModel) {
                 is Screen.Categories -> CategoriesScreen(
                     onBack = { screen = Screen.Home },
                     onOpenCategory = { id -> screen = Screen.Category(id) },
+                    onOpenFavorites = { screen = Screen.Favorites },
+                    onOpenParent = { screen = Screen.ParentPin },
                 )
 
                 is Screen.Category -> CategoryScreen(
@@ -127,6 +133,7 @@ fun AppRoot(vm: BabyViewModel) {
                     onBack = { screen = Screen.Categories },
                     onOpenCollection = { id -> screen = Screen.CollectionDetail(id) },
                     onEnd = { type -> screen = Screen.End(type) },
+                    onOpenParent = { screen = Screen.ParentPin },
                 )
 
                 is Screen.Favorites -> FavoritesScreen(
@@ -134,6 +141,13 @@ fun AppRoot(vm: BabyViewModel) {
                     onBack = { screen = Screen.Home },
                     onOpenCollection = { id -> screen = Screen.CollectionDetail(id) },
                     onEnd = { type -> screen = Screen.End(type) },
+                    onOpenParent = { screen = Screen.ParentPin },
+                )
+
+                is Screen.ParentPin -> ParentPinScreen(
+                    vm = vm,
+                    onBack = { screen = Screen.Home },
+                    onEnterSettings = { screen = Screen.Settings },
                 )
 
                 is Screen.Settings -> SettingsScreen(
@@ -148,6 +162,7 @@ fun AppRoot(vm: BabyViewModel) {
                     onBack = { screen = Screen.Home },
                     onPlay = { eid -> screen = Screen.Player(eid) },
                     onEnd = { type -> screen = Screen.End(type) },
+                    onOpenParent = { screen = Screen.ParentPin },
                 )
 
                 is Screen.Player -> key(s.episodeId) {

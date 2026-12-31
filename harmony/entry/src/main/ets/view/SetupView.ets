@@ -1,52 +1,182 @@
+import { computeAge, ruleOf, zoneOf } from '../common/Core';
+import { KidBrand, KidCta, KidSkyBg } from './KidV3';
 import {
-  COLOR_BG,
-  COLOR_CARD,
-  COLOR_FIELD,
-  COLOR_INK,
-  COLOR_MUTED,
-  COLOR_PRIMARY,
-  COLOR_PRIMARY_SOFT,
-  COLOR_SUB
+  K3_CORAL,
+  K3_CREAM_LINE,
+  K3_EDGE_SOFT,
+  K3_INK,
+  K3_INK_MUTED,
+  K3_INK_SOFT,
+  K3_INK_STRONG,
+  K3_PAPER_BOTTOM,
+  K3_PAPER_TOP,
+  K3_SKY_MID
 } from '../common/Theme';
 
-// 首启设置：只需填写宝宝出生年月日，服务端地址与授权均不需要
-// 与 Web / Android 端保持一致的固定视口与视觉风格
+// ============================================================
+// 首启设置（V3 生日引导）：天空背景 + 气泡与三张插画 + 纸面卡片
+// 年 / 月 / 日滚轮 + 分区与时长实时预览；数据提交仍走 Index.completeSetup
+// ============================================================
+
+@Component
+struct KidWheel {
+  @Prop value: string = '';
+  @Prop unit: string = '';
+  onUp: () => void = () => {};
+  onDown: () => void = () => {};
+
+  build() {
+    Column() {
+      Row() {
+        Text('▲').fontSize(10).fontWeight(FontWeight.Bold).fontColor(K3_INK_SOFT)
+      }
+      .width(34).height(34).borderRadius(17).backgroundColor('#FFFEF9')
+      .justifyContent(FlexAlign.Center).alignItems(VerticalAlign.Center)
+      .shadow({ radius: 4, color: K3_EDGE_SOFT, offsetX: 0, offsetY: 2 })
+      .onClick(() => {
+        this.onUp();
+      })
+
+      Row() {
+        Text(this.value)
+          .fontSize(20).fontWeight(FontWeight.Bold).fontColor(K3_INK_STRONG)
+          .textAlign(TextAlign.Center)
+      }
+      .width('100%').height(54).justifyContent(FlexAlign.Center).alignItems(VerticalAlign.Center)
+      .backgroundColor('#FFF7EA').borderRadius(18)
+      .border({ width: 1, color: K3_CREAM_LINE })
+      .margin({ top: 6, bottom: 6 })
+
+      Row() {
+        Text('▼').fontSize(10).fontWeight(FontWeight.Bold).fontColor(K3_INK_SOFT)
+      }
+      .width(34).height(34).borderRadius(17).backgroundColor('#FFFEF9')
+      .justifyContent(FlexAlign.Center).alignItems(VerticalAlign.Center)
+      .shadow({ radius: 4, color: K3_EDGE_SOFT, offsetX: 0, offsetY: 2 })
+      .onClick(() => {
+        this.onDown();
+      })
+
+      Text(this.unit)
+        .fontSize(11).fontWeight(FontWeight.Bold).fontColor(K3_INK_MUTED)
+        .margin({ top: 4 })
+    }
+    .width('100%').alignItems(HorizontalAlign.Center)
+  }
+}
 
 @Component
 export struct SetupView {
   @Prop offline: string = '';
   onSubmit: (birthday: string) => Promise<string> = (): Promise<string> => Promise.resolve('');
   onRetry: () => void = () => {};
-  @State year: string = '2023';
-  @State month: string = '6';
-  @State day: string = '1';
+  @State year: number = 2024;
+  @State month: number = 6;
+  @State day: number = 1;
   @State busy: boolean = false;
   @State err: string = '';
+
+  aboutToAppear(): void {
+    const now: Date = new Date();
+    this.year = now.getFullYear() - 2;
+    if (this.year < 2018) {
+      this.year = 2018;
+    }
+  }
+
+  private minYear(): number {
+    return new Date().getFullYear() - 11;
+  }
+
+  private maxYear(): number {
+    return new Date().getFullYear();
+  }
+
+  private maxDay(): number {
+    return new Date(this.year, this.month, 0).getDate();
+  }
+
+  private safeDay(): number {
+    const m: number = this.maxDay();
+    return this.day > m ? m : (this.day < 1 ? 1 : this.day);
+  }
+
+  private pad2(n: number): string {
+    return n < 10 ? '0' + n.toString() : n.toString();
+  }
+
+  private birth(): string {
+    return this.year.toString() + '-' + this.pad2(this.month) + '-' + this.pad2(this.safeDay());
+  }
+
+  private previewText(): string {
+    const birth: string = this.birth();
+    const age = computeAge(birth, new Date());
+    const zone: string = zoneOf(age);
+    const rule = ruleOf(zone);
+    let s: string = age.years.toString() + ' 岁';
+    if (age.months > 0) {
+      s += ' ' + age.months.toString() + ' 个月';
+    }
+    s += ' · ' + zone + '分区 · 每天最多 ' + Math.floor(rule.dailySec / 60).toString() + ' 分钟 · 单次 ' +
+      Math.floor(rule.onceSec / 60).toString() + ' 分钟';
+    return s;
+  }
+
+  private stepYear(delta: number): void {
+    const next: number = this.year + delta;
+    if (next < this.minYear() || next > this.maxYear()) {
+      return;
+    }
+    this.year = next;
+    const m: number = this.maxDay();
+    if (this.day > m) {
+      this.day = m;
+    }
+  }
+
+  private stepMonth(delta: number): void {
+    let next: number = this.month + delta;
+    if (next > 12) {
+      next = 1;
+    }
+    if (next < 1) {
+      next = 12;
+    }
+    this.month = next;
+    const m: number = this.maxDay();
+    if (this.day > m) {
+      this.day = m;
+    }
+  }
+
+  private stepDay(delta: number): void {
+    const max: number = this.maxDay();
+    let next: number = this.safeDay() + delta;
+    if (next > max) {
+      next = 1;
+    }
+    if (next < 1) {
+      next = max;
+    }
+    this.day = next;
+  }
 
   private async submit(): Promise<void> {
     if (this.busy) {
       return;
     }
-    const y: number = Number(this.year.trim());
-    const m: number = Number(this.month.trim());
-    const d: number = Number(this.day.trim());
-    if (!Number.isInteger(y) || !Number.isInteger(m) || !Number.isInteger(d) ||
-      y < 2018 || m < 1 || m > 12 || d < 1 || d > 31) {
-      this.err = '请选择宝宝的真实出生年月日';
-      return;
-    }
+    const y: number = this.year;
+    const m: number = this.month;
+    const d: number = this.safeDay();
     const dt: Date = new Date(y, m - 1, d);
-    if (dt.getFullYear() !== y || dt.getMonth() !== m - 1 || dt.getDate() !== d ||
-      dt.getTime() > Date.now()) {
+    if (dt.getFullYear() !== y || dt.getMonth() !== m - 1 || dt.getDate() !== d || dt.getTime() > Date.now()) {
       this.err = '请选择宝宝的真实出生年月日';
       return;
     }
     this.busy = true;
     this.err = '';
-    const yy: string = y.toString();
-    const mm: string = m < 10 ? '0' + m.toString() : m.toString();
-    const dd: string = d < 10 ? '0' + d.toString() : d.toString();
-    const msg: string = await this.onSubmit(yy + '-' + mm + '-' + dd);
+    const msg: string = await this.onSubmit(this.birth());
     this.busy = false;
     if (msg.length > 0) {
       this.err = msg;
@@ -54,90 +184,178 @@ export struct SetupView {
   }
 
   @Builder
-  Banner(text: string) {
-    Text(text)
-      .fontSize(15).fontWeight(600).fontColor('#A8453C').lineHeight(22)
-      .width('100%').padding(14).backgroundColor('#FCEEEA').borderRadius(18).margin({ top: 14 })
-  }
-
-  @Builder
-  DateField(label: string, value: string, onInput: (v: string) => void) {
-    Column() {
-      Text(label).fontSize(14).fontWeight(600).fontColor(COLOR_SUB)
-      TextInput({ placeholder: label, text: value })
-        .type(InputType.Number)
-        .height(56).fontSize(16).fontWeight(600).fontColor(COLOR_INK)
-        .placeholderColor(COLOR_MUTED).placeholderFont({ size: 16, weight: 500 })
-        .padding({ left: 18, right: 18 })
-        .backgroundColor(COLOR_FIELD).borderRadius(20).caretColor(COLOR_PRIMARY)
-        .width('100%').margin({ top: 6 })
-        .onChange((v: string) => {
-          onInput(v);
-        })
+  ArtChip(res: Resource) {
+    Stack() {
+      Image(res).width('100%').height('100%').objectFit(ImageFit.Cover)
     }
-    .alignItems(HorizontalAlign.Center)
-    .layoutWeight(1)
+    .width(42).height(42).borderRadius(14).backgroundColor('#FFFDF7').clip(true)
   }
 
   build() {
-    Column() {
-      Column() {
-        Text('👶').fontSize(42).textAlign(TextAlign.Center)
-          .width(84).height(84).backgroundColor(COLOR_PRIMARY_SOFT).borderRadius(42)
-        Text('宝宝动画')
-          .fontSize(30).fontWeight(FontWeight.Bold).fontColor(COLOR_INK).margin({ top: 16 })
-        Text('只需填写出生年月日，就能看到适合当前年龄的动画啦')
-          .fontSize(16).fontColor(COLOR_SUB).lineHeight(24).margin({ top: 6 })
+    Stack({ alignContent: Alignment.Top }) {
+      KidSkyBg()
 
-        if (this.offline.length > 0) {
-          this.Banner('⚠️ 连接服务端失败：' + this.offline)
-          Button('↻ 重试连接')
-            .width('100%').height(60).borderRadius(20).margin({ top: 24 })
-            .backgroundColor(COLOR_PRIMARY).fontColor(COLOR_INK)
-            .fontSize(18).fontWeight(600)
-            .onClick(() => {
-              this.onRetry();
-            })
-        } else {
-          Column() {
-            Text('宝宝的生日')
-              .fontSize(20).fontWeight(600).fontColor(COLOR_INK)
-              .width('100%').margin({ top: 2, bottom: 6 })
-            Text('格式 YYYY-MM-DD，用于计算年龄与分区（启蒙/探索/进阶/成长）')
-              .fontSize(14).fontColor(COLOR_SUB).lineHeight(20).width('100%')
-            Row({ space: 10 }) {
-              this.DateField('年', this.year, (v: string) => { this.year = v; })
-              this.DateField('月', this.month, (v: string) => { this.month = v; })
-              this.DateField('日', this.day, (v: string) => { this.day = v; })
+      Scroll() {
+        Column() {
+          Row() {
+            KidBrand()
+          }
+          .width('100%')
+
+          // 气泡 + 三张小插画
+          Row() {
+            Column() {
+              Text('嗨，宝贝！')
+                .fontSize(14).fontWeight(FontWeight.Bold).fontColor(K3_INK_STRONG)
+                .padding({ left: 12, right: 12, top: 8, bottom: 8 })
+                .backgroundColor('#FFFDF7').borderRadius(18)
+
+              Text('欢迎来到 BabyVideo')
+                .fontSize(10.5).fontWeight(FontWeight.Bold).fontColor('#8B6B50')
+                .margin({ top: 8 })
+              Text('宝贝的生日是哪一天？')
+                .fontSize(22).fontWeight(FontWeight.Bold).fontColor(K3_INK_STRONG)
+                .lineHeight(28).margin({ top: 2 })
             }
-            .width('100%').margin({ top: 18 }).alignItems(VerticalAlign.Bottom)
-          }
-          .width('100%').padding(20).margin({ top: 20 })
-          .backgroundColor(COLOR_CARD).borderRadius(28)
-          .shadow({ radius: 16, color: '#14263238', offsetX: 0, offsetY: 6 })
-          .alignItems(HorizontalAlign.Start)
+            .alignItems(HorizontalAlign.Start).layoutWeight(1)
 
-          if (this.err.length > 0) {
-            this.Banner('⚠️ ' + this.err)
+            Row({ space: 5 }) {
+              this.ArtChip($r('app.media.kid_bunny'))
+              this.ArtChip($r('app.media.kid_star'))
+              this.ArtChip($r('app.media.kid_moon'))
+            }
+            .margin({ left: 8 })
+          }
+          .width('100%').alignItems(VerticalAlign.Center).margin({ top: 10 })
+
+          if (this.offline.length > 0) {
+            Column() {
+              Text('暂时连不上家里的服务端')
+                .fontSize(18).fontWeight(FontWeight.Bold).fontColor(K3_INK_STRONG)
+              Text(this.offline)
+                .fontSize(12.5).fontWeight(600).fontColor(K3_INK_SOFT)
+                .textAlign(TextAlign.Center).lineHeight(19).margin({ top: 6 })
+              Text('重试连接')
+                .fontSize(16).fontWeight(FontWeight.Bold).fontColor(K3_INK_STRONG)
+                .width('100%').height(54).textAlign(TextAlign.Center)
+                .backgroundColor('#FFF3E2').borderRadius(18).margin({ top: 14 })
+                .onClick(() => {
+                  this.onRetry();
+                })
+            }
+            .width('100%').padding(16).margin({ top: 14 })
+            .alignItems(HorizontalAlign.Center)
+            .linearGradient({ angle: 180, colors: [[K3_PAPER_TOP, 0.0], [K3_PAPER_BOTTOM, 1.0]] })
+            .borderRadius(26)
+          } else {
+            Column() {
+              Text('欢迎来到 BabyVideo')
+                .fontSize(10.5).fontWeight(FontWeight.Bold).fontColor('#8B6B50')
+                .width('100%').textAlign(TextAlign.Center)
+              Text('选一选宝宝的生日')
+                .fontSize(20).fontWeight(FontWeight.Bold).fontColor(K3_INK_STRONG)
+                .width('100%').textAlign(TextAlign.Center).margin({ top: 2 })
+              Text('我们会按生日算出年龄和分区，准备好今天能看的故事。')
+                .fontSize(12).fontWeight(600).fontColor(K3_INK_SOFT)
+                .textAlign(TextAlign.Center).lineHeight(18).width('100%').margin({ top: 4 })
+
+              Row({ space: 8 }) {
+                Column() {
+                  KidWheel({
+                    value: this.year.toString(),
+                    unit: '年',
+                    onUp: () => {
+                      this.stepYear(1);
+                    },
+                    onDown: () => {
+                      this.stepYear(-1);
+                    }
+                  })
+                }
+                .layoutWeight(1.25)
+
+                Column() {
+                  KidWheel({
+                    value: this.pad2(this.month),
+                    unit: '月',
+                    onUp: () => {
+                      this.stepMonth(1);
+                    },
+                    onDown: () => {
+                      this.stepMonth(-1);
+                    }
+                  })
+                }
+                .layoutWeight(1)
+
+                Column() {
+                  KidWheel({
+                    value: this.pad2(this.safeDay()),
+                    unit: '日',
+                    onUp: () => {
+                      this.stepDay(1);
+                    },
+                    onDown: () => {
+                      this.stepDay(-1);
+                    }
+                  })
+                }
+                .layoutWeight(1)
+              }
+              .width('100%').alignItems(VerticalAlign.Top).margin({ top: 14 })
+
+              // 分区 / 时长预览
+              Row() {
+                Row() {
+                }
+                .width(8).height(8).borderRadius(4).backgroundColor(K3_CORAL)
+
+                Text(this.previewText())
+                  .fontSize(11.5).fontWeight(FontWeight.Bold).fontColor(K3_INK)
+                  .lineHeight(16).layoutWeight(1).margin({ left: 8 })
+              }
+              .width('100%').padding({ left: 12, right: 12, top: 9, bottom: 9 })
+              .backgroundColor('#FFF3E2').borderRadius(999)
+              .alignItems(VerticalAlign.Center).margin({ top: 12 })
+
+              if (this.err.length > 0) {
+                Text('⚠ ' + this.err)
+                  .fontSize(12).fontWeight(FontWeight.Bold).fontColor('#C4472B')
+                  .textAlign(TextAlign.Center).width('100%').margin({ top: 10 })
+              }
+
+              Column() {
+                KidCta({
+                  text: this.busy ? '正在保存…' : '确定，开始看动画',
+                  active: !this.busy,
+                  btnHeight: 56,
+                  showPlay: true,
+                  onTap: () => {
+                    this.submit();
+                  }
+                })
+              }
+              .width('100%').margin({ top: 14 })
+
+              Text('以后可以在家长中心修改生日')
+                .fontSize(11).fontWeight(600).fontColor(K3_INK_MUTED)
+                .textAlign(TextAlign.Center).width('100%').margin({ top: 10 })
+            }
+            .width('100%').padding({ left: 14, right: 14, top: 16, bottom: 16 })
+            .alignItems(HorizontalAlign.Center)
+            .linearGradient({ angle: 180, colors: [[K3_PAPER_TOP, 0.0], [K3_PAPER_BOTTOM, 1.0]] })
+            .borderRadius(28).margin({ top: 14 })
           }
 
-          Button(this.busy ? '正在保存…' : '确定，开始看动画')
-            .width('100%').height(60).borderRadius(20).margin({ top: 24 })
-            .backgroundColor(COLOR_PRIMARY).fontColor(COLOR_INK)
-            .fontSize(18).fontWeight(600)
-            .enabled(!this.busy).opacity(this.busy ? 0.5 : 1)
-            .onClick(() => {
-              this.submit();
-            })
+          Text('内容来自家庭服务端 · 无广告')
+            .fontSize(11.5).fontWeight(600).fontColor(K3_INK_MUTED)
+            .textAlign(TextAlign.Center).width('100%').margin({ top: 12 })
         }
-        Text('内容来自家庭服务端 · 无广告')
-          .fontSize(14).fontColor(COLOR_MUTED).textAlign(TextAlign.Center).width('100%').margin({ top: 14 })
+        .width('100%').padding({ left: 16, right: 16, top: 8, bottom: 18 })
+        .alignItems(HorizontalAlign.Start)
       }
-      .width('100%').constraintSize({ maxWidth: 560 })
-      .alignItems(HorizontalAlign.Start)
+      .width('100%').height('100%').scrollBar(BarState.Off)
     }
-    .width('100%').height('100%').backgroundColor(COLOR_BG)
-    .padding({ left: 20, right: 20, top: 20, bottom: 20 })
-    .justifyContent(FlexAlign.Center)
+    .width('100%').height('100%').backgroundColor(K3_SKY_MID)
   }
 }
