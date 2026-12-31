@@ -5,6 +5,7 @@
 // ============================================================
 
 import { ZONE_ORDER, type Zone, type Pace, type Category } from "@/lib/core";
+import { KID_CATS, KID_CAT_ORDER } from "@/lib/kid-theme";
 
 export type { Zone, Pace };
 
@@ -98,17 +99,25 @@ export function videoSourceText(
   return ep.file ? "本地媒体库" : "尚未绑定";
 }
 
-// 分类固定顺序：习惯→情绪→数理→语言→科普→艺术→安抚
-// 低饱和婴幼儿马卡龙色 + 深色文字，浅底标签对比度 ≥4.5:1
-export const CATEGORIES: Category[] = [
-  { id: "habit", name: "习惯", emoji: "🧸", color: "#B44824" },
-  { id: "emotion", name: "情绪", emoji: "😊", color: "#6654C7" },
-  { id: "math", name: "数理", emoji: "🔢", color: "#A85710" },
-  { id: "language", name: "语言", emoji: "🗣️", color: "#247A55" },
-  { id: "science", name: "科普", emoji: "🔬", color: "#A85710" },
-  { id: "art", name: "艺术", emoji: "🎨", color: "#946300" },
-  { id: "soothe", name: "安抚", emoji: "🌙", color: "#5B4BC4" },
-];
+// 分类与宝宝端保持同一口径：顺序、名称、主色均取自 KID_CATS，避免后台与宝宝端再次对不上
+// emoji 与宝宝端分类插画一一对应（habit=bunny / emotion=girl / math=blocks / language=book / science=dino / art=palette / soothe=moon）
+const CAT_EMOJI: Record<string, string> = {
+  habit: "🐰",
+  emotion: "👧",
+  math: "🧱",
+  language: "📖",
+  science: "🦕",
+  art: "🎨",
+  soothe: "🌙",
+};
+export const CATEGORIES: Category[] = KID_CAT_ORDER.filter(
+  (id) => id !== "favorites" && KID_CATS[id]
+).map((id) => ({
+  id,
+  name: KID_CATS[id].name,
+  emoji: CAT_EMOJI[id] ?? "✨",
+  color: KID_CATS[id].ink,
+}));
 
 export { ZONE_ORDER };
 

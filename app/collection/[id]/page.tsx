@@ -66,6 +66,9 @@ function KidCollectionStage() {
   const [resume, setResume] = useState<ResumeTarget | null>(null);
   const [progressReady, setProgressReady] = useState(false);
   const [activeRange, setActiveRangeState] = useState(0);
+  const [rangeMenuOpen, setRangeMenuOpen] = useState(false);
+  const rangeWrapRef = useRef<HTMLSpanElement | null>(null);
+  const rangeBtnRef = useRef<HTMLButtonElement | null>(null);
   const [descOpen, setDescOpen] = useState(false);
   const [descClamped, setDescClamped] = useState<string | null>(null);
   const descRef = useRef<HTMLParagraphElement | null>(null);
@@ -85,7 +88,28 @@ function KidCollectionStage() {
 
   useEffect(() => {
     setDescOpen(false);
+    setRangeMenuOpen(false);
   }, [params.id]);
+
+  // 自定义范围下拉：点击外部或按 Esc 关闭
+  useEffect(() => {
+    if (!rangeMenuOpen) return;
+    const onDown = (e: PointerEvent) => {
+      if (!rangeWrapRef.current?.contains(e.target as Node)) setRangeMenuOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setRangeMenuOpen(false);
+        rangeBtnRef.current?.focus();
+      }
+    };
+    document.addEventListener("pointerdown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("pointerdown", onDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [rangeMenuOpen]);
 
   // 简介超过两行才截断，并在「…」后内联「展开」；未超长时不显示按钮
   useEffect(() => {
@@ -255,6 +279,17 @@ function KidCollectionStage() {
   const selRange = Math.min(Math.max(activeRange, 0), ranges.length);
   const listEps =
     selRange === 0 ? [...eps].sort((a, b) => a.no - b.no) : ranges[selRange - 1]?.items ?? [];
+  const rangeOptions = [
+    { value: 0, label: `全部（共 ${eps.length} 集）` },
+    ...ranges.map((r, i) => ({ value: i + 1, label: `第 ${r.label} 集` })),
+  ];
+  const currentRangeLabel = (rangeOptions[selRange] ?? rangeOptions[0]).label;
+  const pickRange = (v: number) => {
+    setActiveRangeState(v);
+    setActiveRange(params.id, v);
+    setRangeMenuOpen(false);
+    rangeBtnRef.current?.focus();
+  };
 
   const resumeNote = lastPlayed
     ? `上次看到第 ${lastPlayed.no} 集${
@@ -339,32 +374,72 @@ function KidCollectionStage() {
               <span className="cta-ico" aria-hidden="true">
                 {PLAY_SVG}
               </span>
-              <span>{targetEp ? ctaLabel : "暂时不能看"}</span>
+              <span className="cta-text">{targetEp ? resumeNote || ctaLabel : "暂时不能看"}</span>
             </button>
-            <div className="resume-note">{resumeNote}</div>
           </div>
 
           <div className="col-right">
             <div className="sec-head">
               <h3>也可以挑一个故事</h3>
-              <span className="range-pick">
-                <select
-                  className="range-select"
-                  aria-label="选择要看的集数范围"
-                  value={selRange}
-                  onChange={(e) => {
-                    const v = Number(e.target.value) || 0;
-                    setActiveRangeState(v);
-                    setActiveRange(params.id, v);
+              <span className="range-pick" ref={rangeWrapRef}>
+                <button
+                  ref={rangeBtnRef}
+                  type="button"
+                  className={`range-trigger${rangeMenuOpen ? " is-open" : ""}`}
+                  aria-label={`选择要看的集数范围，当前：${currentRangeLabel}`}
+                  aria-haspopup="listbox"
+                  aria-expanded={rangeMenuOpen}
+                  onClick={() => setRangeMenuOpen((v) => !v)}
+                  onKeyDown={(e) => {
+                    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+                      e.preventDefault();
+                      setRangeMenuOpen(true);
+                    }
                   }}
                 >
-                  <option value={0}>全部（共 {eps.length} 集）</option>
-                  {ranges.map((r, i) => (
-                    <option key={r.label} value={i + 1}>
-                      第 {r.label} 集
-                    </option>
-                  ))}
-                </select>
+                  <span className="range-trigger-text">{currentRangeLabel}</span>
+                  <svg className="range-arrow" viewBox="0 0 14 9" aria-hidden="true">
+                    <path
+                      d="M2 2l5 5 5-5"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2.4"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    />
+                  </svg>
+                </button>
+                {rangeMenuOpen && (
+                  <div className="range-menu" role="listbox" aria-label="集数范围">
+                    {rangeOptions.map((o) => {
+                      const on = selRange === o.value;
+                      return (
+                        <button
+                          key={o.value}
+                          type="button"
+                          role="option"
+                          aria-selected={on}
+                          className={`range-opt${on ? " is-on" : ""}`}
+                          onClick={() => pickRange(o.value)}
+                        >
+                          <span className="range-opt-text">{o.label}</span>
+                          <span className="range-check" aria-hidden="true">
+                            <svg viewBox="0 0 12 12">
+                              <path
+                                d="M2.4 6.3l2.4 2.4 4.8-5.2"
+                                fill="none"
+                                stroke="currentColor"
+                                strokeWidth="2"
+                                strokeLinecap="round"
+                                strokeLinejoin="round"
+                              />
+                            </svg>
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
               </span>
             </div>
             <div className="col-list">
