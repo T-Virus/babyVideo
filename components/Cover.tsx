@@ -34,8 +34,8 @@ export function Cover({
   aspect?: string;
   fit?: "cover" | "contain";
 }) {
-  const from = spec?.from || "#FFF4D6";
-  const to = spec?.to || "#FFDFB8";
+  const from = spec?.from || "#FFF1CF";
+  const to = spec?.to || "#F6CFBB";
   const emoji = spec?.emoji || "🎬";
   const ratio = aspect || aspectOfOrientation(orientation);
   const chain = Array.from(
@@ -78,12 +78,12 @@ export function Cover({
       )}
 
       {badge && (
-        <span className="absolute top-3 left-3 px-2.5 py-1 rounded-[12px] bg-[#51483F]/55 text-white text-[13px] font-semibold leading-none backdrop-blur-sm">
+        <span className="absolute top-3 left-3 px-2.5 py-1 rounded-[12px] bg-[#31433D]/55 text-white text-[13px] font-semibold leading-none backdrop-blur-sm">
           {badge}
         </span>
       )}
       {duration && (
-        <span className="absolute bottom-3 right-3 px-2.5 py-1 rounded-[12px] bg-[#51483F]/65 text-white text-[13px] font-semibold leading-none backdrop-blur-sm">
+        <span className="absolute bottom-3 right-3 px-2.5 py-1 rounded-[12px] bg-[#31433D]/65 text-white text-[13px] font-semibold leading-none backdrop-blur-sm">
           {duration}
         </span>
       )}

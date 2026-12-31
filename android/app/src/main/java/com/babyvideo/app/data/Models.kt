@@ -182,8 +182,8 @@ fun parseCollection(o: JSONObject): CollectionItem = CollectionItem(
     orientation = o.str("orientation", "landscape"),
     cover = o.str("cover"),
     emoji = o.str("emoji", "🎬"),
-    from = o.str("from", "#FFF4D6"),
-    to = o.str("to", "#FFE4C4"),
+    from = o.str("from", "#FFEFB9"),
+    to = o.str("to", "#F8D5C4"),
     source = o.str("source", "本地媒体库"),
     playable = o.optBoolean("playable", true),
 )

@@ -55,8 +55,8 @@ export struct CoverTile {
   @Prop @Watch('resetCoverStage') cover: string = '';
   @Prop @Watch('resetCoverStage') fallbackCover: string = '';
   @Prop emoji: string = '🎬';
-  @Prop from: string = '#FFF4D6';
-  @Prop to: string = '#FFDFB8';
+  @Prop from: string = '#FFEFB9';
+  @Prop to: string = '#F6CFBB';
   @Prop orientation: string = 'landscape';
   @Prop badge: string = '';
   @Prop duration: string = '';

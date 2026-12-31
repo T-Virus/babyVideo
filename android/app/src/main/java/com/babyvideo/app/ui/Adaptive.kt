@@ -97,8 +97,8 @@ fun CoverImage(
     }
     var failed by remember(cover, fallbackCover) { mutableStateOf(0) }
     val activeCover = covers.getOrNull(failed).orEmpty()
-    val cFrom = parseColorSafe(from, Color(0xFFFFF4D6))
-    val cTo = parseColorSafe(to, Color(0xFFFFDFB8))
+    val cFrom = parseColorSafe(from, Color(0xFFFFEFB9))
+    val cTo = parseColorSafe(to, Color(0xFFF6CFBB))
     val sized = when {
         fillHeight -> modifier.fillMaxSize()
         fixedHeight != null -> modifier.height(fixedHeight)

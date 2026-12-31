@@ -1,23 +1,21 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useBaby } from "@/lib/baby-context";
-import { CATEGORIES, fmtDuration, type Zone } from "@/lib/data";
 import { useContent } from "@/lib/content-context";
-import { RECENT_PROGRESS_LIMIT, visibleCollection, type GateContext } from "@/lib/core";
-import { getActiveCat, setActiveCat } from "@/lib/watch-progress";
+import { coverOf } from "@/lib/data";
+import { evaluate, visibleCollection, type GateContext } from "@/lib/core";
 import { Cover } from "@/components/Cover";
+import { KidCollectionCard } from "@/components/kid-collection-card";
 
-// 分区标签配色（辅助色，浅底深字保证对比度）
-const ZONE_COLOR: Record<Zone, string> = {
-  启蒙: "#247A55",
-  探索: "#2F7BA8",
-  进阶: "#5B4BC4",
-  成长: "#B45309",
-};
-
+/**
+ * 宝宝首页（V2 极简版）：
+ * 只看图、点图、播放。头部只有问候 + 家长锁入口，一行时长提示，
+ * 有断点记录时优先「接着看」，4 张精选大封面，其余内容通过「看看更多动画」进入分类页。
+ * 不出现搜索框、筛选标签、统计面板。
+ */
 export default function HomePage() {
   const router = useRouter();
   const {
@@ -36,29 +34,15 @@ export default function HomePage() {
     newDayNotice,
     dismissNewDay,
   } = useBaby();
-  const [activeCat, setActiveCatState] = useState(CATEGORIES[0].id);
-  const [query, setQuery] = useState("");
   const {
     collections: allCollections,
     episodesOf,
-    boundCountOf,
-    totalDurationOf,
     favorites,
     recent,
     loading,
     error,
     refresh,
   } = useContent();
-
-  // 从合集页/播放页返回时恢复上次选中的分类（水合后再读本机偏好，避免 SSR 不一致）
-  useEffect(() => {
-    setActiveCatState(getActiveCat());
-  }, []);
-
-  const selectCat = (catId: string) => {
-    setActiveCatState(catId);
-    setActiveCat(catId);
-  };
 
   // 首次启动只引导填生日；完成后直接进入首页
   useEffect(() => {
@@ -77,360 +61,279 @@ export default function HomePage() {
     blockExternalLinks,
   };
 
+  // 所有推荐都来自适龄 / 节奏 / 可播 gate，不直接展示未通过过滤的合集
   const visibleCollections = allCollections.filter((c) =>
     visibleCollection(c, gateCtx)
   );
-  const visibleCats = CATEGORIES.filter((c) =>
-    visibleCollections.some((col) => col.cat.includes(c.id))
-  );
-  const currentCat = visibleCats.some((c) => c.id === activeCat)
-    ? activeCat
-    : visibleCats[0]?.id;
-  const trimmedQuery = query.trim();
-  const collections = trimmedQuery
-    ? visibleCollections.filter((c) => c.title.includes(trimmedQuery))
-    : visibleCollections.filter((c) => c.cat.includes(currentCat));
   const visibleIds = new Set(visibleCollections.map((c) => c.id));
-  const recentVisible = recent
-    .filter((r) => r.episode && r.collection && visibleIds.has(r.collection.id))
-    .slice(0, RECENT_PROGRESS_LIMIT);
-  const favVisible = favorites
-    .map((id) => visibleCollections.find((c) => c.id === id))
-    .filter((c): c is (typeof visibleCollections)[number] => Boolean(c));
+
+  const hasPlayableEpisode = (collectionId: string) => {
+    const col = visibleCollections.find((c) => c.id === collectionId);
+    if (!col) return false;
+    return episodesOf(collectionId).some(
+      (e) => evaluate(e, col, gateCtx) !== "NotVisible"
+    );
+  };
+
+  // 首页只放 4 张精选卡片：优先有可播分集的合集，其余走「看看更多动画」
+  const featured = [...visibleCollections]
+    .sort(
+      (a, b) =>
+        Number(hasPlayableEpisode(b.id)) - Number(hasPlayableEpisode(a.id))
+    )
+    .slice(0, 4);
+
+  // 最近播放保留全部记录，首页只突出最近一条可续播记录
+  const resume = recent.find(
+    (r) =>
+      r.episode &&
+      r.collection &&
+      visibleIds.has(r.collection.id) &&
+      evaluate(r.episode, r.collection, gateCtx) !== "NotVisible"
+  );
+  const resumeCover = resume?.collection
+    ? coverOf(resume.collection, resume.episode ?? undefined)
+    : null;
+  const resumeDur = resume
+    ? resume.durationSec > 0
+      ? resume.durationSec
+      : resume.episode?.duration ?? 0
+    : 0;
+  const resumePct =
+    resume && resumeDur > 0
+      ? Math.min(100, Math.round((resume.posSec / resumeDur) * 100))
+      : 0;
+  const resumeDone = Boolean(
+    resume && (resume.completed || (resumeDur > 0 && resume.posSec >= resumeDur - 5))
+  );
+  const resumeSub = resume?.episode
+    ? resumeDone
+      ? `第 ${resume.episode.no} 集 · 已经看完啦`
+      : resumePct > 0
+      ? `第 ${resume.episode.no} 集 · 看到 ${resumePct}% 啦`
+      : `第 ${resume.episode.no} 集`
+    : "";
 
   const remainMin = Math.ceil(remainDailySec / 60);
-  const pct = dailyLimitSec > 0 ? Math.min(100, Math.round((dailyUsedSec / dailyLimitSec) * 100)) : 0;
+  const timeHint =
+    dailyLocked || remainMin <= 0
+      ? "今天的动画时间用完啦，明天再来吧"
+      : `今天还有 ${remainMin} 分钟动画时间`;
+
+  const favCount = favorites.filter((id) => visibleIds.has(id)).length;
+  const showLoading = loading && allCollections.length === 0;
 
   return (
-    <main className="kid-shell kid-deco bg-[#FFFCF6] text-[#51483F]">
-      <div className="mx-auto w-full max-w-[1280px] h-full flex flex-col px-4 sm:px-6 pt-3 sm:pt-4 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
-        {/* 固定状态卡：家长中心入口以 48×48 图标置于卡片右上角 */}
-        <section className="shrink-0 kid-card px-4 py-3 sm:px-5 sm:py-4">
-          <div className="flex flex-col gap-3 lg:flex-row lg:items-center">
-            <div className="flex items-center gap-3 lg:flex-1 min-w-0">
-              <div className="w-12 h-12 rounded-full bg-[#FFF1E0] flex items-center justify-center text-[26px] shrink-0">
-                👶
-              </div>
-              <div className="min-w-0 flex-1">
-                <div className="text-[20px] font-semibold leading-tight text-[#51483F] truncate">
-                  宝宝 · {age.years}岁{age.months}个月
-                </div>
-                <div className="mt-1.5 flex flex-wrap items-center gap-2">
-                  <span
-                    className="k-tag"
-                    style={{ background: `${ZONE_COLOR[zone]}1F`, color: ZONE_COLOR[zone] }}
-                  >
-                    {zone}档
-                  </span>
-                  <span className="text-[14px] font-semibold text-[#6B5E52]">
-                    今天已看 {Math.floor(dailyUsedSec / 60)} 分钟
-                  </span>
-                </div>
+    <main className="v-shell">
+      <div className="v-wrap">
+        <header className="v-home-head">
+          <div className="v-hello">
+            <div className="v-avatar" aria-hidden>
+              🐣
+            </div>
+            <div>
+              <small>今天也有新发现</small>
+              <strong>嗨，宝贝！</strong>
+            </div>
+          </div>
+          <Link
+            href="/settings"
+            className="v-parent"
+            aria-label="家长入口（需要家长验证）"
+          >
+            🔒<span>家长</span>
+          </Link>
+        </header>
+
+        <div className="v-scroll">
+          {newDayNotice && (
+            <button
+              type="button"
+              className="v-newday"
+              onClick={dismissNewDay}
+              aria-label="新的一天开始啦，点一下关闭提示"
+            >
+              <span aria-hidden>🌅</span>
+              <span>新的一天开始啦，今天又可以看动画咯！</span>
+              <b>知道啦</b>
+            </button>
+          )}
+
+          <div className="v-hint" role="status">
+            <span className="sun" aria-hidden>
+              ☀️
+            </span>
+            <span>{timeHint}</span>
+          </div>
+
+          {resume && resume.collection && resume.episode && resumeCover && (
+            <>
+              <div className="v-sec">
+                <h2>接着看吧</h2>
+                <small>上次看到这里</small>
               </div>
               <Link
-                href="/settings"
-                className="k-icon-48 bg-[#FFF4E5] hover:bg-[#FFE4C4] text-[18px]"
-                aria-label="进入家长中心"
+                href={
+                  dailyLocked ? "/end?type=daily" : `/player/${resume.episodeId}`
+                }
+                className="v-resume"
               >
-                🔒
-              </Link>
-            </div>
-            <div className="lg:flex-[1.2] min-w-0">
-              <div className="flex items-center justify-between text-[14px] sm:text-[15px] font-semibold text-[#6B5E52]">
-                <span>今日观看进度</span>
-                <span className={dailyLocked ? "text-[#6B5E52]" : "text-[#A85710]"}>
-                  {dailyLocked ? "今天看完啦" : `还能看 ${remainMin} 分钟`}
-                </span>
-              </div>
-              <div className="k-progress mt-2">
-                <i style={{ width: `${pct}%` }} />
-              </div>
-            </div>
-          </div>
-        </section>
-
-        {newDayNotice && (
-          <div className="shrink-0 kid-card mt-2 px-4 py-2.5 flex items-center gap-3 bg-[#EEF6E3]">
-            <span className="w-12 h-12 rounded-full bg-white flex items-center justify-center text-[20px] shrink-0">
-              🌅
-            </span>
-            <span className="flex-1 text-[15px] font-semibold text-[#4F7A2E]">
-              新的一天开始啦，今天又可以看动画咯！
-            </span>
-            <button
-              onClick={dismissNewDay}
-              className="k-icon-48 text-[#4F7A2E] hover:bg-white/70 text-lg"
-              aria-label="关闭提示"
-            >
-              ✕
-            </button>
-          </div>
-        )}
-
-        {dailyLocked && (
-          <div className="shrink-0 kid-card mt-2 px-4 py-2.5 flex items-center gap-2 bg-[#EEF6E3]">
-            <span className="text-[18px]">🌙</span>
-            <span className="text-[14px] font-semibold text-[#4F7A2E]">
-              今天的动画时间用完啦，明天再来吧
-            </span>
-          </div>
-        )}
-
-        {/* 搜索动画片：跨分类按标题筛选 */}
-        <div className="shrink-0 mt-3">
-          <div className="kid-card px-3 py-2 flex items-center gap-2">
-            <span className="text-[20px] leading-none" aria-hidden="true">🔍</span>
-            <input
-              type="search"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder="搜索动画片"
-              aria-label="搜索动画片"
-              className="flex-1 min-w-0 bg-transparent outline-none text-[16px] font-semibold text-[#51483F] placeholder:text-[#968B80]"
-            />
-            {query && (
-              <button
-                onClick={() => setQuery("")}
-                className="w-9 h-9 rounded-full bg-[#FFF1E0] text-[#A85710] font-bold"
-                aria-label="清除搜索"
-              >
-                ✕
-              </button>
-            )}
-          </div>
-        </div>
-
-        {/* 固定分类栏 */}
-        {!trimmedQuery && visibleCats.length > 0 && (
-          <nav className="shrink-0 mt-3 -mx-1 px-1 overflow-x-auto no-scrollbar">
-            <div className="flex gap-2 min-w-max py-0.5">
-              {visibleCats.map((c) => {
-                const on = c.id === currentCat;
-                const count = visibleCollections.filter((col) =>
-                  col.cat.includes(c.id)
-                ).length;
-                return (
-                  <button
-                    key={c.id}
-                    onClick={() => selectCat(c.id)}
-                    className={`k-press h-12 px-4 rounded-[16px] flex items-center gap-2 border-2 text-[16px] font-semibold whitespace-nowrap transition-colors ${
-                      on
-                        ? "bg-[#FFF1E0] border-[#FFB879] text-[#A85710]"
-                        : "bg-white border-transparent text-[#6B5E52] shadow-[0_2px_10px_rgba(90,75,55,0.06)]"
-                    }`}
-                    aria-pressed={on}
-                  >
-                    <span className="text-[20px] leading-none">{c.emoji}</span>
-                    <span>{c.name}</span>
+                <div className="v-resume-art">
+                  <Cover
+                    spec={resumeCover}
+                    orientation={
+                      resume.episode.orientation ||
+                      resume.collection.orientation
+                    }
+                    aspect="auto"
+                    fit={
+                      (resume.episode.orientation ||
+                        resume.collection.orientation) === "portrait"
+                        ? "contain"
+                        : "cover"
+                    }
+                    className="v-fill"
+                    emojiSize="text-[46px]"
+                  />
+                  <span className="v-resume-badge" aria-hidden>
+                    ▶
+                  </span>
+                  {resumePct > 0 && !resumeDone && (
                     <span
-                      className={`text-[13px] font-semibold ${
-                        on ? "text-[#A85710]/70" : "text-[#7E7163]"
-                      }`}
+                      aria-hidden
+                      style={{
+                        position: "absolute",
+                        left: 0,
+                        right: 0,
+                        bottom: 0,
+                        height: 4,
+                        background: "rgba(255,253,248,.55)",
+                      }}
                     >
-                      {count}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-          </nav>
-        )}
-
-        {/* 仅卡片列表内部滚动，卡片固定尺寸；分类栏已包含分类与数量，不再重复分区标题 */}
-        <div className="flex-1 min-h-0 overflow-y-auto no-scrollbar mt-4 pb-2">
-          {!trimmedQuery && recentVisible.length > 0 && (
-            <section className="mb-4">
-              <h2 className="text-[17px] font-bold text-[#51483F] px-1 mb-2">🕒 最近播放</h2>
-              <div className="flex gap-3 overflow-x-auto no-scrollbar pb-1">
-                {recentVisible.map((r) => {
-                  const pctDone = r.durationSec > 0
-                    ? Math.min(100, Math.round((r.posSec / r.durationSec) * 100))
-                    : 0;
-                  return (
-                    <Link
-                      key={r.episodeId}
-                      href={`/player/${r.episodeId}`}
-                      className="kid-card shrink-0 w-[152px] overflow-hidden k-press"
-                    >
-                      <div className="h-[84px] relative">
-                        <Cover
-                          spec={r.collection!}
-                          orientation={r.collection!.orientation}
-                          aspect="auto"
-                          className="!h-full"
-                          emojiSize="text-3xl"
-                          badge={`第 ${r.episode!.no} 集`}
-                        />
-                      </div>
-                      <div className="px-2.5 py-2">
-                        <div className="text-[14px] font-semibold text-[#51483F] truncate">
-                          {r.collection!.title}
-                        </div>
-                        <div className="k-progress mt-1.5 !h-1.5">
-                          <i style={{ width: `${pctDone}%` }} />
-                        </div>
-                      </div>
-                    </Link>
-                  );
-                })}
-              </div>
-            </section>
-          )}
-          {!trimmedQuery && favVisible.length > 0 && (
-            <section className="mb-4">
-              <h2 className="text-[17px] font-bold text-[#51483F] px-1 mb-2">⭐ 我的收藏</h2>
-              <div className="flex gap-3 overflow-x-auto no-scrollbar pb-1">
-                {favVisible.map((c) => (
-                  <Link
-                    key={c.id}
-                    href={`/collection/${c.id}`}
-                    className="kid-card shrink-0 w-[152px] overflow-hidden k-press"
-                  >
-                    <div className="h-[84px]">
-                      <Cover
-                        spec={c}
-                        orientation={c.orientation}
-                        aspect="auto"
-                        className="!h-full"
-                        emojiSize="text-3xl"
+                      <i
+                        style={{
+                          display: "block",
+                          height: "100%",
+                          width: `${resumePct}%`,
+                          background: "#F19C78",
+                        }}
                       />
-                    </div>
-                    <div className="px-2.5 py-2 text-[14px] font-semibold text-[#51483F] truncate">
-                      {c.title}
-                    </div>
-                  </Link>
-                ))}
-              </div>
-            </section>
-          )}
-          {loading && allCollections.length === 0 ? (
-            <div className="kid-card-grid" aria-hidden="true">
-              {Array.from({ length: 8 }).map((_, i) => (
-                <div key={i} className="kid-card kid-tile overflow-hidden">
-                  <div className="kid-tile-cover k-skeleton" />
-                  <div className="kid-tile-body">
-                    <div className="k-skeleton h-4 w-3/4 rounded-full" />
+                    </span>
+                  )}
+                </div>
+                <div className="v-resume-copy">
+                  <div className="v-resume-label">
+                    {resumeDone ? "再看看这个故事" : "继续上次的故事"}
                   </div>
+                  <strong>{resume.collection.title}</strong>
+                  <small>{resumeSub}</small>
+                  <span className="v-resume-play">
+                    <i aria-hidden>▶</i>
+                    {resumeDone ? "再看一遍" : "继续看"}
+                  </span>
+                </div>
+              </Link>
+            </>
+          )}
+
+          <div className="v-sec" style={{ marginTop: resume ? 18 : 4 }}>
+            <h2>{resume ? "挑一个喜欢的" : "今天看什么"}</h2>
+            <Link
+              href="/favorites"
+              className="v-fav-link"
+              aria-label={`我喜欢的故事${favCount > 0 ? `，${favCount} 个` : ""}`}
+            >
+              <span aria-hidden>★</span>
+              <span>我喜欢的故事</span>
+            </Link>
+          </div>
+
+          {showLoading ? (
+            <div className="v-skel-grid" aria-hidden="true">
+              {Array.from({ length: 4 }).map((_, i) => (
+                <div key={i}>
+                  <div className="v-skel k-skeleton" />
+                  <div
+                    className="k-skeleton"
+                    style={{
+                      height: 16,
+                      width: "70%",
+                      borderRadius: 99,
+                      margin: "10px 4px 0",
+                    }}
+                  />
                 </div>
               ))}
             </div>
           ) : error && allCollections.length === 0 ? (
-            <section className="kid-card kid-card-lg mx-auto max-w-2xl px-6 py-9 text-center animate-pop">
-              <div className="mx-auto w-20 h-20 rounded-full bg-[#FBEFEA] flex items-center justify-center text-[42px]">
+            <section className="v-empty">
+              <div className="v-empty-art" aria-hidden>
                 📶
               </div>
-              <h3 className="mt-4 text-[22px] font-bold text-[#51483F]">内容加载失败</h3>
-              <p className="mt-2 text-[15px] leading-relaxed text-[#6B5E52]">
-                网络好像不太顺畅，请检查网络后重试
-              </p>
-              <button onClick={() => void refresh()} className="k-btn k-btn-primary mt-6">
-                ↻ 重新加载
-              </button>
+              <h2>内容加载失败</h2>
+              <p>网络好像不太顺畅，请检查网络后再试一次</p>
+              <div className="v-actions">
+                <button
+                  type="button"
+                  onClick={() => void refresh()}
+                  className="k-btn k-btn-primary"
+                >
+                  重新加载
+                </button>
+              </div>
             </section>
           ) : allCollections.length === 0 ? (
-            <section className="kid-card kid-card-lg mx-auto max-w-2xl px-6 py-9 text-center animate-pop">
-              <div className="mx-auto w-20 h-20 rounded-full bg-[#FFF1E0] flex items-center justify-center text-[42px]">
-                📭
+            <section className="v-empty">
+              <div className="v-empty-art" aria-hidden>
+                🌱
               </div>
-              <h3 className="mt-4 text-[22px] font-bold text-[#51483F]">还没有可看的动画</h3>
-              <p className="mt-2 text-[15px] leading-relaxed text-[#6B5E52]">
-                请前往管理后台新建合集、添加分集并上传视频，添加完成后这里会自动显示。
+              <h2>还没有可看的动画</h2>
+              <p>
+                请家长进入管理后台，新建合集、添加分集并上传视频，添加后这里就会自动出现。
               </p>
-              <div className="mt-5 flex flex-wrap items-center justify-center gap-2">
-                <span className="k-tag" style={{ background: "#FFF4D6", color: "#9A5B00" }}>① 新建合集</span>
-                <span className="text-[#7E7163] font-semibold">→</span>
-                <span className="k-tag" style={{ background: "#FFF1E0", color: "#A85710" }}>② 添加分集</span>
-                <span className="text-[#7E7163] font-semibold">→</span>
-                <span className="k-tag" style={{ background: "#EEF6E3", color: "#4F7A2E" }}>③ 上传视频</span>
-              </div>
-              <div className="mt-6 flex flex-col sm:flex-row items-stretch sm:items-center justify-center gap-3">
-                <button onClick={() => void refresh()} className="k-btn k-btn-primary">↻ 刷新内容</button>
-                <Link href="/settings" className="k-btn k-btn-outline">🔒 前往家长中心</Link>
+              <div className="v-actions">
+                <button
+                  type="button"
+                  onClick={() => void refresh()}
+                  className="k-btn k-btn-primary"
+                >
+                  刷新看看
+                </button>
+                <Link href="/settings" className="k-btn k-btn-outline">
+                  🔒 家长设置
+                </Link>
               </div>
             </section>
-          ) : collections.length > 0 ? (
-            <div className="kid-card-grid">
-              {collections.map((c) => {
-                const eps = episodesOf(c.id);
-                const totalSec = totalDurationOf(c.id);
-                return (
-                  <Link
-                    key={c.id}
-                    href={`/collection/${c.id}`}
-                    onClick={(e) => {
-                      if (dailyLocked) {
-                        e.preventDefault();
-                        router.push("/end?type=daily");
-                      }
-                    }}
-                    className="kid-card kid-tile k-press"
-                  >
-                    <div className="kid-tile-cover">
-                      <Cover
-                        spec={c}
-                        orientation={c.orientation}
-                        aspect="auto"
-                        className="!h-full"
-                        emojiSize="text-5xl sm:text-6xl"
-                        badge={eps.length > 0 ? `${eps.length} 集` : "待添加"}
-                        duration={
-                          eps.length > 0 && totalSec > 0 ? fmtDuration(totalSec) : undefined
-                        }
-                      />
-                      {dailyLocked && (
-                        <span
-                          role="img"
-                          aria-label="今日观看时间已用完"
-                          className="absolute inset-0 flex items-center justify-center pointer-events-none"
-                        >
-                          <svg
-                            viewBox="0 0 56 56"
-                            className="w-14 h-14 drop-shadow-[0_3px_10px_rgba(90,75,55,0.22)]"
-                            aria-hidden="true"
-                          >
-                            <circle cx="28" cy="28" r="27" fill="#FFFFFF" />
-                            <circle
-                              cx="28"
-                              cy="28"
-                              r="20"
-                              fill="none"
-                              stroke="#D93934"
-                              strokeWidth="4"
-                            />
-                            <line
-                              x1="13.9"
-                              y1="42.1"
-                              x2="42.1"
-                              y2="13.9"
-                              stroke="#D93934"
-                              strokeWidth="4"
-                              strokeLinecap="round"
-                            />
-                          </svg>
-                        </span>
-                      )}
-                    </div>
-                    <div className="kid-tile-body">
-                      <h3 className="text-[16px] font-semibold leading-[22px] text-[#51483F] truncate text-left w-full">
-                        {c.title}
-                      </h3>
-                    </div>
-                  </Link>
-                );
-              })}
-            </div>
-          ) : (
-            <div className="kid-card px-6 py-10 text-center">
-              <div className="mx-auto w-16 h-16 rounded-full bg-[#FFF1E0] flex items-center justify-center text-[32px]">
+          ) : visibleCollections.length === 0 ? (
+            <section className="v-empty">
+              <div className="v-empty-art" aria-hidden>
                 ☁️
               </div>
-              <p className="mt-3 text-[18px] font-semibold text-[#51483F]">
-                当前分类还没有可看的合集
-              </p>
-              <p className="mt-1 text-[14px] text-[#6B5E52]">
-                换个分类看看，或在管理后台添加适合宝宝的动画
-              </p>
-            </div>
+              <h2>还没有适合宝宝的故事</h2>
+              <p>请家长在设置里看看生日与慢节奏选项，调整后这里会自动更新。</p>
+              <div className="v-actions">
+                <Link href="/settings" className="k-btn k-btn-primary">
+                  🔒 家长设置
+                </Link>
+              </div>
+            </section>
+          ) : (
+            <>
+              <div className="v-grid">
+                {featured.map((c) => (
+                  <KidCollectionCard
+                    key={c.id}
+                    collection={c}
+                    count={episodesOf(c.id).length}
+                    dailyLocked={dailyLocked}
+                  />
+                ))}
+              </div>
+              <Link href="/categories" className="v-more">
+                <b aria-hidden>＋</b>
+                看看更多动画
+              </Link>
+            </>
           )}
         </div>
       </div>

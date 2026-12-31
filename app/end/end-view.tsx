@@ -1,10 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import { useBaby } from "@/lib/baby-context";
 
 type EndType = "rest" | "daily" | "done";
 
+// 休息提醒：平和插画 + 正向语言，不用红色告警；主要操作只有「回到首页」
 const CONTENT: Record<
   EndType,
   {
@@ -12,58 +12,44 @@ const CONTENT: Record<
     title: string;
     desc: string;
     btn: string;
-    bubble: string;
+    artClass: string;
   }
 > = {
   rest: {
-    emoji: "😌",
-    title: "休息一下吧",
-    desc: "单次观看时间到啦，让眼睛放松一下，看看远处吧",
-    btn: "休息好了",
-    bubble: "#FFF4D6",
+    emoji: "🌙",
+    title: "眼睛休息时间到啦",
+    desc: "看了好多有趣的故事啦！现在起来走一走、喝点水，等会儿再来玩吧。",
+    btn: "好呀，回到首页",
+    artClass: "",
   },
   daily: {
-    emoji: "🌙",
+    emoji: "🌟",
     title: "今天看完啦",
-    desc: "今天的动画时间用完啦，明天再来吧",
-    btn: "好的",
-    bubble: "#F1EAF9",
+    desc: "今天的动画时间用完啦，明天再来一起玩吧。",
+    btn: "好呀，回到首页",
+    artClass: "yellow",
   },
   done: {
     emoji: "🎉",
-    title: "看完啦！",
-    desc: "真棒！这个动画片看完啦",
-    btn: "回首页",
-    bubble: "#EEF6E3",
+    title: "这个故事看完啦",
+    desc: "真棒！今天又认识了好多新朋友，明天再来听新故事吧。",
+    btn: "回到首页",
+    artClass: "mint",
   },
 };
 
 export default function EndView({ type }: { type: string }) {
   const c = CONTENT[(type as EndType) in CONTENT ? (type as EndType) : "rest"];
-  const { dailyUsedSec, remainDailySec } = useBaby();
-  const remainMin = Math.ceil(remainDailySec / 60);
 
   return (
-    <main className="min-h-[100dvh] bg-[#FFFCF6] flex items-center justify-center p-5 sm:p-6">
-      <div className="kid-card kid-card-lg w-full max-w-md px-6 py-10 sm:px-10 sm:py-12 text-center animate-pop">
-        <div
-          className="mx-auto w-28 h-28 rounded-full flex items-center justify-center text-[60px] animate-breathe"
-          style={{ background: c.bubble }}
-        >
+    <main className="v-rest">
+      <div className="v-rest-inner v-up">
+        <div className={`v-rest-art ${c.artClass}`} aria-hidden>
           {c.emoji}
         </div>
-        <h1 className="mt-6 text-[28px] sm:text-[32px] font-bold leading-[1.25] text-[#51483F]">
-          {c.title}
-        </h1>
-        <p className="mt-3 text-[17px] sm:text-[18px] leading-relaxed text-[#6B5E52]">
-          {c.desc}
-        </p>
-        <div className="mt-4 inline-flex items-center gap-2 px-4 py-2 rounded-[14px] bg-[#FFFDF8] text-[14px] sm:text-[15px] font-semibold text-[#6B5E52]">
-          <span>今天已看 {Math.floor(dailyUsedSec / 60)} 分钟</span>
-          <span className="text-[#7E7163]">·</span>
-          <span>还能看 {remainMin} 分钟</span>
-        </div>
-        <Link href="/" className="k-btn k-btn-primary k-btn-lg k-btn-block mt-8">
+        <h1>{c.title}</h1>
+        <p>{c.desc}</p>
+        <Link href="/" className="v-rest-btn">
           {c.btn}
         </Link>
       </div>

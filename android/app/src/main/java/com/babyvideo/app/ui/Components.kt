@@ -66,9 +66,9 @@ fun PillButton(
 fun KidProgress(
     progress: Float,
     modifier: Modifier = Modifier,
-    track: Color = Color(0xFFF0E9DF),
+    track: Color = Color(0xFFEEE8DC),
     start: Color = BrandBlue,
-    end: Color = Color(0xFFF59E53),
+    end: Color = Color(0xFFE37F55),
     height: Dp = 12.dp,
 ) {
     val p = progress.coerceIn(0f, 1f)

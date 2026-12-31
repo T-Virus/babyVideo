@@ -58,7 +58,7 @@ export default function BirthdayView({ from }: { from: string }) {
   };
 
   return (
-    <main className="h-[100dvh] overflow-hidden bg-[#FFFCF6] text-[#51483F] flex items-center justify-center p-4 sm:p-6">
+    <main className="h-[100dvh] overflow-hidden bg-[#FFF9EF] text-[#31433D] flex items-center justify-center p-4 sm:p-6">
       <div className="kid-card kid-card-lg w-full max-w-lg px-6 py-7 sm:px-10 sm:py-9 animate-pop">
         <div className="flex items-center gap-3">
           {!onboarding && (
@@ -66,20 +66,20 @@ export default function BirthdayView({ from }: { from: string }) {
               ←
             </Link>
           )}
-          <div className="w-12 h-12 rounded-full bg-[#FFF1E0] flex items-center justify-center text-[26px] shrink-0">
+          <div className="w-12 h-12 rounded-full bg-[#FFE9DC] flex items-center justify-center text-[26px] shrink-0">
             👶
           </div>
           <div className="min-w-0">
-            <p className="text-[14px] font-semibold text-[#7E7163]">
+            <p className="text-[14px] font-semibold text-[#5F7068]">
               {onboarding ? "欢迎来到宝宝动画" : "家长中心"}
             </p>
-            <h1 className="text-[24px] sm:text-[28px] font-bold leading-tight text-[#51483F]">
+            <h1 className="text-[24px] sm:text-[28px] font-bold leading-tight text-[#31433D]">
               宝宝的生日
             </h1>
           </div>
         </div>
 
-        <p className="mt-4 text-[16px] sm:text-[18px] leading-relaxed text-[#6B5E52]">
+        <p className="mt-4 text-[16px] sm:text-[18px] leading-relaxed text-[#4F625B]">
           只需填写出生年月日，就能看到适合当前年龄的动画啦
         </p>
 
@@ -90,7 +90,7 @@ export default function BirthdayView({ from }: { from: string }) {
         </div>
 
         {err && (
-          <p className="mt-4 flex items-start gap-2 rounded-[16px] bg-[#FBEFEA] px-4 py-3 text-[15px] font-semibold text-[#B0483D]">
+          <p className="mt-4 flex items-start gap-2 rounded-[16px] bg-[#FCEEEA] px-4 py-3 text-[15px] font-semibold text-[#A8453C]">
             <span aria-hidden>⚠️</span>
             <span>{err}</span>
           </p>
@@ -107,7 +107,7 @@ export default function BirthdayView({ from }: { from: string }) {
         {!onboarding && (
           <Link
             href="/settings"
-            className="mt-4 block text-center text-[15px] font-semibold text-[#6B5E52] hover:text-[#A85710]"
+            className="mt-4 block text-center text-[15px] font-semibold text-[#4F625B] hover:text-[#9E4F2E]"
           >
             返回家长中心
           </Link>
@@ -130,12 +130,12 @@ function Picker({
 }) {
   return (
     <label className="flex flex-col items-center gap-2">
-      <span className="text-[15px] font-semibold text-[#6B5E52]">{label}</span>
+      <span className="text-[15px] font-semibold text-[#4F625B]">{label}</span>
       <div className="relative">
         <select
           value={value}
           onChange={(e) => onChange(Number(e.target.value))}
-          className="k-field appearance-none !min-h-[56px] !w-[92px] sm:!w-[108px] !px-3 !pr-8 text-center !text-[16px] font-semibold text-[#51483F] cursor-pointer"
+          className="k-field appearance-none !min-h-[56px] !w-[92px] sm:!w-[108px] !px-3 !pr-8 text-center !text-[16px] font-semibold text-[#31433D] cursor-pointer"
         >
           {options.map((o) => (
             <option key={o} value={o}>
@@ -143,7 +143,7 @@ function Picker({
             </option>
           ))}
         </select>
-        <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-[14px] text-[#A85710]">
+        <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-[14px] text-[#9E4F2E]">
           ▾
         </span>
       </div>

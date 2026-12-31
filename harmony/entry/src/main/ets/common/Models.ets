@@ -291,8 +291,8 @@ export function emptyCollection(): CollectionItem {
     orientation: 'landscape',
     cover: '',
     emoji: '🎬',
-    from: '#FFF4D6',
-    to: '#FFE4C4',
+    from: '#FFEFB9',
+    to: '#F8D5C4',
     source: '',
     playable: false
   };

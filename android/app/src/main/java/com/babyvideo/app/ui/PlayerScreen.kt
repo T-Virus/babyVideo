@@ -4,11 +4,8 @@ import android.app.Activity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -16,20 +13,15 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -72,17 +64,13 @@ import com.babyvideo.app.BabyViewModel
 import com.babyvideo.app.data.CollectionItem
 import com.babyvideo.app.data.Core
 import com.babyvideo.app.data.EpisodeItem
-import com.babyvideo.app.data.PLAYBACK_SPEEDS
 import com.babyvideo.app.data.PlaybackManifest
 import com.babyvideo.app.data.episodeRangeIndex
 import com.babyvideo.app.data.episodeRanges
 import com.babyvideo.app.data.fmtClock
-import com.babyvideo.app.data.fmtDuration
-import com.babyvideo.app.data.fmtMinutesCn
 import com.babyvideo.app.data.WatchProgress
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
-import kotlin.math.abs
 import kotlin.math.round
 import kotlin.math.roundToInt
 
@@ -117,14 +105,17 @@ fun PlayerScreen(
     val collection = episode?.let { vm.collectionOf(it.collectionId) }
 
     if (episode == null || collection == null) {
-        Box(Modifier.fillMaxSize().background(DarkStage), contentAlignment = Alignment.Center) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text("😶", fontSize = 48.sp)
-                Spacer(Modifier.height(12.dp))
-                Text("内容不存在或已被删除", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
-                Spacer(Modifier.height(18.dp))
-                PillButton("返回", modifier = Modifier.width(160.dp), onClick = onBack)
-            }
+        Box(
+            Modifier.fillMaxSize().background(BgColor).statusBarsPadding().navigationBarsPadding(),
+            contentAlignment = Alignment.Center
+        ) {
+            VEmptyState(
+                icon = "😕",
+                title = "找不到这一集",
+                desc = "可能已被删除或链接有误",
+                action = "返回首页",
+                onAction = onBack,
+            )
         }
         return
     }
@@ -153,7 +144,6 @@ fun PlayerScreen(
     val duration = episode.duration
 
     var showEpisodes by remember { mutableStateOf(false) }
-    var showMore by remember(episodeId) { mutableStateOf(false) }
     var manifest by remember(episodeId) { mutableStateOf<PlaybackManifest?>(null) }
     var qualityId by remember(episodeId) { mutableStateOf(vm.playerQuality) }
     var speed by remember(episodeId) { mutableStateOf(vm.playerSpeed) }
@@ -171,11 +161,8 @@ fun PlayerScreen(
     ) savedProgress.posSec.toFloat() else 0f
     var progressSec by remember(episodeId) { mutableStateOf(resumeSec) }
     var mediaDurationSec by remember(episodeId) { mutableStateOf(duration.toFloat()) }
-    var seeking by remember(episodeId) { mutableStateOf(false) }
-    val seekingState = rememberUpdatedState(seeking)
     var resumed by remember(episodeId) { mutableStateOf(false) }
     var completed by remember(episodeId) { mutableStateOf(false) }
-    var autoNext by remember(episodeId) { mutableStateOf(vm.watchProgress.autoNext) }
     var resumeHint by remember(episodeId) { mutableStateOf("") }
     var mediaReady by remember { mutableStateOf(false) }
     var mediaEnded by remember { mutableStateOf(false) }
@@ -200,8 +187,9 @@ fun PlayerScreen(
         } else null
     }
     val seekMax = if (real && mediaDurationSec > 0f) mediaDurationSec else duration.toFloat()
-    val canSeek = !showEmbed && (real || duration > 0)
     val siblings = vm.episodesOf(collection.id)
+    val sheetRanges = episodeRanges<EpisodeItem>(siblings) { it.no }
+    val sheetInitialRange = if (sheetRanges.isNotEmpty()) episodeRangeIndex(sheetRanges, episode.no) + 1 else 0
     val nextEp = vm.watchProgress.nextPlayable(siblings, episodeId)
     val prevEp = vm.watchProgress.prevPlayable(siblings, episodeId)
     val activeSrc = manifest?.urlFor(qualityId).takeIf { !it.isNullOrBlank() } ?: episode.file
@@ -281,8 +269,8 @@ fun PlayerScreen(
         onDispose { }
     }
 
-    LaunchedEffect(controlsVisible, showMore, showEpisodes) {
-        if (controlsVisible && !showMore && !showEpisodes) {
+    LaunchedEffect(controlsVisible, showEpisodes) {
+        if (controlsVisible && !showEpisodes) {
             delay(3000)
             controlsVisible = false
         }
@@ -412,7 +400,7 @@ fun PlayerScreen(
                 onEnd("daily")
             } else if (vm.onceLimitSec > 0 && vm.remainOnceSec <= 0) {
                 onEnd("rest")
-            } else if (autoNext && nextEp != null) {
+            } else if (vm.watchProgress.autoNext && nextEp != null) {
                 onSwitch(nextEp.id)
             } else {
                 onEnd("done")
@@ -434,10 +422,10 @@ fun PlayerScreen(
                 val delta = (posMs - lastPos) / 1000.0
                 lastPos = posMs
                 if (player.duration > 0) mediaDurationSec = player.duration / 1000f
-                if (!seekingState.value) progressSec = posMs / 1000f
+                progressSec = posMs / 1000f
                 val st = player.playbackState
                 val counting = (player.isPlaying && st == Player.STATE_READY) || st == Player.STATE_ENDED
-                if (!counting || seekingState.value) continue
+                if (!counting) continue
                 if (delta <= 0.0 || delta > 1.5) continue
                 acc += delta
                 val whole = acc.toInt()
@@ -537,29 +525,38 @@ fun PlayerScreen(
             when (val g = gate) {
                 is GateState.Checking -> CenterNote(loading = true, title = "正在确认今天能不能看…")
 
-                is GateState.Failed -> CenterNote(
-                    icon = "📡",
-                    title = "暂时无法连接服务端",
-                    subtitle = g.message,
+                is GateState.Failed -> Box(
+                    Modifier.fillMaxSize().background(BgColor),
+                    contentAlignment = Alignment.Center
                 ) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        PillButton("重试", modifier = Modifier.width(120.dp)) { gateAttempt += 1 }
-                        PillButton(
-                            "返回",
-                            modifier = Modifier.width(120.dp),
-                            background = Color.White.copy(alpha = 0.18f),
-                            onClick = onBack
+                    Column(
+                        Modifier.padding(horizontal = 20.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        VEmptyState(
+                            icon = "📡",
+                            title = "暂时无法连接服务端",
+                            desc = g.message,
                         )
+                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            VSmallButton("重试", onClick = { gateAttempt += 1 })
+                            VSmallButton("返回", onClick = onBack)
+                        }
                     }
                 }
 
                 is GateState.Blocked -> if (g.reason == "invisible") {
-                    CenterNote(
-                        icon = "🙈",
-                        title = "这个视频现在看不了哦",
-                        subtitle = "可能不在宝宝的年龄分区或节奏范围里",
+                    Box(
+                        Modifier.fillMaxSize().background(BgColor),
+                        contentAlignment = Alignment.Center
                     ) {
-                        PillButton("返回", modifier = Modifier.width(140.dp), onClick = onBack)
+                        VEmptyState(
+                            icon = "🔒",
+                            title = "这一集暂时不能看",
+                            desc = "换个适合宝宝的动画吧",
+                            action = "返回合集",
+                            onAction = onBack,
+                        )
                     }
                 } else {
                     CenterNote(
@@ -604,37 +601,55 @@ fun PlayerScreen(
             }
         }
         if (controlsVisible) {
-            // 顶部渐变悬浮栏：返回 + 标题；播放方向随设备手持方向自动感知，无需手动切换
+            // 顶部控制层：返回 + 当前故事（播放方向随设备手持方向自动感知，无需手动切换）
             Row(
                 Modifier
                     .align(Alignment.TopCenter)
                     .fillMaxWidth()
                     .background(Brush.verticalGradient(listOf(Color(0xCC000000), Color.Transparent)))
+                    .statusBarsPadding()
                     .padding(horizontal = 16.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                IconControl(PlayerIcon.Back, onClick = onBack)
-                Spacer(Modifier.width(12.dp))
-                Column(Modifier.weight(1f)) {
+                Box(
+                    Modifier
+                        .size(52.dp)
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(Color.White.copy(alpha = 0.15f))
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = onBack,
+                        ),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    PlayerIconGlyph(PlayerIcon.Back, color = Color.White, iconSize = 21.dp)
+                }
+                Column(
+                    Modifier.weight(1f).padding(horizontal = 6.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
                     Text(
                         collection.title,
-                        color = Color.White.copy(alpha = 0.65f),
+                        color = Color.White.copy(alpha = 0.68f),
                         fontSize = 12.sp,
-                        fontWeight = FontWeight.Medium,
+                        fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
+                    Spacer(Modifier.height(2.dp))
                     Text(
-                        "第 ${episode.no} 集",
+                        "第 ${episode.no} 集 · ${episode.title}",
                         color = Color.White,
-                        fontSize = 16.sp,
+                        fontSize = 15.sp,
                         fontWeight = FontWeight.Bold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
+                Spacer(Modifier.size(52.dp))
             }
-            // 底部渐变悬浮控制层：全宽细进度条 + 左右分布圆形图标按钮（与 Web / Harmony 统一）
+            // 底部控制层：宝宝只看到 播放/暂停（最大）· 上一集 · 下一集 · 进度条 · 选故事
             Box(
                 Modifier
                     .align(Alignment.BottomCenter)
@@ -644,75 +659,73 @@ fun PlayerScreen(
                             listOf(Color.Transparent, Color(0x99000000), Color(0xE6000000))
                         )
                     )
-                    .padding(horizontal = 16.dp, vertical = 14.dp)
+                    .navigationBarsPadding()
+                    .padding(horizontal = 22.dp)
+                    .padding(top = 14.dp, bottom = 20.dp)
             ) {
-                Column {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        if (canSeek) {
-                            val maxSec = seekMax.coerceAtLeast(1f)
-                            Slider(
-                                value = progressSec.coerceIn(0f, maxSec),
-                                onValueChange = { v ->
-                                    seeking = true
-                                    progressSec = v.coerceIn(0f, maxSec)
-                                },
-                                onValueChangeFinished = {
-                                    seeking = false
-                                    // 拖动过程中只更新展示值，松手后再真正跳转，避免高频 seek
-                                    exo?.seekTo((progressSec * 1000f).toLong())
-                                    saveProgress(progressSec.roundToInt(), seekMax.roundToInt())
-                                },
-                                valueRange = 0f..maxSec,
-                                colors = SliderDefaults.colors(
-                                    thumbColor = Color.White,
-                                    activeTrackColor = BrandBlue,
-                                    inactiveTrackColor = Color.White.copy(alpha = 0.28f),
-                                ),
-                                modifier = Modifier.weight(1f).height(28.dp),
-                            )
-                        } else {
-                            KidProgress(
-                                progress = if (duration > 0) progressSec / duration else 0f,
-                                modifier = Modifier.weight(1f),
-                                track = Color.White.copy(alpha = 0.28f),
-                                start = BrandBlue,
-                                end = BrandBlue,
-                                height = 4.dp,
-                            )
-                        }
-                    }
-                    Spacer(Modifier.height(6.dp))
-                    // 常用按钮固定 48×48，横竖屏均为「播放控制 | 分集与更多」两组，
-                    // 非常用功能（自动连播 / 清晰度 / 倍速 / 剩余时长）收进「更多」点选列表
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Row(
                         Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                        horizontalArrangement = Arrangement.Center,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            if (prevEp != null) {
-                                IconControl(PlayerIcon.Prev) { onSwitch(prevEp.id) }
-                                Spacer(Modifier.width(10.dp))
-                            }
-                            IconControl(
-                                icon = when {
-                                    real && mediaError != null -> PlayerIcon.Retry
-                                    playing -> PlayerIcon.Pause
-                                    else -> PlayerIcon.Play
-                                },
-                                highlighted = true,
-                                onClick = onToggle,
-                            )
-                            if (nextEp != null) {
-                                Spacer(Modifier.width(10.dp))
-                                IconControl(PlayerIcon.Next) { onSwitch(nextEp.id) }
-                            }
+                        if (prevEp != null) {
+                            RoundControl(PlayerIcon.Prev) { onSwitch(prevEp.id) }
+                            Spacer(Modifier.width(26.dp))
                         }
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            IconControl(PlayerIcon.Episodes) { showEpisodes = true }
-                            Spacer(Modifier.width(10.dp))
-                            IconControl(PlayerIcon.More) { showMore = true }
+                        MainControl(
+                            icon = when {
+                                real && mediaError != null -> PlayerIcon.Retry
+                                playing -> PlayerIcon.Pause
+                                else -> PlayerIcon.Play
+                            },
+                            onClick = onToggle,
+                        )
+                        if (nextEp != null) {
+                            Spacer(Modifier.width(26.dp))
+                            RoundControl(PlayerIcon.Next) { onSwitch(nextEp.id) }
                         }
+                    }
+                    Spacer(Modifier.height(18.dp))
+                    val totalSec = if (duration > 0) duration.toFloat() else seekMax
+                    KidProgress(
+                        progress = if (totalSec > 0f) progressSec / totalSec else 0f,
+                        modifier = Modifier.fillMaxWidth(),
+                        track = Color.White.copy(alpha = 0.26f),
+                        start = Color(0xFFF5C6A5),
+                        end = Color(0xFFF5C6A5),
+                        height = 6.dp,
+                    )
+                    Spacer(Modifier.height(7.dp))
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text(
+                            fmtClock(progressSec.roundToInt()),
+                            color = Color.White.copy(alpha = 0.72f),
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            fmtClock(totalSec.roundToInt()),
+                            color = Color.White.copy(alpha = 0.72f),
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                    Spacer(Modifier.height(12.dp))
+                    val pickShape = RoundedCornerShape(999.dp)
+                    Row(
+                        Modifier
+                            .height(56.dp)
+                            .clip(pickShape)
+                            .background(Color.White.copy(alpha = 0.10f))
+                            .border(1.dp, Color.White.copy(alpha = 0.28f), pickShape)
+                            .clickable { showEpisodes = true }
+                            .padding(horizontal = 24.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        PlayerIconGlyph(PlayerIcon.Episodes, color = Color.White, iconSize = 18.dp)
+                        Spacer(Modifier.width(8.dp))
+                        Text("选故事", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
                     }
                 }
             }
@@ -738,348 +751,74 @@ fun PlayerScreen(
                 }
             }
         }
-        if (showMore) {
-            PlaybackMoreSheet(
-                manifest = manifest,
-                qualityId = qualityId,
-                speed = speed,
-                autoNext = autoNext,
-                timeTip = "单次还能看 ${fmtMinutesCn(vm.remainOnceSec)} · 今日剩余 ${fmtMinutesCn(vm.remainDailySec)}",
-                onClose = {
-                    showMore = false
-                    controlsVisible = true
-                },
-                onAutoNext = {
-                    autoNext = !autoNext
-                    vm.watchProgress.autoNext = autoNext
-                },
-                onQuality = { id ->
-                    showMore = false
-                    controlsVisible = true
-                    if (id != qualityId) {
-                        qualitySwitch = true
-                        qualityId = id
-                        vm.selectPlayerQuality(id)
-                        saveProgress(progressSec.roundToInt(), seekMax.roundToInt())
-                        resumed = false
-                    }
-                },
-                onSpeed = { v ->
-                    showMore = false
-                    controlsVisible = true
-                    speed = v
-                    vm.selectPlayerSpeed(v)
-                },
-            )
-        }
         if (showEpisodes) {
-            EpisodeSheet(
+            KidEpisodeSheet(
                 vm = vm,
                 collection = collection,
-                currentId = episodeId,
-                onClose = { showEpisodes = false },
-                onPick = { eid ->
+                episodes = siblings,
+                currentEpisodeId = episodeId,
+                initialRange = sheetInitialRange,
+                onRangeChange = {},
+                onClose = {
                     showEpisodes = false
-                    if (eid != episodeId) onSwitch(eid)
+                    controlsVisible = true
+                },
+                onPick = { ep ->
+                    showEpisodes = false
+                    if (ep.id != episodeId) onSwitch(ep.id)
                 },
             )
         }
     }
 }
 
-/** 非常用功能合并点选列表：自动连播 / 清晰度 / 播放速度 / 观看时长 */
+/** 圆形控制按钮：60×60 圆角 22 的半透明方块（上一集 / 下一集） */
 @Composable
-private fun PlaybackMoreSheet(
-    manifest: PlaybackManifest?,
-    qualityId: String,
-    speed: Float,
-    autoNext: Boolean,
-    timeTip: String,
-    onClose: () -> Unit,
-    onAutoNext: () -> Unit,
-    onQuality: (String) -> Unit,
-    onSpeed: (Float) -> Unit,
-) {
-    val qualities = manifest?.sources?.flatMap { it.qualities } ?: emptyList()
-    val qualityLabel = qualities.firstOrNull { it.id == qualityId }?.label ?: "自动"
-    var expanded by remember { mutableStateOf("") }
-    Box(
-        Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.65f)).clickable { onClose() },
-        contentAlignment = Alignment.BottomCenter
-    ) {
-        Column(
-            Modifier.fillMaxWidth().widthIn(max = 720.dp)
-                .clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp))
-                .background(Color.White).clickable { }
-                .padding(horizontal = 18.dp, vertical = 16.dp)
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("播放设置", fontSize = 20.sp, color = InkColor, fontWeight = FontWeight.Bold)
-                Spacer(Modifier.weight(1f))
-                Box(
-                    Modifier.size(40.dp).clip(CircleShape).background(Color(0xFFFFF1E0))
-                        .clickable { onClose() },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text("✕", color = SubColor, fontSize = 16.sp, fontWeight = FontWeight.Bold)
-                }
-            }
-            Spacer(Modifier.height(8.dp))
-            MoreListRow(title = "自动连播", value = if (autoNext) "已开启" else "已关闭") { onAutoNext() }
-            MoreListRow(title = "清晰度", value = qualityLabel, active = expanded == "quality") {
-                expanded = if (expanded == "quality") "" else "quality"
-            }
-            if (expanded == "quality") {
-                Row(
-                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(bottom = 10.dp),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    (qualities.ifEmpty { listOf(com.babyvideo.app.data.PlaybackQuality("auto", "自动", 0, 0, "")) })
-                        .forEach { q ->
-                            val selected = q.id == qualityId
-                            Box(
-                                Modifier.defaultMinSize(minWidth = 76.dp, minHeight = 48.dp)
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .background(if (selected) BrandBlue else Color(0xFFFFF1E0))
-                                    .clickable { onQuality(q.id) }
-                                    .padding(horizontal = 14.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    q.label, fontSize = 16.sp, fontWeight = FontWeight.Bold,
-                                    color = if (selected) InkColor else BrandBlueDeep
-                                )
-                            }
-                        }
-                }
-            }
-            if (manifest?.supportsSpeed != false) {
-                MoreListRow(title = "播放速度", value = "${speed}x", active = expanded == "speed") {
-                    expanded = if (expanded == "speed") "" else "speed"
-                }
-                if (expanded == "speed") {
-                    Row(
-                        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(bottom = 10.dp),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        PLAYBACK_SPEEDS.forEach { v ->
-                            val selected = abs(speed - v.toFloat()) < 0.01f
-                            Box(
-                                Modifier.defaultMinSize(minWidth = 62.dp, minHeight = 48.dp)
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .background(if (selected) BrandBlue else Color(0xFFFFF1E0))
-                                    .clickable { onSpeed(v.toFloat()) }
-                                    .padding(horizontal = 12.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    "${v}x", fontSize = 16.sp, fontWeight = FontWeight.Bold,
-                                    color = if (selected) InkColor else BrandBlueDeep
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-            MoreListRow(title = "观看时长", value = timeTip, active = false) { onClose() }
-        }
-    }
-}
-
-@Composable
-private fun MoreListRow(
-    title: String,
-    value: String,
-    active: Boolean = false,
-    onClick: () -> Unit,
-) {
-    Row(
-        Modifier.fillMaxWidth().defaultMinSize(minHeight = 56.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .background(if (active) Color(0xFFF0F7FF) else Color.Transparent)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Text(
-            title,
-            fontSize = 16.sp,
-            fontWeight = FontWeight.SemiBold,
-            color = InkColor,
-            modifier = Modifier.weight(1f),
-        )
-        Text(
-            value,
-            fontSize = 14.sp,
-            fontWeight = FontWeight.Medium,
-            color = if (active) BrandBlue else MutedColor,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.widthIn(max = 190.dp),
-        )
-    }
-}
-
-@Composable
-private fun EpisodeSheet(
-    vm: BabyViewModel,
-    collection: CollectionItem,
-    currentId: String,
-    onClose: () -> Unit,
-    onPick: (String) -> Unit,
-) {
-    val eps = vm.episodesOf(collection.id)
-    val ranges = episodeRanges<EpisodeItem>(eps) { it.no }
-    val currentEp = eps.firstOrNull { it.id == currentId }
-    var activeRange by remember(collection.id) {
-        mutableStateOf(if (currentEp != null) episodeRangeIndex(ranges, currentEp.no) else 0)
-    }
-    val safeRange = activeRange.coerceIn(0, (ranges.size - 1).coerceAtLeast(0))
+private fun RoundControl(icon: PlayerIcon, onClick: () -> Unit) {
     Box(
         Modifier
-            .fillMaxSize()
-            .background(Color.Black.copy(alpha = 0.65f))
-            .clickable { onClose() },
-        contentAlignment = Alignment.BottomCenter
-    ) {
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .widthIn(max = 720.dp)
-                .clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
-                .background(Color.White)
-                .clickable {}
-                .padding(horizontal = 16.dp, vertical = 18.dp)
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
-                        Text("分集", fontSize = 20.sp, color = InkColor, fontWeight = FontWeight.Bold)
-                        Spacer(Modifier.weight(1f))
-                        Text("共 ${eps.size} 集", fontSize = 14.sp, color = SubColor, fontWeight = FontWeight.SemiBold)
-                    }
-                    Text(
-                        collection.title,
-                        fontSize = 14.sp, color = MutedColor, fontWeight = FontWeight.SemiBold,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp)
-                    )
-                }
-                Box(
-                    Modifier.size(48.dp).clip(CircleShape).background(Color(0xFFFFF1E0)).clickable { onClose() },
-                    contentAlignment = Alignment.Center
-                ) { Text("✕", color = SubColor, fontSize = 18.sp, fontWeight = FontWeight.Bold) }
-            }
-            Spacer(Modifier.height(12.dp))
-            if (eps.isEmpty()) {
-                Text("📼 这个合集还没有分集", color = SubColor, fontSize = 16.sp, modifier = Modifier.padding(vertical = 24.dp))
-            } else {
-                // 1~10、11~20…… 分段 Tab，与合集页统一
-                Row(
-                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(bottom = 12.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    ranges.forEachIndexed { idx, r ->
-                        val selected = idx == safeRange
-                        Box(
-                            Modifier
-                                .defaultMinSize(minWidth = 84.dp, minHeight = 48.dp)
-                                .clip(RoundedCornerShape(16.dp))
-                                .background(if (selected) BrandBlue else Color.White)
-                                .border(2.dp, if (selected) BrandBlue else Color(0xFFFFDFB8), RoundedCornerShape(16.dp))
-                                .clickable { activeRange = idx }
-                                .padding(horizontal = 18.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                r.label,
-                                fontSize = 16.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = if (selected) InkColor else BrandBlueDeep
-                            )
-                        }
-                    }
-                }
-                // 数字方块卡片：按可用宽度自适应列数，全尺寸适配不溢出
-                LazyVerticalGrid(
-                    columns = GridCells.Adaptive(minSize = 78.dp),
-                    modifier = Modifier.fillMaxWidth().height(300.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    items(ranges[safeRange].items, key = { it.id }) { e ->
-                        val canPlay = e.playable && e.file.isNotEmpty()
-                        val current = e.id == currentId
-                        Box(
-                            Modifier
-                                .aspectRatio(1f)
-                                .alpha(if (canPlay || current) 1f else 0.7f)
-                                .clip(RoundedCornerShape(20.dp))
-                                .background(
-                                    when {
-                                        current -> BrandBlue
-                                        canPlay -> BrandBlueSoft
-                                        else -> Color(0xFFFFF1E0)
-                                    }
-                                )
-                                .border(
-                                    2.dp,
-                                    when {
-                                        current -> BrandBlueDeep
-                                        canPlay -> Color(0xFFFFDFB8)
-                                        else -> LineColor
-                                    },
-                                    RoundedCornerShape(20.dp)
-                                )
-                                .clickable(enabled = canPlay && !current) { onPick(e.id) },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                "%02d".format(e.no),
-                                color = if (current) InkColor else if (canPlay) BrandBlueDeep else MutedColor,
-                                fontSize = 26.sp,
-                                fontWeight = FontWeight.ExtraBold
-                            )
-                            if (current) {
-                                Box(
-                                    Modifier.size(6.dp).clip(CircleShape).background(Color.White)
-                                        .align(Alignment.BottomCenter)
-                                        .offset(y = (-6).dp)
-                                )
-                            }
-                            if (!canPlay) {
-                                Text("🔒", fontSize = 10.sp, modifier = Modifier.align(Alignment.TopEnd).padding(4.dp))
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-/** 纯图标控制按钮：统一 48×48 圆形容器 + 24×24 矢量图标，无文字提示 */
-@Composable
-private fun IconControl(
-    icon: PlayerIcon,
-    modifier: Modifier = Modifier.size(48.dp),
-    highlighted: Boolean = false,
-    onClick: () -> Unit,
-) {
-    Box(
-        modifier
-            .clip(CircleShape)
-            .background(
-                if (highlighted) BrandBlue
-                else Color.White.copy(alpha = 0.16f)
-            )
+            .size(60.dp)
+            .clip(RoundedCornerShape(22.dp))
+            .background(Color.White.copy(alpha = 0.15f))
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
                 onClick = onClick,
             ),
-        contentAlignment = Alignment.Center
+        contentAlignment = Alignment.Center,
     ) {
-        PlayerIconGlyph(icon)
+        PlayerIconGlyph(icon, color = Color.White, iconSize = 24.dp)
+    }
+}
+
+/** 主播放按钮：78×78 圆角 28 珊瑚橙底配墨绿图标，底部硬阴影（与 Web .p-main 一致） */
+@Composable
+private fun MainControl(icon: PlayerIcon, onClick: () -> Unit) {
+    Column(
+        Modifier.clickable(
+            interactionSource = remember { MutableInteractionSource() },
+            indication = null,
+            onClick = onClick,
+        ),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Box(
+            Modifier
+                .size(78.dp)
+                .clip(RoundedCornerShape(28.dp))
+                .background(BrandBlue),
+            contentAlignment = Alignment.Center,
+        ) {
+            PlayerIconGlyph(icon, color = OnPrimary, iconSize = 34.dp)
+        }
+        Spacer(Modifier.height(5.dp))
+        Box(
+            Modifier
+                .width(62.dp)
+                .height(5.dp)
+                .clip(RoundedCornerShape(999.dp))
+                .background(Color(0xFFC87450))
+        )
     }
 }
 
@@ -1180,8 +919,8 @@ private fun SimStage(
     modifier: Modifier = Modifier,
     onToggle: () -> Unit,
 ) {
-    val from = parseColorSafe(pick(episode.from, collection.from), Color(0xFFFFF4D6))
-    val to = parseColorSafe(pick(episode.to, collection.to), Color(0xFFFFDFB8))
+    val from = parseColorSafe(pick(episode.from, collection.from), Color(0xFFFFEFB9))
+    val to = parseColorSafe(pick(episode.to, collection.to), Color(0xFFF6CFBB))
     val emoji = pick(episode.emoji, collection.emoji)
 
     Box(

@@ -19,8 +19,11 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.babyvideo.app.ui.BabyTheme
+import com.babyvideo.app.ui.CategoriesScreen
+import com.babyvideo.app.ui.CategoryScreen
 import com.babyvideo.app.ui.CollectionScreen
 import com.babyvideo.app.ui.EndScreen
+import com.babyvideo.app.ui.FavoritesScreen
 import com.babyvideo.app.ui.HomeScreen
 import com.babyvideo.app.ui.LoadingScreen
 import com.babyvideo.app.ui.PlayerScreen
@@ -30,6 +33,9 @@ import com.babyvideo.app.ui.UpdateDialog
 
 sealed interface Screen {
     data object Home : Screen
+    data object Categories : Screen
+    data class Category(val id: String) : Screen
+    data object Favorites : Screen
     data object Settings : Screen
     data class CollectionDetail(val id: String) : Screen
     data class Player(val episodeId: String) : Screen
@@ -49,6 +55,9 @@ class MainActivity : ComponentActivity() {
 }
 
 private fun backTarget(vm: BabyViewModel, s: Screen): Screen = when (s) {
+    is Screen.Categories -> Screen.Home
+    is Screen.Category -> Screen.Categories
+    is Screen.Favorites -> Screen.Home
     is Screen.Settings -> Screen.Home
     is Screen.CollectionDetail -> Screen.Home
     is Screen.Player ->
@@ -100,12 +109,38 @@ fun AppRoot(vm: BabyViewModel) {
                 is Screen.Home -> HomeScreen(
                     vm = vm,
                     onOpenSettings = { screen = Screen.Settings },
+                    onOpenCategories = { screen = Screen.Categories },
+                    onOpenFavorites = { screen = Screen.Favorites },
                     onOpenCollection = { id -> screen = Screen.CollectionDetail(id) },
                     onOpenPlayer = { id -> screen = Screen.Player(id) },
                     onEnd = { type -> screen = Screen.End(type) },
                 )
 
-                is Screen.Settings -> SettingsScreen(vm, onBack = { screen = Screen.Home })
+                is Screen.Categories -> CategoriesScreen(
+                    onBack = { screen = Screen.Home },
+                    onOpenCategory = { id -> screen = Screen.Category(id) },
+                )
+
+                is Screen.Category -> CategoryScreen(
+                    vm = vm,
+                    categoryId = s.id,
+                    onBack = { screen = Screen.Categories },
+                    onOpenCollection = { id -> screen = Screen.CollectionDetail(id) },
+                    onEnd = { type -> screen = Screen.End(type) },
+                )
+
+                is Screen.Favorites -> FavoritesScreen(
+                    vm = vm,
+                    onBack = { screen = Screen.Home },
+                    onOpenCollection = { id -> screen = Screen.CollectionDetail(id) },
+                    onEnd = { type -> screen = Screen.End(type) },
+                )
+
+                is Screen.Settings -> SettingsScreen(
+                    vm = vm,
+                    onBack = { screen = Screen.Home },
+                    onOpenCollection = { id -> screen = Screen.CollectionDetail(id) },
+                )
 
                 is Screen.CollectionDetail -> CollectionScreen(
                     vm = vm,

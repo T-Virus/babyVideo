@@ -141,8 +141,8 @@ export function ParentPinGate({
 
   if (!state) {
     return (
-      <div className="min-h-[100dvh] bg-[#FFFCF6] flex items-center justify-center">
-        <span className="k-spinner" style={{ borderTopColor: "#FFB879" }} />
+      <div className="min-h-[100dvh] bg-[#FFF9EF] flex items-center justify-center">
+        <span className="k-spinner" style={{ borderTopColor: "#F19C78" }} />
       </div>
     );
   }
@@ -159,7 +159,7 @@ export function ParentPinGate({
           <div className="mx-auto w-full max-w-3xl lg:max-w-4xl px-5 sm:px-6 lg:px-8 -mt-3 sm:-mt-4 pb-[max(2rem,env(safe-area-inset-bottom))]">
             <section className="kid-card mt-3 sm:mt-4 p-4 sm:p-5">
               <div className="flex items-center gap-3">
-                <span className="w-12 h-12 rounded-full bg-[#FFF1E0] flex items-center justify-center text-[22px] shrink-0">
+                <span className="w-12 h-12 rounded-full bg-[#FFE9DC] flex items-center justify-center text-[22px] shrink-0">
                   🔑
                 </span>
                 <div className="flex-1 min-w-0">
@@ -183,7 +183,7 @@ export function ParentPinGate({
               </div>
 
               {showChange && (
-                <div className="mt-4 space-y-3 border-t border-[#F0E9DF] pt-4">
+                <div className="mt-4 space-y-3 border-t border-[#EEE8DC] pt-4">
                   <input
                     type="password"
                     value={pin}
@@ -208,7 +208,7 @@ export function ParentPinGate({
                     autoComplete="new-password"
                     className="k-field w-full"
                   />
-                  {err && <p className="text-[14px] font-semibold text-[#B0483D]">⚠️ {err}</p>}
+                  {err && <p className="text-[14px] font-semibold text-[#A8453C]">⚠️ {err}</p>}
                   <button
                     onClick={change}
                     disabled={busy || !pin || !newPin || !confirmPin}
@@ -226,16 +226,16 @@ export function ParentPinGate({
   }
 
   return (
-    <main className="min-h-[100dvh] bg-[#FFFCF6] text-[#51483F] flex items-center justify-center p-5 sm:p-6">
+    <main className="min-h-[100dvh] bg-[#FFF9EF] text-[#31433D] flex items-center justify-center p-5 sm:p-6">
       <div className="kid-card kid-card-lg w-full max-w-md px-6 py-8 sm:px-9 sm:py-10 animate-pop">
         <div className="flex flex-col items-center text-center">
-          <span className="w-20 h-20 rounded-full bg-[#FFF1E0] flex items-center justify-center text-[36px]">
+          <span className="w-20 h-20 rounded-full bg-[#FFE9DC] flex items-center justify-center text-[36px]">
             🔒
           </span>
           <h1 className="mt-4 text-[24px] sm:text-[26px] font-bold">
             {needsSetup ? "设置家长中心访问密码" : "请输入访问密码"}
           </h1>
-          <p className="mt-2 text-[15px] font-semibold text-[#6B5E52] leading-relaxed">
+          <p className="mt-2 text-[15px] font-semibold text-[#4F625B] leading-relaxed">
             {needsSetup
               ? "设置 6~32 位访问密码，之后进入家长中心都需要输入；可随时在家长中心内修改"
               : "家长设置仅限大人进入，输入访问密码后才能查看与操作"}
@@ -243,7 +243,7 @@ export function ParentPinGate({
         </div>
 
         {err && (
-          <p className="mt-5 flex items-start gap-2 rounded-[16px] bg-[#FBEFEA] px-4 py-3 text-[14px] font-semibold text-[#B0483D]">
+          <p className="mt-5 flex items-start gap-2 rounded-[16px] bg-[#FCEEEA] px-4 py-3 text-[14px] font-semibold text-[#A8453C]">
             <span aria-hidden>⚠️</span>
             <span>{err}</span>
           </p>
@@ -252,7 +252,7 @@ export function ParentPinGate({
         {needsSetup ? (
           <div className="mt-6 space-y-4">
             <div>
-              <label className="block text-[14px] font-semibold text-[#6B5E52] mb-2">
+              <label className="block text-[14px] font-semibold text-[#4F625B] mb-2">
                 访问密码（6~32 位）
               </label>
               <input
@@ -266,7 +266,7 @@ export function ParentPinGate({
               />
             </div>
             <div>
-              <label className="block text-[14px] font-semibold text-[#6B5E52] mb-2">
+              <label className="block text-[14px] font-semibold text-[#4F625B] mb-2">
                 确认访问密码
               </label>
               <input
@@ -289,7 +289,7 @@ export function ParentPinGate({
           </div>
         ) : (
           <div className="mt-6">
-            <label className="block text-[14px] font-semibold text-[#6B5E52] mb-2">
+            <label className="block text-[14px] font-semibold text-[#4F625B] mb-2">
               访问密码
             </label>
             <input
@@ -315,15 +315,15 @@ export function ParentPinGate({
             </button>
             <button
               onClick={() => setShowRecover((v) => !v)}
-              className="mt-4 block w-full text-center text-[14px] font-semibold text-[#6B5E52] hover:text-[#A85710]"
+              className="mt-4 block w-full text-center text-[14px] font-semibold text-[#4F625B] hover:text-[#9E4F2E]"
             >
               {showRecover ? "取消重设" : "忘记密码？用后台授权密钥重设"}
             </button>
 
             {showRecover && (
-              <div className="mt-4 space-y-3 border-t border-[#F0E9DF] pt-4 text-left">
+              <div className="mt-4 space-y-3 border-t border-[#EEE8DC] pt-4 text-left">
                 <div>
-                  <label className="block text-[14px] font-semibold text-[#6B5E52] mb-2">
+                  <label className="block text-[14px] font-semibold text-[#4F625B] mb-2">
                     后台授权密钥
                   </label>
                   <input
@@ -363,7 +363,7 @@ export function ParentPinGate({
 
             <Link
               href="/"
-              className="mt-4 block text-center text-[14px] font-semibold text-[#7E7163] hover:text-[#A85710]"
+              className="mt-4 block text-center text-[14px] font-semibold text-[#5F7068] hover:text-[#9E4F2E]"
             >
               返回儿童端
             </Link>

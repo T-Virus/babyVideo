@@ -30,7 +30,7 @@ export function AdminGate({ children }: { children: ReactNode }) {
 
   if (!authenticated) {
     return (
-      <main className="min-h-[100dvh] bg-[#fdf7ef] flex items-center justify-center p-4">
+      <main className="min-h-[100dvh] bg-[#FFF9EF] flex items-center justify-center p-4">
         <div className="w-full max-w-md rounded-3xl bg-white p-7 shadow-sm">
           <div className="text-4xl text-center">🔑</div>
           <h1 className="mt-3 text-2xl font-extrabold text-center text-slate-800">

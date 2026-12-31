@@ -4,11 +4,11 @@ package com.babyvideo.app.data
 data class Category(val id: String, val name: String, val emoji: String, val colorHex: String)
 
 val CATEGORIES: List<Category> = listOf(
-    Category("habit", "习惯", "🧸", "#B44824"),
-    Category("emotion", "情绪", "😊", "#6654C7"),
-    Category("math", "数理", "🔢", "#A85710"),
-    Category("language", "语言", "🗣️", "#247A55"),
+    Category("habit", "习惯", "🧸", "#9E4F2E"),
+    Category("emotion", "情绪", "😊", "#5A4CA8"),
+    Category("math", "数理", "🔢", "#9E4F2E"),
+    Category("language", "语言", "🗣️", "#2F6B52"),
     Category("science", "科普", "🔬", "#A85710"),
-    Category("art", "艺术", "🎨", "#946300"),
-    Category("soothe", "安抚", "🌙", "#5B4BC4"),
+    Category("art", "艺术", "🎨", "#8F5518"),
+    Category("soothe", "安抚", "🌙", "#5A4CA8"),
 )

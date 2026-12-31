@@ -23,13 +23,11 @@ import {
   progressRevision, registerProgressSync, ResumeTarget
 } from '../common/WatchProgress';
 import {
-  getActiveCat,
   getActiveRange,
   getAdminToken,
   getParentToken,
   getServerBase,
   initPrefs,
-  setActiveCat,
   setActiveRange,
   setAdminToken,
   setParentToken,
@@ -37,6 +35,7 @@ import {
 } from '../common/Prefs';
 import { SetupView } from '../view/SetupView';
 import { HomeView } from '../view/HomeView';
+import { CategoriesView, CategoryView, FavoritesView } from '../view/BrowseView';
 import { CollectionView } from '../view/CollectionView';
 import { PlayerView } from '../view/PlayerView';
 import { SettingsView } from '../view/SettingsView';
@@ -45,7 +44,7 @@ import { UpdateView } from '../view/UpdateView';
 import { COLOR_BG, COLOR_PRIMARY, COLOR_PRIMARY_SOFT, COLOR_SUB } from '../common/Theme';
 
 // 单页容器：管理启动、页面切换、会话用量与设置同步
-// 页面：setup（首次/离线）| home | collection | player | settings | end
+// 页面：setup（首次/离线）| home | categories | category | favorites | collection | player | settings | end
 
 @Entry
 @Component
@@ -64,9 +63,9 @@ struct Index {
   @State remainDailySec: number = 0;
   @Watch('onPageChanged') @State page: string = 'home';
   @State collectionId: string = '';
+  @State categoryId: string = '';
   @State episodeId: string = '';
   @State endType: string = 'done';
-  @State activeCat: string = 'habit';
   @State activeRange: number = 0;
   @State favorites: string[] = [];
   @State progressRevision: number = 0;
@@ -141,7 +140,6 @@ struct Index {
     this.serverBase = getServerBase();
     this.adminToken = getAdminToken();
     this.parentToken = getParentToken();
-    this.activeCat = getActiveCat();
     registerProgressSync((): void => {
       this.progressRevision += 1;
       void this.syncProgress();
@@ -842,11 +840,64 @@ struct Index {
           },
           versionName: this.currentVersionName(),
           updateTip: this.updateTip,
+          collections: this.collections,
+          episodes: this.episodes,
+          onOpenCollection: (cid: string): void => {
+            this.openCollection(cid);
+          },
           onCheckUpdate: (): void => {
             void this.checkUpdate(true);
           },
           onBack: (): void => {
             this.page = 'home';
+          }
+        })
+      } else if (this.page === 'categories') {
+        CategoriesView({
+          onBack: (): void => {
+            this.page = 'home';
+          },
+          onOpenCategory: (id: string): void => {
+            this.categoryId = id;
+            this.page = 'category';
+          }
+        })
+      } else if (this.page === 'category') {
+        CategoryView({
+          serverBase: this.serverBase,
+          categoryId: this.categoryId,
+          collections: this.collections,
+          episodes: this.episodes,
+          settings: this.settings,
+          dailyLocked: this.dailyLocked,
+          onBack: (): void => {
+            this.page = 'categories';
+          },
+          onOpenCollection: (cid: string): void => {
+            this.openCollection(cid);
+          },
+          onEnd: (type: string): void => {
+            this.endType = type;
+            this.page = 'end';
+          }
+        })
+      } else if (this.page === 'favorites') {
+        FavoritesView({
+          serverBase: this.serverBase,
+          collections: this.collections,
+          episodes: this.episodes,
+          settings: this.settings,
+          favorites: this.favorites,
+          dailyLocked: this.dailyLocked,
+          onBack: (): void => {
+            this.page = 'home';
+          },
+          onOpenCollection: (cid: string): void => {
+            this.openCollection(cid);
+          },
+          onEnd: (type: string): void => {
+            this.endType = type;
+            this.page = 'end';
           }
         })
       } else if (this.page === 'collection') {
@@ -919,12 +970,13 @@ struct Index {
           dailyUsedSec: this.dailyUsedSec,
           dailyLocked: this.dailyLocked,
           remainDailySec: this.remainDailySec,
-          activeCat: this.activeCat,
           favorites: this.favorites,
           progressRevision: this.progressRevision,
-          onSelectCat: (id: string): void => {
-            this.activeCat = id;
-            setActiveCat(id);
+          onOpenCategories: (): void => {
+            this.page = 'categories';
+          },
+          onOpenFavorites: (): void => {
+            this.page = 'favorites';
           },
           onOpenPlayer: (eid: string): void => {
             this.openPlayer(eid);

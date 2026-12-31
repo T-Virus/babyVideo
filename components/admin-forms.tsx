@@ -32,12 +32,12 @@ const EMOJI_CHOICES = [
   "🚀", "🖍️", "🎵", "🌛", "📖", "🎬", "⭐", "🧸",
 ];
 const GRADIENT_PRESETS = [
-  { from: "#FFF4D6", to: "#FFE4C4" },
+  { from: "#FFF1CF", to: "#F8D5C4" },
   { from: "#ffe4f5", to: "#ffbee4" },
   { from: "#dff0ff", to: "#aad7ff" },
   { from: "#d9fbe9", to: "#a2efcc" },
   { from: "#ece4ff", to: "#d0bfff" },
-  { from: "#ffe6e6", to: "#ffc2c2" },
+  { from: "#FCEEEA", to: "#F2C9C2" },
   { from: "#e5e8ff", to: "#c3caff" },
   { from: "#e8f0ff", to: "#c9dcff" },
 ];

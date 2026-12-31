@@ -16,11 +16,10 @@ import {
 } from "@/lib/core";
 import { CleanEmbed } from "@/components/clean-embed";
 import { SourceVideo } from "@/components/source-video";
-import { Modal } from "@/components/modal";
+import { KidEpisodeSheet } from "@/components/kid-episode-sheet";
 import {
   IconBack,
   IconEpisodes,
-  IconMore,
   IconPause,
   IconPlay,
   IconNext,
@@ -30,7 +29,6 @@ import {
 import { playbackPlan } from "@/lib/playback-source";
 import {
   hasQuality,
-  PLAYBACK_SPEEDS,
   selectQualityUrl,
   type PlaybackManifest,
 } from "@/lib/playback-manifest";
@@ -42,15 +40,21 @@ import {
   isProgressCompleted,
   nextPlayableEpisode,
   saveWatchProgress,
-  setAutoNext,
-  setPlayerQuality,
-  setPlayerSpeed,
   syncWatchProgress,
   RESUME_MIN_SEC,
 } from "@/lib/watch-progress";
 
 // 同一会话内缓存每集播放清单，切清晰度/返回合集不重复拉取 master
 const manifestCache = new Map<string, PlaybackManifest>();
+
+/** 播放时间展示：mm:ss */
+function fmtClock(sec: number): string {
+  const s = Math.max(0, Math.floor(sec));
+  return `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(s % 60).padStart(
+    2,
+    "0"
+  )}`;
+}
 
 export default function PlayerPage() {
   const params = useParams<{ id: string }>();
@@ -81,7 +85,6 @@ export default function PlayerPage() {
   const [cssFs, setCssFs] = useState(true);
   const [controlsVisible, setControlsVisible] = useState(true);
   const [showEpisodes, setShowEpisodes] = useState(false);
-  const [sheetRange, setSheetRange] = useState(0);
   const [mediaDuration, setMediaDuration] = useState(0);
   const [mediaReady, setMediaReady] = useState(false);
   const [buffering, setBuffering] = useState(false);
@@ -95,9 +98,6 @@ export default function PlayerPage() {
   const [manifest, setManifest] = useState<PlaybackManifest | null>(null);
   const [qualityId, setQualityId] = useState("auto");
   const [speed, setSpeed] = useState(1);
-  const [showSettings, setShowSettings] = useState(false);
-  const [moreExpanded, setMoreExpanded] = useState<"quality" | "speed" | "">("");
-  const [seeking, setSeeking] = useState(false);
   const [resumeHint, setResumeHint] = useState("");
   const containerRef = useRef<HTMLDivElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
@@ -111,7 +111,7 @@ export default function PlayerPage() {
   const lastSaveRef = useRef(0);
   const hintTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const panelsOpenRef = useRef(false);
-  panelsOpenRef.current = showSettings || showEpisodes;
+  panelsOpenRef.current = showEpisodes;
 
   const isFullscreen = nativeFs || cssFs;
   // 与后台管理预览 / Android / HarmonyOS 共用同一套播放源与回退决策
@@ -132,8 +132,6 @@ export default function PlayerPage() {
   const currentIdx = orderedPlayable.findIndex((e) => e.id === episode?.id);
   const prevEp = currentIdx > 0 ? orderedPlayable[currentIdx - 1] : null;
   const activeSrc = selectQualityUrl(manifest, qualityId) || plan.src;
-  const qualities = manifest?.sources[0]?.qualities ?? [];
-  const canSeek = !externalEmbed && duration > 0;
 
   const showResumeHint = useCallback((text: string) => {
     setResumeHint(text);
@@ -315,7 +313,6 @@ export default function PlayerPage() {
     setBuffering(false);
     setMediaError(false);
     setEmbedFallback(false);
-    setShowSettings(false);
     setResumeHint("");
     // 平台内嵌需要一次点击才能带声音起播，初始显示播放按钮
     setPlaying(!(episode?.videoKind === "embed" && episode?.videoEmbed));
@@ -347,22 +344,6 @@ export default function PlayerPage() {
       if (!completedRef.current) persistProgress(secRef.current, duration);
     };
   }, [persistProgress, duration]);
-
-  // 拖动进度条：指针在进度条外松开也能可靠结束拖动（鼠标 / 触屏）
-  useEffect(() => {
-    if (!seeking) return;
-    const end = () => {
-      seekingRef.current = false;
-      setSeeking(false);
-      persistProgress(secRef.current, duration);
-    };
-    window.addEventListener("pointerup", end);
-    window.addEventListener("pointercancel", end);
-    return () => {
-      window.removeEventListener("pointerup", end);
-      window.removeEventListener("pointercancel", end);
-    };
-  }, [seeking, persistProgress, duration]);
 
   useEffect(
     () => () => {
@@ -493,32 +474,6 @@ export default function PlayerPage() {
     else enterFullscreen();
   }, [isFullscreen, enterFullscreen, exitFullscreen]);
 
-  const chooseQuality = useCallback(
-    (id: string) => {
-      if (id === qualityId) return;
-      // 记录当前位置，清单重载后由 onLoadedMetadata 接续
-      if (!completedRef.current && episode?.id) {
-        resumedRef.current = `${episode.id}:switch`;
-        persistProgress(secRef.current, duration);
-      }
-      setQualityId(id);
-      setPlayerQuality(id);
-      setShowSettings(false);
-      bumpControls();
-    },
-    [qualityId, episode?.id, persistProgress, duration, bumpControls]
-  );
-
-  const chooseSpeed = useCallback(
-    (v: number) => {
-      setSpeed(v);
-      setPlayerSpeed(v);
-      if (videoRef.current) videoRef.current.playbackRate = v;
-      bumpControls();
-    },
-    [bumpControls]
-  );
-
   // 进入播放页默认即全屏：原生全屏被浏览器策略拒绝时，保持沉浸铺满视口的 CSS 全屏
   const enteredFsRef = useRef(false);
   useEffect(() => {
@@ -648,13 +603,13 @@ export default function PlayerPage() {
 
   if (!episode || !collection) {
     return (
-      <main className="min-h-[100dvh] bg-[#FFFCF6] flex items-center justify-center p-5">
+      <main className="min-h-[100dvh] bg-[#FFF9EF] flex items-center justify-center p-5">
         <div className="kid-card kid-card-lg w-full max-w-sm px-6 py-10 text-center animate-pop">
-          <div className="mx-auto w-20 h-20 rounded-full bg-[#FFF1E0] flex items-center justify-center text-[38px]">
+          <div className="mx-auto w-20 h-20 rounded-full bg-[#FFE9DC] flex items-center justify-center text-[38px]">
             😕
           </div>
-          <p className="mt-4 text-[22px] font-bold text-[#51483F]">找不到这一集</p>
-          <p className="mt-2 text-[16px] text-[#6B5E52]">可能已被删除或链接有误</p>
+          <p className="mt-4 text-[22px] font-bold text-[#31433D]">找不到这一集</p>
+          <p className="mt-2 text-[16px] text-[#4F625B]">可能已被删除或链接有误</p>
           <Link href="/" className="k-btn k-btn-primary k-btn-block mt-6">
             返回首页
           </Link>
@@ -665,13 +620,13 @@ export default function PlayerPage() {
 
   if (gateResult === "NotVisible") {
     return (
-      <main className="min-h-[100dvh] bg-[#FFFCF6] flex items-center justify-center p-5">
+      <main className="min-h-[100dvh] bg-[#FFF9EF] flex items-center justify-center p-5">
         <div className="kid-card kid-card-lg w-full max-w-sm px-6 py-10 text-center animate-pop">
-          <div className="mx-auto w-20 h-20 rounded-full bg-[#FFF1E0] flex items-center justify-center text-[38px]">
+          <div className="mx-auto w-20 h-20 rounded-full bg-[#FFE9DC] flex items-center justify-center text-[38px]">
             🔒
           </div>
-          <h1 className="mt-4 text-[22px] font-bold text-[#51483F]">这一集暂时不能看</h1>
-          <p className="mt-2 text-[16px] text-[#6B5E52]">换个适合宝宝的动画吧</p>
+          <h1 className="mt-4 text-[22px] font-bold text-[#31433D]">这一集暂时不能看</h1>
+          <p className="mt-2 text-[16px] text-[#4F625B]">换个适合宝宝的动画吧</p>
           <Link
             href={`/collection/${collection.id}`}
             className="k-btn k-btn-primary k-btn-block mt-6"
@@ -810,13 +765,13 @@ export default function PlayerPage() {
                 <div className="absolute -right-10 -top-14 w-48 h-48 rounded-full bg-white/15" />
                 {playing && (
                   <>
-                    <span className="absolute top-[14%] left-[14%] text-3xl opacity-60 animate-breathe">
+                    <span className="absolute top-[14%] left-[14%] text-3xl opacity-60">
                       ✨
                     </span>
-                    <span className="absolute bottom-[16%] right-[16%] text-3xl opacity-60 animate-breathe">
+                    <span className="absolute bottom-[16%] right-[16%] text-3xl opacity-60">
                       ⭐
                     </span>
-                    <span className="absolute top-[20%] right-[22%] text-2xl opacity-50 animate-breathe">
+                    <span className="absolute top-[20%] right-[22%] text-2xl opacity-50">
                       ☁️
                     </span>
                   </>
@@ -825,7 +780,7 @@ export default function PlayerPage() {
                   <span
                     className={`${
                       isFullscreen ? "text-[22vmin]" : "text-7xl sm:text-9xl"
-                    } ${playing ? "animate-breathe" : "opacity-60"}`}
+                    } ${playing ? "" : "opacity-60"}`}
                   >
                     {spec.emoji}
                   </span>
@@ -869,9 +824,9 @@ export default function PlayerPage() {
         </button>
       </div>
 
-      {/* 顶部控制层：透明渐变悬浮，3 秒后自动隐藏 */}
+      {/* 顶部控制层：返回 + 当前故事，3 秒后随控件一起自动隐藏 */}
       <div
-        className="absolute top-0 left-0 right-0 z-20 h-[88px] px-4 flex items-center gap-3 bg-gradient-to-b from-black/80 via-black/35 to-transparent transition-opacity duration-300"
+        className="p-head"
         style={{
           opacity: showControls ? 1 : 0,
           pointerEvents: showControls ? "auto" : "none",
@@ -879,385 +834,111 @@ export default function PlayerPage() {
       >
         <Link
           href={`/collection/${collection.id}`}
-          className="k-icon-48 bg-white/15 hover:bg-white/25 backdrop-blur-sm text-white"
+          className="p-round p-head-btn"
           aria-label="返回合集"
         >
           <IconBack className="w-5 h-5" />
         </Link>
-        <div className="flex-1 min-w-0">
-          <div className="text-[12px] text-white/65 truncate font-medium">
-            {collection.title}
-          </div>
-          <h1 className="text-[16px] font-bold truncate text-white leading-tight mt-0.5">
-            第 {episode.no} 集
-          </h1>
+        <div className="p-title">
+          <small>{collection.title}</small>
+          <strong>第 {episode.no} 集 · {episode.title}</strong>
         </div>
+        <span aria-hidden style={{ width: 52, height: 52, flex: "0 0 52px" }} />
       </div>
 
-      {/* 底部控制层：全宽细进度条 + 左右分布统一 48×48 圆形图标按钮 */}
+      {/* 底部控制层：宝宝只看到 播放/暂停（最大）· 上一集 · 下一集 · 进度条 · 选集 */}
       <div
-        className="absolute bottom-0 left-0 right-0 z-20 px-4 pt-14 pb-[max(1rem,env(safe-area-inset-bottom))] bg-gradient-to-t from-black/90 via-black/55 to-transparent transition-opacity duration-300"
+        className="p-bottom"
         style={{
           opacity: showControls ? 1 : 0,
           pointerEvents: showControls ? "auto" : "none",
         }}
       >
-        {/* 纯图标进度条：全宽细轨，不展示时间数字，小朋友只需看进度 */}
-        <div className="w-full">
-          {canSeek ? (
-            <input
-              type="range"
-              min={0}
-              max={duration}
-              step={1}
-              value={Math.min(sec, duration)}
-              aria-label="拖动播放进度"
-              className="k-seek w-full"
-              style={{ "--seek-pct": `${pct}%` } as React.CSSProperties}
-              onPointerDown={(e) => {
-                seekingRef.current = true;
-                setSeeking(true);
-                try {
-                  // 捕获指针，保证拖出进度条外松开时事件仍回到输入框
-                  e.currentTarget.setPointerCapture(e.pointerId);
-                } catch {
-                  /* 不支持指针捕获时由 window 监听兜底 */
-                }
-                bumpControls();
-              }}
-              onBlur={() => {
-                seekingRef.current = false;
-                setSeeking(false);
-              }}
-              onChange={(e) => {
-                const target = Math.max(0, Math.min(duration, Number(e.target.value)));
-                secRef.current = target;
-                lastPosRef.current = target;
-                setSec(target);
-                const v = videoRef.current;
-                if (nativeSource && v) {
-                  try {
-                    v.currentTime = target;
-                  } catch {
-                    /* ignore */
-                  }
-                }
-                persistProgress(target, duration);
-                bumpControls();
-              }}
-            />
-          ) : (
-            <div className="h-1 rounded-full bg-white/25 overflow-hidden my-3">
-              <div
-                className="h-full bg-[#FFB879] rounded-full transition-all"
-                style={{ width: `${pct}%` }}
-              />
-            </div>
-          )}
+        <div className="p-controls">
+          <button
+            type="button"
+            disabled={!prevEp}
+            onClick={() => prevEp && router.push(`/player/${prevEp.id}`)}
+            className="p-round"
+            aria-label={prevEp ? "上一集" : "已经是第一集"}
+          >
+            <IconPrev className="w-6 h-6" />
+          </button>
+          <button
+            type="button"
+            onClick={togglePlay}
+            className="p-main"
+            aria-label={
+              mediaError ? "重试播放" : playing ? "暂停" : "播放"
+            }
+          >
+            {mediaError ? (
+              <IconRetry className="w-8 h-8" />
+            ) : playing ? (
+              <IconPause className="w-8 h-8" />
+            ) : (
+              <IconPlay className="w-9 h-9 ml-1" />
+            )}
+          </button>
+          <button
+            type="button"
+            disabled={!nextEp}
+            onClick={() => nextEp && router.push(`/player/${nextEp.id}`)}
+            className="p-round"
+            aria-label={nextEp ? "下一集" : "已经是最后一集"}
+          >
+            <IconNext className="w-6 h-6" />
+          </button>
         </div>
 
-        {/* 常用按钮固定 48×48，横竖屏均为「播放控制 | 分集与更多」两组，非常用功能收进「更多」点选列表 */}
-        <div className="flex items-center justify-between gap-2 mt-1.5">
-          <div className="flex items-center gap-2.5">
-            {prevEp && (
-              <button
-                onClick={() => router.push(`/player/${prevEp.id}`)}
-                className="k-icon-48 bg-white/15 hover:bg-white/25 backdrop-blur-sm text-white"
-                aria-label="上一集"
-              >
-                <IconPrev className="w-5 h-5" />
-              </button>
-            )}
-            <button
-              onClick={togglePlay}
-              className="k-icon-48 bg-[#FFB879] hover:bg-[#F7A455] text-[#51483F] shadow-[0_6px_20px_rgba(255,150,60,0.4)]"
-              aria-label={mediaError ? "重试播放" : playing ? "暂停" : "继续播放"}
-            >
-              {mediaError ? <IconRetry className="w-5 h-5" /> : playing ? <IconPause className="w-5 h-5" /> : <IconPlay className="w-5 h-5 ml-0.5" />}
-            </button>
-            {nextEp && (
-              <button
-                onClick={() => router.push(`/player/${nextEp.id}`)}
-                className="k-icon-48 bg-white/15 hover:bg-white/25 backdrop-blur-sm text-white"
-                aria-label="下一集"
-              >
-                <IconNext className="w-5 h-5" />
-              </button>
-            )}
-          </div>
-          <div className="flex items-center gap-2.5">
-            <button
-              onClick={() => {
-                setSheetRange(
-                  episode ? episodeRangeIndexOfNo(sheetRanges, episode.no) : 0
-                );
-                setShowEpisodes(true);
-              }}
-              className="k-icon-48 bg-white/15 hover:bg-white/25 backdrop-blur-sm text-white"
-              aria-label="分集"
-            >
-              <IconEpisodes className="w-5 h-5" />
-            </button>
-            <button
-              onClick={() => {
-                setShowSettings((v) => !v);
-                setMoreExpanded("");
-                bumpControls();
-              }}
-              className="k-icon-48 bg-white/15 hover:bg-white/25 backdrop-blur-sm text-white"
-              aria-label="更多播放设置"
-              aria-expanded={showSettings}
-            >
-              <IconMore className="w-5 h-5" />
-            </button>
-          </div>
+        <div
+          className="p-progress"
+          role="progressbar"
+          aria-label="播放进度"
+          aria-valuemin={0}
+          aria-valuemax={duration > 0 ? duration : 0}
+          aria-valuenow={Math.min(sec, duration)}
+          aria-valuetext={`${fmtClock(sec)} / ${fmtClock(duration)}`}
+        >
+          <i style={{ width: `${pct}%` }} />
         </div>
+        <div className="p-time">
+          <span>{fmtClock(sec)}</span>
+          <span>{fmtClock(duration)}</span>
+        </div>
+
+        <button
+          type="button"
+          className="p-pick"
+          onClick={() => {
+            bumpControls();
+            setShowEpisodes(true);
+          }}
+          aria-label={`选集，共 ${eps.length} 集`}
+        >
+          <IconEpisodes className="w-[18px] h-[18px]" />
+          选故事
+        </button>
       </div>
 
-      {/* 非常用功能合并点选列表：自动连播 / 清晰度 / 播放速度 / 观看时长 / 全屏 */}
-      {showSettings && showControls && (
-        <div
-          className="absolute right-4 bottom-28 z-30 w-[min(300px,calc(100vw-32px))] rounded-[20px] bg-black/85 backdrop-blur-md border border-white/15 p-3 text-white shadow-[0_12px_32px_rgba(0,0,0,0.45)]"
-          onClick={(e) => e.stopPropagation()}
-        >
-          <div className="flex items-center justify-between px-2 pb-2">
-            <span className="text-[16px] font-bold">播放设置</span>
-            <button
-              onClick={() => {
-                setShowSettings(false);
-                setMoreExpanded("");
-                bumpControls();
-              }}
-              className="w-8 h-8 rounded-full bg-white/15 hover:bg-white/25 text-[14px] font-bold"
-              aria-label="关闭更多设置"
-            >
-              ✕
-            </button>
-          </div>
-          <button
-            onClick={() => {
-              const v = !autoNext;
-              setAutoNextState(v);
-              setAutoNext(v);
-              bumpControls();
-            }}
-            className="w-full min-h-[48px] px-3 rounded-[12px] flex items-center justify-between gap-3 text-left hover:bg-white/10"
-            aria-pressed={autoNext}
-          >
-            <span className="text-[15px] font-semibold">自动连播</span>
-            <span className="text-[13px] font-medium text-[#FFC990]">
-              {autoNext ? "已开启" : "已关闭"}
-            </span>
-          </button>
-          <button
-            onClick={() => setMoreExpanded((v) => (v === "quality" ? "" : "quality"))}
-            className="w-full min-h-[48px] px-3 rounded-[12px] flex items-center justify-between gap-3 text-left hover:bg-white/10"
-            aria-expanded={moreExpanded === "quality"}
-          >
-            <span className="text-[15px] font-semibold">清晰度</span>
-            <span className="text-[13px] font-medium text-white/60">
-              {qualities.find((q) => q.id === qualityId)?.label ?? "自动"}
-            </span>
-          </button>
-          {moreExpanded === "quality" && (
-            <div className="flex flex-wrap gap-2 px-2 pb-2">
-              {qualities.length > 0 ? (
-                qualities.map((q) => (
-                  <button
-                    key={q.id}
-                    onClick={() => chooseQuality(q.id)}
-                    className={`px-3 h-9 rounded-[12px] text-[14px] font-semibold transition-colors ${
-                      qualityId === q.id
-                        ? "bg-[#FFB879] text-[#51483F]"
-                        : "bg-white/15 text-white/85 hover:bg-white/25"
-                    }`}
-                    aria-pressed={qualityId === q.id}
-                  >
-                    {q.label}
-                  </button>
-                ))
-              ) : (
-                <span className="text-[14px] text-white/70">自动</span>
-              )}
-            </div>
-          )}
-          {manifest?.supportsSpeed !== false && (
-            <>
-              <button
-                onClick={() => setMoreExpanded((v) => (v === "speed" ? "" : "speed"))}
-                className="w-full min-h-[48px] px-3 rounded-[12px] flex items-center justify-between gap-3 text-left hover:bg-white/10"
-                aria-expanded={moreExpanded === "speed"}
-              >
-                <span className="text-[15px] font-semibold">播放速度</span>
-                <span className="text-[13px] font-medium text-white/60">{speed}x</span>
-              </button>
-              {moreExpanded === "speed" && (
-                <div className="flex flex-wrap gap-2 px-2 pb-2">
-                  {PLAYBACK_SPEEDS.map((v) => (
-                    <button
-                      key={v}
-                      onClick={() => chooseSpeed(v)}
-                      className={`px-3 h-9 rounded-[12px] text-[14px] font-semibold transition-colors ${
-                        speed === v
-                          ? "bg-[#FFB879] text-[#51483F]"
-                          : "bg-white/15 text-white/85 hover:bg-white/25"
-                      }`}
-                      aria-pressed={speed === v}
-                    >
-                      {v}x
-                    </button>
-                  ))}
-                </div>
-              )}
-            </>
-          )}
-          <button
-            onClick={() =>
-              showResumeHint(
-                `单次还能看 ${Math.ceil(remainOnceSec / 60)} 分钟\n今日剩余 ${Math.ceil(remainDailySec / 60)} 分钟`
-              )
-            }
-            className="w-full min-h-[48px] px-3 rounded-[12px] flex items-center justify-between gap-3 text-left hover:bg-white/10"
-          >
-            <span className="text-[15px] font-semibold">观看时长</span>
-            <span className="text-[13px] font-medium text-white/60">
-              单次 {Math.ceil(remainOnceSec / 60)} 分 · 今日 {Math.ceil(remainDailySec / 60)} 分
-            </span>
-          </button>
-          <button
-            onClick={toggleFullscreen}
-            className="w-full min-h-[48px] px-3 rounded-[12px] flex items-center justify-between gap-3 text-left hover:bg-white/10"
-          >
-            <span className="text-[15px] font-semibold">全屏播放</span>
-            <span className="text-[13px] font-medium text-[#FFC990]">
-              {isFullscreen ? "退出全屏" : "进入全屏"}
-            </span>
-          </button>
-        </div>
-      )}
+      {resumeHint && <div className="p-toast">{resumeHint}</div>}
 
-      {resumeHint && (
-        <div className="pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 z-30 px-5 py-3 rounded-[18px] bg-black/75 text-white text-[15px] font-semibold shadow-lg text-center whitespace-pre-line leading-relaxed">
-          {resumeHint}
-        </div>
-      )}
-
-      {/* 选集弹出框：统一弹窗封装，仅按钮关闭 */}
-      {showEpisodes && (
-        <Modal
-          size="xl"
-          align="bottom"
-          zIndex={60}
-          backdrop="bg-black/65 backdrop-blur-[2px]"
-          textClassName="text-[#51483F]"
-          panelClassName="rounded-t-[28px] sm:rounded-[28px] max-h-[85dvh] shadow-[0_16px_40px_rgba(90,75,55,0.16)]"
-          contentClassName="flex flex-col flex-1 min-h-0 overflow-hidden"
-          hideHeader
-          ariaLabel="分集"
-          onClose={() => setShowEpisodes(false)}
-        >
-            {/* 顶部拖动条（窄屏） */}
-            <div className="sm:hidden pt-2.5 pb-1 flex justify-center shrink-0">
-              <span className="w-12 h-1.5 rounded-full bg-[#F0E9DF]" />
-            </div>
-
-            {/* 固定标题栏：分集 + 总集数，关闭按钮统一 48×48 */}
-            <div className="shrink-0 px-4 sm:px-6 py-3.5 flex items-center gap-3">
-              <div className="flex-1 min-w-0 flex items-baseline justify-between gap-2">
-                <h3 className="text-[20px] font-bold text-[#51483F] leading-tight">分集</h3>
-                <span className="text-[14px] text-[#6B5E52] font-semibold">
-                  共 {eps.length} 集
-                </span>
-              </div>
-              <button
-                onClick={() => setShowEpisodes(false)}
-                className="k-icon-48 bg-[#FFF1E0] text-[#6B5E52] hover:bg-[#FFF1E0] text-lg"
-                aria-label="关闭分集"
-              >
-                ✕
-              </button>
-            </div>
-            <div className="shrink-0 px-4 sm:px-6 pb-2 text-[14px] text-[#7E7163] font-semibold truncate">
-              {collection.title}
-            </div>
-
-            {/* 1~10、11~20…… 分段 Tab + 当前段数字方块，与合集页统一 */}
-            {eps.length > 0 && (
-              <div className="shrink-0 px-4 sm:px-6 pb-2">
-                <div className="kid-ep-tabs">
-                  {sheetRanges.map((r, idx) => (
-                    <button
-                      key={r.label}
-                      type="button"
-                      onClick={() => setSheetRange(idx)}
-                      aria-pressed={idx === sheetRange}
-                      className={`kid-ep-tab ${
-                        idx === sheetRange
-                          ? "bg-[#FFB879] text-[#51483F] shadow-[0_6px_16px_rgba(255,150,60,0.35)]"
-                          : "bg-white text-[#A85710] border-[#FFDFB8] shadow-[0_2px_10px_rgba(90,75,55,0.06)] hover:bg-[#FFF1E0]"
-                      }`}
-                    >
-                      {r.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            )}
-            <div className="flex-1 overflow-y-auto no-scrollbar px-4 sm:px-6 py-3 pb-[max(1rem,env(safe-area-inset-bottom))]">
-              {eps.length > 0 ? (
-                <div className="kid-ep-grid">
-                  {(sheetRanges[Math.min(sheetRange, Math.max(0, sheetRanges.length - 1))]?.items ?? []).map((e) => {
-                    const canPlay = Boolean(e.file && e.playable);
-                    const current = e.id === episode.id;
-                    return (
-                      <button
-                        key={e.id}
-                        disabled={!canPlay}
-                        onClick={() => {
-                          setShowEpisodes(false);
-                          if (!canPlay || current) return;
-                          router.push(`/player/${e.id}`);
-                        }}
-                        aria-label={`第 ${e.no} 集${current ? "，播放中" : ""}`}
-                        aria-current={current ? "true" : undefined}
-                        className={`kid-ep-cell ${
-                          current
-                            ? "bg-[#FFB879] text-[#51483F] border-[#F09A4A] shadow-[0_6px_16px_rgba(255,150,60,0.4)]"
-                            : canPlay
-                            ? "bg-[#FFF1E0] text-[#A85710] border-[#FFDFB8] hover:bg-[#FFE3C8]"
-                            : "bg-[#FFF1E0] text-[#7E7163] border-[#EDE4D8] opacity-70 cursor-not-allowed"
-                        }`}
-                      >
-                        <span className="kid-ep-no">{String(e.no).padStart(2, "0")}</span>
-                        {current && (
-                          <span className="absolute bottom-1.5 w-1.5 h-1.5 rounded-full bg-[#51483F] animate-breathe" />
-                        )}
-                        {!canPlay && (
-                          <span className="absolute top-1 right-1 text-[10px] leading-none">🔒</span>
-                        )}
-                      </button>
-                    );
-                  })}
-                </div>
-              ) : (
-                <div className="text-center py-10">
-                  <div className="mx-auto w-20 h-20 rounded-full bg-[#FFF1E0] flex items-center justify-center text-[36px]">
-                    📼
-                  </div>
-                  <p className="mt-4 text-[18px] font-semibold text-[#51483F]">
-                    这个合集还没有分集
-                  </p>
-                  <p className="mt-1 text-[15px] text-[#6B5E52]">
-                    请前往管理后台添加分集并绑定本地视频
-                  </p>
-                </div>
-              )}
-              <p className="text-center text-[14px] text-[#7E7163] mt-4 font-semibold">
-                点击数字立即切换 · {autoNext ? "播完自动下一集" : "自动下一集已关闭"}
-              </p>
-            </div>
-        </Modal>
-      )}
+      {/* 选集抽屉：与合集详情共用同一套图像小卡片面板 */}
+      <KidEpisodeSheet
+        open={showEpisodes && Boolean(collection)}
+        onClose={() => setShowEpisodes(false)}
+        collection={collection}
+        episodes={eps}
+        currentEpisodeId={episode.id}
+        initialRange={
+          sheetRanges.length > 0
+            ? episodeRangeIndexOfNo(sheetRanges, episode.no) + 1
+            : 0
+        }
+        onPick={(picked) => {
+          if (picked.id !== episode.id) router.push(`/player/${picked.id}`);
+        }}
+      />
     </div>
   );
 }

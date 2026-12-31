@@ -56,8 +56,8 @@ export struct SetupView {
   @Builder
   Banner(text: string) {
     Text(text)
-      .fontSize(15).fontWeight(600).fontColor('#B0483D').lineHeight(22)
-      .width('100%').padding(14).backgroundColor('#FBEFEA').borderRadius(18).margin({ top: 14 })
+      .fontSize(15).fontWeight(600).fontColor('#A8453C').lineHeight(22)
+      .width('100%').padding(14).backgroundColor('#FCEEEA').borderRadius(18).margin({ top: 14 })
   }
 
   @Builder

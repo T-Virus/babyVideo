@@ -235,15 +235,15 @@ export function fmtDuration(sec: number): string {
 
 export function zoneColor(zone: string): string {
   if (zone === '启蒙') {
-    return '#247A55';
+    return '#2F6B52';
   }
   if (zone === '探索') {
-    return '#2F7BA8';
+    return '#2E6E8E';
   }
   if (zone === '成长') {
-    return '#B45309';
+    return '#8F5518';
   }
-  return '#5B4BC4';
+  return '#5A4CA8';
 }
 
 /** 选集分段：每 10 集一组，标签按真实集号生成（1~10、11~20……），三端统一 */

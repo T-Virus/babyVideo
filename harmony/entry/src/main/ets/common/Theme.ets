@@ -1,24 +1,35 @@
 // ============================================================
-// 2～5 岁婴幼儿视频 APP 统一设计规范 V2.0——鸿蒙端设计令牌
-// Premium Kids Entertainment：暖奶油底 #FFFCF6 · 蜜橙主色 #FFB879 · 暖棕文字 #51483F
-// 正文/弱化文字 ≥4.5:1，主按钮墨棕字 5.27:1，深橙底白字 3.90:1（UI 组件 ≥3:1）
+// 2～5 岁婴幼儿视频 APP 统一设计规范 V2.0——鸿蒙端设计令牌（极简版）
+// 奶油白底 #FFF9EF · 深灰绿字 #31433D · 柔和珊瑚橙主色 #F19C78
+// 主按钮：珊瑚橙底配墨绿字（4.88:1）；正文 #31433D on #FFF9EF 10.02:1
 // 与 Web app/globals.css、Android ui/Theme.kt 一一对应
 // ============================================================
 
 // 中性底色
-export const COLOR_BG: string = '#FFFCF6';
+export const COLOR_BG: string = '#FFF9EF';
 export const COLOR_CARD: string = '#FFFFFF';
 export const COLOR_FIELD: string = '#FFFDF8';
-export const COLOR_LINE: string = '#F0E9DF';
-export const COLOR_INK: string = '#51483F';     // on COLOR_BG 8.73:1
-export const COLOR_SUB: string = '#6B5E52';     // on COLOR_BG 6.12:1
-export const COLOR_MUTED: string = '#7E7163';   // on COLOR_BG 4.63:1（规范 #968B80 仅装饰用）
+export const COLOR_LINE: string = '#EEE8DC';
+export const COLOR_INK: string = '#31433D';     // on COLOR_BG 10.02:1
+export const COLOR_SUB: string = '#4F625B';     // on COLOR_BG 6.21:1
+export const COLOR_MUTED: string = '#5F7068';   // on COLOR_BG 5.01:1
 
-// 主色：蜜橙。浅橙底配墨棕字 5.27:1；深橙底配白字 3.90:1（UI 组件 ≥3:1）
-export const COLOR_PRIMARY: string = '#FFB879';
-export const COLOR_PRIMARY_DEEP: string = '#A85710';
-export const COLOR_PRIMARY_STRONG: string = '#C9660F';
-export const COLOR_PRIMARY_SOFT: string = '#FFF1E0';
+// 主色：柔和珊瑚橙。橙底配墨绿字 4.88:1；深橙字承载浅珊瑚底文案 4.97:1
+export const COLOR_PRIMARY: string = '#F19C78';
+export const COLOR_PRIMARY_HOVER: string = '#E88B63';
+export const COLOR_PRIMARY_DEEP: string = '#9E4F2E';
+export const COLOR_PRIMARY_STRONG: string = '#E88B63';
+export const COLOR_PRIMARY_SOFT: string = '#FFE9DC';
+export const COLOR_PRIMARY_BORDER: string = '#F6CFBB';
+export const COLOR_ON_PRIMARY: string = '#263832';
+
+// 辅助浅底（大卡片图标 / 分区色块）
+export const COLOR_MINT_SOFT: string = '#DCEFE4';
+export const COLOR_BLUE_SOFT: string = '#DCECF7';
+export const COLOR_YELLOW_SOFT: string = '#FFEFB9';
+export const COLOR_LILAC_SOFT: string = '#E9E1F7';
+export const COLOR_PINK_SOFT: string = '#F8E0E5';
+export const COLOR_HINT_BG: string = '#F1F5E9';
 
 // 装饰辅助色（仅作进度/图形，不承载小字白字）
 export const COLOR_YELLOW: string = '#FFC93C';
@@ -27,25 +38,25 @@ export const COLOR_CORAL: string = '#FF8A65';
 export const COLOR_PURPLE: string = '#C9A6EE';
 
 // 语义状态色：文字与浅底配对均 ≥4.5:1
-export const COLOR_SUCCESS: string = '#4F7A2E';
-export const COLOR_SUCCESS_SOFT: string = '#EEF6E3';
-export const COLOR_WARN: string = '#9A5B00';
-export const COLOR_WARN_SOFT: string = '#FFF4E0';
-export const COLOR_ERROR: string = '#B0483D';
-export const COLOR_ERROR_SOFT: string = '#FBEFEA';
+export const COLOR_SUCCESS: string = '#3F6B4D';
+export const COLOR_SUCCESS_SOFT: string = '#E4F1E3';
+export const COLOR_WARN: string = '#7A5716';
+export const COLOR_WARN_SOFT: string = '#FFF1CF';
+export const COLOR_ERROR: string = '#A8453C';
+export const COLOR_ERROR_SOFT: string = '#FCEEEA';
 
 // 图标圆浅底
-export const COLOR_ICON_CREAM: string = '#FFF4D6';
-export const COLOR_ICON_MINT: string = '#EEF6E3';
-export const COLOR_ICON_PEACH: string = '#FFF0E9';
-export const COLOR_ICON_LOCK: string = '#FFF4E5';
+export const COLOR_ICON_CREAM: string = '#FFEFB9';
+export const COLOR_ICON_MINT: string = '#DCEFE4';
+export const COLOR_ICON_PEACH: string = '#F8E0E5';
+export const COLOR_ICON_LOCK: string = '#FFE9DC';
 
 // 年龄分区色
-export const COLOR_ZONE_ENLIGHTEN: string = '#247A55';
-export const COLOR_ZONE_EXPLORE: string = '#2F7BA8';
-export const COLOR_ZONE_ADVANCE: string = '#5B4BC4';
-export const COLOR_ZONE_GROW: string = '#B45309';
+export const COLOR_ZONE_ENLIGHTEN: string = '#2F6B52';
+export const COLOR_ZONE_EXPLORE: string = '#2E6E8E';
+export const COLOR_ZONE_ADVANCE: string = '#5A4CA8';
+export const COLOR_ZONE_GROW: string = '#8F5518';
 
 export const COLOR_DARK_STAGE: string = '#141A21';
-export const COLOR_DISABLED_BG: string = '#EDE4D8';
-export const COLOR_TAG_BG: string = '#F7F1E6';
+export const COLOR_DISABLED_BG: string = '#EFE8DB';
+export const COLOR_TAG_BG: string = '#F1F5E9';
