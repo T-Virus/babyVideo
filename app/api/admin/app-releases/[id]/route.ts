@@ -1,4 +1,5 @@
 import { requireAdmin } from "@/lib/server/auth";
+import { guardRequest } from "@/lib/server/ai-guard";
 import { fail, ok, readJson } from "@/lib/server/api";
 import {
   deleteAppRelease,
@@ -25,6 +26,8 @@ function httpUrl(v: string, max = 2048): string | null {
 }
 
 export async function GET(req: Request, { params }: Ctx) {
+  const blockedReq = guardRequest(req);
+  if (blockedReq) return blockedReq;
   const denied = requireAdmin(req);
   if (denied) return denied;
   const { id } = await params;
@@ -35,6 +38,8 @@ export async function GET(req: Request, { params }: Ctx) {
 }
 
 export async function PATCH(req: Request, { params }: Ctx) {
+  const blockedReq = guardRequest(req);
+  if (blockedReq) return blockedReq;
   const denied = requireAdmin(req);
   if (denied) return denied;
   const { id } = await params;
@@ -114,6 +119,8 @@ export async function POST(req: Request, ctx: Ctx) {
 }
 
 export async function DELETE(req: Request, { params }: Ctx) {
+  const blockedReq = guardRequest(req);
+  if (blockedReq) return blockedReq;
   const denied = requireAdmin(req);
   if (denied) return denied;
   const { id } = await params;

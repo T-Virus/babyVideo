@@ -1,4 +1,5 @@
 import { requireAdmin } from "@/lib/server/auth";
+import { guardRequest } from "@/lib/server/ai-guard";
 import { fail, ok, readJson } from "@/lib/server/api";
 import {
   createAppRelease,
@@ -95,6 +96,8 @@ function parseMeta(body: Record<string, unknown>): { meta: ValidatedMeta } | { e
 }
 
 export async function GET(req: Request) {
+  const blockedReq = guardRequest(req);
+  if (blockedReq) return blockedReq;
   const denied = requireAdmin(req);
   if (denied) return denied;
   const sp = new URL(req.url).searchParams;
@@ -108,6 +111,8 @@ export async function GET(req: Request) {
 }
 
 export async function POST(req: Request) {
+  const blockedReq = guardRequest(req);
+  if (blockedReq) return blockedReq;
   const denied = requireAdmin(req);
   if (denied) return denied;
 
@@ -120,7 +125,7 @@ export async function POST(req: Request) {
     try {
       form = await req.formData();
     } catch {
-      return fail("请使用 multipart/form-data 上传安装包");
+      return fail("安装包解析失败：请使用 multipart/form-data 上传安装包");
     }
     form.forEach((v, k) => {
       if (typeof v === "string") body[k] = v;

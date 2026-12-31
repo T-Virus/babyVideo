@@ -1,4 +1,5 @@
 import { requireAdmin } from "@/lib/server/auth";
+import { guardRequest } from "@/lib/server/ai-guard";
 import { fail, ok } from "@/lib/server/api";
 import { readApkVersionFromFile } from "@/lib/server/app-package";
 import { MAX_APP_BYTES, validateAppFileName, validateAppSize } from "@/lib/server/app-releases";
@@ -9,6 +10,8 @@ export const dynamic = "force-dynamic";
 
 /** 上传前读取安装包真实版本号，供后台表单自动回填，避免手填版本与包不一致 */
 export async function POST(req: Request) {
+  const blockedReq = guardRequest(req);
+  if (blockedReq) return blockedReq;
   const denied = requireAdmin(req);
   if (denied) return denied;
 
@@ -16,7 +19,7 @@ export async function POST(req: Request) {
   try {
     form = await req.formData();
   } catch {
-    return fail("请使用 multipart/form-data 上传安装包");
+    return fail("安装包解析失败：请使用 multipart/form-data 上传安装包");
   }
   const platform = String(form.get("platform") || "");
   if (!isAppPlatform(platform)) return fail("platform 必须为 android 或 harmony");

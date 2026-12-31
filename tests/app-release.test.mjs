@@ -497,3 +497,69 @@ test("后台可直接修正已发布记录的 versionCode，并拦截同平台�
     true
   );
 });
+
+test("上传超过 10MB 的安装包不会被 proxy 请求体缓冲截断（大文件 multipart 回归）", async () => {
+  const big = Buffer.alloc(11 * 1024 * 1024 + 123, 0x41);
+  const sha = crypto.createHash("sha256").update(big).digest("hex");
+  const up = await req("/api/admin/app-releases", {
+    method: "POST",
+    headers: adminHeaders(),
+    body: releaseForm(
+      {
+        platform: "android",
+        versionName: "9.0.0",
+        versionCode: 900,
+        notes: "大文件上传回归",
+        forceUpdate: "false",
+        published: "true",
+      },
+      big,
+      "babyvideo-android-v9.0.0.apk"
+    ),
+  });
+  assert.equal(up.status, 201);
+  assert.equal(up.json.data.size, big.length);
+  assert.equal(up.json.data.sha256, sha);
+
+  // 下载回来校验完整字节数与首尾内容，确认落盘未被截断
+  const dl = await req(up.json.data.downloadUrl);
+  assert.equal(dl.status, 200);
+  assert.equal(dl.buf.length, big.length);
+  assert.equal(dl.buf[0], 0x41);
+  assert.equal(dl.buf[dl.buf.length - 1], 0x41);
+
+  // 清理，避免影响其它用例对「最新版本」的判定
+  const del = await req(`/api/admin/app-releases/${up.json.data.id}`, {
+    method: "DELETE",
+    headers: adminHeaders(),
+  });
+  assert.equal(del.status, 200);
+});
+
+test("上传类路由不走 proxy 后仍执行 AI 爬虫 / 脚本拦截与鉴权", async () => {
+  const fd = releaseForm(
+    { platform: "android", versionName: "1.0.0", versionCode: 1 },
+    Buffer.from("APK"),
+    "app.apk"
+  );
+  const bot = await req("/api/admin/app-releases", {
+    method: "POST",
+    headers: { "User-Agent": "GPTBot/1.2 (+https://openai.com/gptbot)", ...adminHeaders() },
+    body: fd,
+  });
+  assert.equal(bot.status, 403);
+
+  const anon = await req("/api/admin/app-releases", {
+    method: "POST",
+    body: releaseForm(
+      { platform: "android", versionName: "1.0.0", versionCode: 1 },
+      Buffer.from("APK"),
+      "app.apk"
+    ),
+  });
+  assert.equal(anon.status, 401);
+
+  // 最小 1x1 PNG 作为封面走 /api/upload，验证同样受鉴权保护
+  const anonUpload = await req("/api/upload", { method: "POST", body: new FormData() });
+  assert.equal(anonUpload.status, 401);
+});
