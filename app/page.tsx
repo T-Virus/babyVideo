@@ -166,6 +166,12 @@ function KidHomeStage() {
   const showAlt = (isNormal && page !== 1) || state === "loading" || state === "error" || state === "empty";
   const favCount = favorites.filter((id) => visibleIds.has(id)).length;
 
+  // 分类故事数：与分类页一致，只统计通过可见性校验（年龄 / 节奏等）的合集
+  const catStoryCount = (cat: string) =>
+    cat === "favorites"
+      ? favCount
+      : visibleCollections.filter((c) => c.cat.includes(cat)).length;
+
   const altTiles: AltTile[] = useMemo(() => {
     if (page === 2) {
       return continueList.map((r) => {
@@ -363,10 +369,7 @@ function KidHomeStage() {
             <div className="hl-grid">
               {HOME_HOT.map((item) => {
                 const meta = kidCat(item.cat);
-                const count =
-                  item.cat === "favorites"
-                    ? favCount
-                    : allCollections.filter((c) => c.cat.includes(item.cat)).length;
+                const count = catStoryCount(item.cat);
                 return (
                   <button
                     key={item.cat}
@@ -417,10 +420,7 @@ function KidHomeStage() {
           <div className="hot-cards">
             {HOME_HOT.map((item, i) => {
               const r = TILE_RECTS[i];
-              const count =
-                item.cat === "favorites"
-                  ? favCount
-                  : allCollections.filter((c) => c.cat.includes(item.cat)).length;
+              const count = catStoryCount(item.cat);
               return (
                 <button
                   key={item.cat}
