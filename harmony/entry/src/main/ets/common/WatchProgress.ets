@@ -2,9 +2,11 @@
 // 本机观看进度记录（与 Web lib/watch-progress.ts、Android WatchProgress.kt 同契约）
 // 仅保存在本机 preferences，不影响家庭共享时长的服务端记账
 // 用于「继续观看 / 上次看到哪里」、断点续播与播完自动下一集
+// 仅保留最近 8 条（RECENT_PROGRESS_LIMIT），写入新数据时按 updatedAt 移除最旧
 // ============================================================
 
-import { EpisodeItem } from './Models';
+import { RECENT_PROGRESS_LIMIT } from './Core';
+import { CollectionItem, EpisodeItem, ProgressSyncItem, WatchProgressEntry } from './Models';
 import {
   getAutoNext,
   getWatchProgressRaw,
@@ -12,12 +14,98 @@ import {
   setWatchProgressRaw
 } from './Prefs';
 
-export interface WatchProgressEntry {
-  collectionId: string;
-  posSec: number;
-  durationSec: number;
-  updatedAt: number;
-  completed?: boolean;
+export { WatchProgressEntry };
+
+export interface RecentProgressItem {
+  episodeId: string;
+  entry: WatchProgressEntry;
+  episode: EpisodeItem;
+}
+
+export function mergeRemoteProgress(remote: Record<string, WatchProgressEntry> | undefined): void {
+  if (remote === undefined) {
+    return;
+  }
+  const map: Map<string, WatchProgressEntry> = new Map<string, WatchProgressEntry>(readMap());
+  const keys: string[] = Object.keys(remote);
+  let changed: boolean = false;
+  for (let i = 0; i < keys.length; i++) {
+    const id: string = keys[i];
+    const e: WatchProgressEntry = remote[id];
+    if (e === undefined || e === null || e.collectionId.length === 0) {
+      continue;
+    }
+    const prev: WatchProgressEntry | undefined = map.get(id);
+    if (prev === undefined || e.updatedAt > prev.updatedAt) {
+      map.set(id, e);
+      changed = true;
+    }
+  }
+  // 即使云端没有新增，也顺手清理历史遗留的超限本机记录
+  if (changed || map.size > RECENT_PROGRESS_LIMIT) {
+    writeMap(map);
+  }
+}
+
+export function entriesForSync(): ProgressSyncItem[] {
+  const map: Map<string, WatchProgressEntry> = readMap();
+  const keys: string[] = Array.from(map.keys());
+  const items: ProgressSyncItem[] = [];
+  for (let i = 0; i < keys.length; i++) {
+    const e: WatchProgressEntry | undefined = map.get(keys[i]);
+    if (e !== undefined) {
+      items.push({ episodeId: keys[i], ...e });
+    }
+  }
+  items.sort((a: ProgressSyncItem, b: ProgressSyncItem) => b.updatedAt - a.updatedAt);
+  return items.slice(0, RECENT_PROGRESS_LIMIT);
+}
+
+export function progressRevision(): number {
+  const map: Map<string, WatchProgressEntry> = readMap();
+  let max: number = 0;
+  map.forEach((e: WatchProgressEntry) => {
+    if (e.updatedAt > max) {
+      max = e.updatedAt;
+    }
+  });
+  return max;
+}
+
+export function recentProgress(
+  eps: EpisodeItem[],
+  cols: CollectionItem[],
+  limit: number = RECENT_PROGRESS_LIMIT
+): RecentProgressItem[] {
+  const epById: Map<string, EpisodeItem> = new Map<string, EpisodeItem>();
+  for (let i = 0; i < eps.length; i++) {
+    epById.set(eps[i].id, eps[i]);
+  }
+  const colIds: Set<string> = new Set<string>();
+  for (let i = 0; i < cols.length; i++) {
+    colIds.add(cols[i].id);
+  }
+  const map: Map<string, WatchProgressEntry> = readMap();
+  const out: RecentProgressItem[] = [];
+  map.forEach((e: WatchProgressEntry, id: string) => {
+    const ep: EpisodeItem | undefined = epById.get(id);
+    if (e.updatedAt > 0 && colIds.has(e.collectionId) && ep !== undefined &&
+      ep.playable && ep.file.length > 0) {
+      out.push({ episodeId: id, entry: e, episode: ep });
+    }
+  });
+  out.sort((a: RecentProgressItem, b: RecentProgressItem) => b.entry.updatedAt - a.entry.updatedAt);
+  return out.slice(0, limit);
+}
+
+export function prevPlayableEpisode(eps: EpisodeItem[], currentId: string): EpisodeItem | null {
+  const ordered: EpisodeItem[] = playableEpisodes(eps);
+  for (let i = 0; i < ordered.length; i++) {
+    if (ordered[i].id === currentId) {
+      return i > 0 ? ordered[i - 1] : null;
+    }
+  }
+  return null;
 }
 
 export interface ResumeTarget {
@@ -36,7 +124,6 @@ export interface LastPlayed {
 
 const RESUME_MIN_SEC: number = 3;
 const COMPLETE_TAIL_SEC: number = 5;
-const MAX_ENTRIES: number = 500;
 
 // 同一毫秒内连续保存也保证严格递增，便于稳定判断「最近观看」
 let lastUpdatedAt: number = 0;
@@ -44,6 +131,12 @@ let lastUpdatedAt: number = 0;
 // 原始 JSON 字符串 → 解析结果缓存（preferences 内容变化时自动失效）
 let cachedRaw: string = '';
 let cachedMap: Map<string, WatchProgressEntry> | null = null;
+let progressSyncHook: (() => void) | null = null;
+
+/** 注册云端进度同步回调（由 Index 在启动时注入，本机优先写入后触发） */
+export function registerProgressSync(hook: (() => void) | null): void {
+  progressSyncHook = hook;
+}
 
 function nextUpdatedAt(): number {
   lastUpdatedAt = Math.max(Date.now(), lastUpdatedAt + 1);
@@ -250,14 +343,14 @@ function readMap(): Map<string, WatchProgressEntry> {
 }
 
 function writeMap(map: Map<string, WatchProgressEntry>): void {
-  if (map.size > MAX_ENTRIES) {
+  if (map.size > RECENT_PROGRESS_LIMIT) {
     const keys: string[] = Array.from(map.keys());
     keys.sort((a: string, b: string) => {
       const ea: WatchProgressEntry | undefined = map.get(a);
       const eb: WatchProgressEntry | undefined = map.get(b);
       return (ea !== undefined ? ea.updatedAt : 0) - (eb !== undefined ? eb.updatedAt : 0);
     });
-    for (let i = 0; i < keys.length - MAX_ENTRIES; i++) {
+    for (let i = 0; i < keys.length - RECENT_PROGRESS_LIMIT; i++) {
       map.delete(keys[i]);
     }
   }
@@ -274,6 +367,9 @@ function writeMap(map: Map<string, WatchProgressEntry>): void {
     setWatchProgressRaw(raw);
     cachedRaw = raw;
     cachedMap = new Map<string, WatchProgressEntry>(map);
+    if (progressSyncHook !== null) {
+      progressSyncHook();
+    }
   } catch (e) {
     // 存储失败不影响播放，并丢弃内存缓存避免与落盘不一致
     cachedRaw = '';

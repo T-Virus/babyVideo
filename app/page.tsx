@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { useBaby } from "@/lib/baby-context";
 import { CATEGORIES, fmtDuration, type Zone } from "@/lib/data";
 import { useContent } from "@/lib/content-context";
-import { visibleCollection, type GateContext } from "@/lib/core";
+import { RECENT_PROGRESS_LIMIT, visibleCollection, type GateContext } from "@/lib/core";
 import { getActiveCat, setActiveCat } from "@/lib/watch-progress";
 import { Cover } from "@/components/Cover";
 
@@ -30,17 +30,21 @@ export default function HomePage() {
     onceLimitSec,
     sessionUsedSec,
     paceOnly,
+    blockExternalLinks,
     dailyLocked,
     remainDailySec,
     newDayNotice,
     dismissNewDay,
   } = useBaby();
   const [activeCat, setActiveCatState] = useState(CATEGORIES[0].id);
+  const [query, setQuery] = useState("");
   const {
     collections: allCollections,
     episodesOf,
     boundCountOf,
     totalDurationOf,
+    favorites,
+    recent,
     refresh,
   } = useContent();
 
@@ -68,6 +72,7 @@ export default function HomePage() {
     onceLimitSec,
     dailyLocked,
     paceOnly,
+    blockExternalLinks,
   };
 
   const visibleCollections = allCollections.filter((c) =>
@@ -79,7 +84,17 @@ export default function HomePage() {
   const currentCat = visibleCats.some((c) => c.id === activeCat)
     ? activeCat
     : visibleCats[0]?.id;
-  const collections = visibleCollections.filter((c) => c.cat.includes(currentCat));
+  const trimmedQuery = query.trim();
+  const collections = trimmedQuery
+    ? visibleCollections.filter((c) => c.title.includes(trimmedQuery))
+    : visibleCollections.filter((c) => c.cat.includes(currentCat));
+  const visibleIds = new Set(visibleCollections.map((c) => c.id));
+  const recentVisible = recent
+    .filter((r) => r.episode && r.collection && visibleIds.has(r.collection.id))
+    .slice(0, RECENT_PROGRESS_LIMIT);
+  const favVisible = favorites
+    .map((id) => visibleCollections.find((c) => c.id === id))
+    .filter((c): c is (typeof visibleCollections)[number] => Boolean(c));
 
   const remainMin = Math.ceil(remainDailySec / 60);
   const pct = dailyLimitSec > 0 ? Math.min(100, Math.round((dailyUsedSec / dailyLimitSec) * 100)) : 0;
@@ -159,8 +174,32 @@ export default function HomePage() {
           </div>
         )}
 
+        {/* 搜索动画片：跨分类按标题筛选 */}
+        <div className="shrink-0 mt-3">
+          <div className="kid-card px-3 py-2 flex items-center gap-2">
+            <span className="text-[20px] leading-none" aria-hidden="true">🔍</span>
+            <input
+              type="search"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="搜索动画片"
+              aria-label="搜索动画片"
+              className="flex-1 min-w-0 bg-transparent outline-none text-[16px] font-semibold text-[#263238] placeholder:text-[#94A3B8]"
+            />
+            {query && (
+              <button
+                onClick={() => setQuery("")}
+                className="w-9 h-9 rounded-full bg-[#E6F2FF] text-[#1F6CC9] font-bold"
+                aria-label="清除搜索"
+              >
+                ✕
+              </button>
+            )}
+          </div>
+        </div>
+
         {/* 固定分类栏 */}
-        {visibleCats.length > 0 && (
+        {!trimmedQuery && visibleCats.length > 0 && (
           <nav className="shrink-0 mt-3 -mx-1 px-1 overflow-x-auto no-scrollbar">
             <div className="flex gap-2 min-w-max py-0.5">
               {visibleCats.map((c) => {
@@ -197,6 +236,71 @@ export default function HomePage() {
 
         {/* 仅卡片列表内部滚动，卡片固定尺寸；分类栏已包含分类与数量，不再重复分区标题 */}
         <div className="flex-1 min-h-0 overflow-y-auto no-scrollbar mt-4 pb-2">
+          {!trimmedQuery && recentVisible.length > 0 && (
+            <section className="mb-4">
+              <h2 className="text-[17px] font-bold text-[#263238] px-1 mb-2">🕒 最近播放</h2>
+              <div className="flex gap-3 overflow-x-auto no-scrollbar pb-1">
+                {recentVisible.map((r) => {
+                  const pctDone = r.durationSec > 0
+                    ? Math.min(100, Math.round((r.posSec / r.durationSec) * 100))
+                    : 0;
+                  return (
+                    <Link
+                      key={r.episodeId}
+                      href={`/player/${r.episodeId}`}
+                      className="kid-card shrink-0 w-[152px] overflow-hidden k-press"
+                    >
+                      <div className="h-[84px] relative">
+                        <Cover
+                          spec={r.collection!}
+                          orientation={r.collection!.orientation}
+                          aspect="auto"
+                          className="!h-full"
+                          emojiSize="text-3xl"
+                          badge={`第 ${r.episode!.no} 集`}
+                        />
+                      </div>
+                      <div className="px-2.5 py-2">
+                        <div className="text-[14px] font-semibold text-[#263238] truncate">
+                          {r.collection!.title}
+                        </div>
+                        <div className="k-progress mt-1.5 !h-1.5">
+                          <i style={{ width: `${pctDone}%` }} />
+                        </div>
+                      </div>
+                    </Link>
+                  );
+                })}
+              </div>
+            </section>
+          )}
+          {!trimmedQuery && favVisible.length > 0 && (
+            <section className="mb-4">
+              <h2 className="text-[17px] font-bold text-[#263238] px-1 mb-2">⭐ 我的收藏</h2>
+              <div className="flex gap-3 overflow-x-auto no-scrollbar pb-1">
+                {favVisible.map((c) => (
+                  <Link
+                    key={c.id}
+                    href={`/collection/${c.id}`}
+                    className="kid-card shrink-0 w-[152px] overflow-hidden k-press"
+                  >
+                    <div className="h-[84px]">
+                      <Cover
+                        spec={c}
+                        orientation={c.orientation}
+                        aspect="auto"
+                        className="!h-full"
+                        emojiSize="text-3xl"
+                      />
+                    </div>
+                    <div className="px-2.5 py-2 text-[14px] font-semibold text-[#263238] truncate">
+                      {c.title}
+                    </div>
+                  </Link>
+                ))}
+              </div>
+            </section>
+          )}
           {allCollections.length === 0 ? (
             <section className="kid-card kid-card-lg mx-auto max-w-2xl px-6 py-9 text-center animate-pop">
               <div className="mx-auto w-20 h-20 rounded-full bg-[#E6F2FF] flex items-center justify-center text-[42px]">

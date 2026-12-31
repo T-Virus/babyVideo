@@ -640,6 +640,21 @@ export struct SettingsView {
             .shadow({ radius: 16, color: '#14263238', offsetX: 0, offsetY: 6 })
             .alignItems(VerticalAlign.Center)
 
+            // 限制外部链接：禁止打开第三方平台内嵌页面
+            Row() {
+              this.IconRow('🔗', '#FFF4E5', '限制外部链接',
+                this.settings.blockExternalLinks === true ? '已开启：仅播放已解析的原生视频' : '已关闭')
+              this.SettingSwitch(this.settings.blockExternalLinks === true, !this.busy, () => {
+                const next: boolean = this.settings.blockExternalLinks !== true;
+                const p: SettingsPatch = { blockExternalLinks: next };
+                this.patch(p, next ? '已开启限制外部链接' : '已关闭限制外部链接');
+              })
+            }
+            .width('100%').padding(16).backgroundColor(COLOR_CARD).borderRadius(24)
+            .shadow({ radius: 16, color: '#14263238', offsetX: 0, offsetY: 6 })
+            .alignItems(VerticalAlign.Center)
+            .margin({ top: 12 })
+
             Text('时长调小后不会补回，也不会退回已看时长；每天 0 点自动重新开始。')
               .fontSize(14).fontColor(COLOR_MUTED).width('100%').textAlign(TextAlign.Center)
               .lineHeight(20).padding({ left: 16, right: 16 }).margin({ top: 14 })

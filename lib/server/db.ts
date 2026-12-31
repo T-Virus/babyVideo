@@ -7,11 +7,20 @@ import fs from "node:fs";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { ZONE_ORDER, type Collection, type Episode } from "@/lib/data";
-import { ageRangeOfZones, type Zone } from "@/lib/core";
+import { ageRangeOfZones, RECENT_PROGRESS_LIMIT, type Zone } from "@/lib/core";
 import type { AppPlatform, AppRelease, AppReleaseStorage } from "@/lib/app-release";
 
 export const DEFAULT_BIRTHDAY = "2023-06-01";
 export const DEFAULT_DEVICE_ID = "default";
+
+// 最近播放仅保留最新 N 条：写入后按 updatedAt 移除最旧，避免历史记录无限堆积
+const TRIM_WATCH_PROGRESS_SQL = `
+  DELETE FROM watch_progress WHERE episode_id NOT IN (
+    SELECT episode_id FROM watch_progress
+    ORDER BY updated_at DESC, episode_id DESC
+    LIMIT ?
+  )
+`;
 
 export interface SettingsRow {
   birthday: string;
@@ -19,6 +28,7 @@ export interface SettingsRow {
   customDailySec: number | null;
   customOnceSec: number | null;
   paceOnly: boolean;
+  blockExternalLinks: boolean;
   updatedAt: number;
 }
 
@@ -26,6 +36,15 @@ export interface DailyUsageRow {
   deviceId: string;
   dayKey: string;
   usedSec: number;
+  updatedAt: number;
+}
+
+export interface WatchProgressRow {
+  episodeId: string;
+  collectionId: string;
+  posSec: number;
+  durationSec: number;
+  completed: boolean;
   updatedAt: number;
 }
 
@@ -167,6 +186,7 @@ function openDb(): DatabaseSync {
       custom_daily_sec INTEGER,
       custom_once_sec INTEGER,
       pace_only INTEGER NOT NULL DEFAULT 0,
+      block_external_links INTEGER NOT NULL DEFAULT 0,
       updated_at INTEGER NOT NULL
     );
     CREATE TABLE IF NOT EXISTS daily_usage (
@@ -175,6 +195,19 @@ function openDb(): DatabaseSync {
       used_sec INTEGER NOT NULL DEFAULT 0,
       updated_at INTEGER NOT NULL,
       PRIMARY KEY (device_id, day_key)
+    );
+    CREATE TABLE IF NOT EXISTS watch_progress (
+      episode_id TEXT PRIMARY KEY,
+      collection_id TEXT NOT NULL,
+      pos_sec INTEGER NOT NULL DEFAULT 0,
+      duration_sec INTEGER NOT NULL DEFAULT 0,
+      completed INTEGER NOT NULL DEFAULT 0,
+      updated_at INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_watch_progress_updated ON watch_progress(updated_at DESC);
+    CREATE TABLE IF NOT EXISTS favorites (
+      collection_id TEXT PRIMARY KEY,
+      created_at INTEGER NOT NULL
     );
     CREATE INDEX IF NOT EXISTS idx_episodes_collection ON episodes(collection_id, no);
     CREATE INDEX IF NOT EXISTS idx_daily_usage_day ON daily_usage(day_key);
@@ -217,6 +250,9 @@ function openDb(): DatabaseSync {
   if (!settingsCols.some((c) => c.name === "birthday_set")) {
     db.exec("ALTER TABLE settings ADD COLUMN birthday_set INTEGER NOT NULL DEFAULT 0");
   }
+  if (!settingsCols.some((c) => c.name === "block_external_links")) {
+    db.exec("ALTER TABLE settings ADD COLUMN block_external_links INTEGER NOT NULL DEFAULT 0");
+  }
   // 渐进迁移：将 0.2.13 之前旧默认封面渐变升级为婴幼儿柔和配色，保留自定义色值
   db.prepare("UPDATE collections SET from_color = '#FFF4D6' WHERE LOWER(from_color) = '#fff0dc'").run();
   db.prepare("UPDATE collections SET to_color = '#FFE4C4' WHERE LOWER(to_color) = '#ffd39e'").run();
@@ -247,6 +283,8 @@ function openDb(): DatabaseSync {
       syncCol.run(JSON.stringify(nextZones), range.minAge, range.maxAge, row.id);
     }
   }
+  // 启动时清理历史遗留的超限观看记录，仅保留最近 8 条
+  db.prepare(TRIM_WATCH_PROGRESS_SQL).run(RECENT_PROGRESS_LIMIT);
   return db;
 }
 
@@ -521,6 +559,7 @@ export function getSettings(deviceId: string = DEFAULT_DEVICE_ID): SettingsRow {
         custom_daily_sec: number | null;
         custom_once_sec: number | null;
         pace_only: number;
+        block_external_links: number | null;
         updated_at: number;
       }
     | undefined;
@@ -531,6 +570,7 @@ export function getSettings(deviceId: string = DEFAULT_DEVICE_ID): SettingsRow {
       customDailySec: null,
       customOnceSec: null,
       paceOnly: false,
+      blockExternalLinks: false,
       updatedAt: 0,
     };
   }
@@ -540,6 +580,7 @@ export function getSettings(deviceId: string = DEFAULT_DEVICE_ID): SettingsRow {
     customDailySec: row.custom_daily_sec,
     customOnceSec: row.custom_once_sec,
     paceOnly: Boolean(row.pace_only),
+    blockExternalLinks: Boolean(row.block_external_links),
     updatedAt: row.updated_at,
   };
 }
@@ -551,20 +592,106 @@ export function patchSettings(
   const current = getSettings(deviceId);
   const next: SettingsRow = { ...current, ...patch, updatedAt: Date.now() };
   getDb().prepare(`
-    INSERT INTO settings (device_id, birthday, birthday_set, custom_daily_sec, custom_once_sec, pace_only, updated_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO settings (device_id, birthday, birthday_set, custom_daily_sec, custom_once_sec, pace_only, block_external_links, updated_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT(device_id) DO UPDATE SET
       birthday = excluded.birthday,
       birthday_set = excluded.birthday_set,
       custom_daily_sec = excluded.custom_daily_sec,
       custom_once_sec = excluded.custom_once_sec,
       pace_only = excluded.pace_only,
+      block_external_links = excluded.block_external_links,
       updated_at = excluded.updated_at
   `).run(
     deviceId, next.birthday, next.birthdaySet ? 1 : 0, next.customDailySec, next.customOnceSec,
-    next.paceOnly ? 1 : 0, next.updatedAt
+    next.paceOnly ? 1 : 0, next.blockExternalLinks ? 1 : 0, next.updatedAt
   );
   return next;
+}
+
+// ---------- 云端观看记录与收藏（三端共享家庭进度） ----------
+
+export function getWatchProgressMap(): Record<string, WatchProgressRow> {
+  const rows = getDb()
+    .prepare("SELECT * FROM watch_progress")
+    .all() as unknown as Array<{
+    episode_id: string;
+    collection_id: string;
+    pos_sec: number;
+    duration_sec: number;
+    completed: number;
+    updated_at: number;
+  }>;
+  const out: Record<string, WatchProgressRow> = {};
+  for (const r of rows) {
+    out[r.episode_id] = {
+      episodeId: r.episode_id,
+      collectionId: r.collection_id,
+      posSec: r.pos_sec,
+      durationSec: r.duration_sec,
+      completed: Boolean(r.completed),
+      updatedAt: r.updated_at,
+    };
+  }
+  return out;
+}
+
+/** 批量合并观看进度：同一分集按 updatedAt 取新，避免旧设备覆盖新进度 */
+export function mergeWatchProgress(
+  entries: WatchProgressRow[],
+  limit = 500
+): Record<string, WatchProgressRow> {
+  const db = getDb();
+  const select = db.prepare("SELECT updated_at FROM watch_progress WHERE episode_id = ?");
+  const upsert = db.prepare(`
+    INSERT INTO watch_progress (episode_id, collection_id, pos_sec, duration_sec, completed, updated_at)
+    VALUES (?, ?, ?, ?, ?, ?)
+    ON CONFLICT(episode_id) DO UPDATE SET
+      collection_id = excluded.collection_id,
+      pos_sec = excluded.pos_sec,
+      duration_sec = excluded.duration_sec,
+      completed = excluded.completed,
+      updated_at = excluded.updated_at
+  `);
+  db.exec("BEGIN");
+  try {
+    for (const e of entries.slice(0, limit)) {
+      if (!e.episodeId || !e.collectionId || !Number.isFinite(e.updatedAt)) continue;
+      const prev = select.get(e.episodeId) as { updated_at: number } | undefined;
+      if (prev && prev.updated_at >= e.updatedAt) continue;
+      upsert.run(
+        e.episodeId, e.collectionId, Math.max(0, Math.round(e.posSec)),
+        Math.max(0, Math.round(e.durationSec)), e.completed ? 1 : 0, Math.round(e.updatedAt)
+      );
+    }
+    // 写入最新进度后移除最旧，保证云端与三端本机都只保留最近 8 条
+    db.prepare(TRIM_WATCH_PROGRESS_SQL).run(RECENT_PROGRESS_LIMIT);
+    db.exec("COMMIT");
+  } catch (err) {
+    db.exec("ROLLBACK");
+    throw err;
+  }
+  return getWatchProgressMap();
+}
+
+export function listFavorites(): string[] {
+  const rows = getDb()
+    .prepare("SELECT collection_id FROM favorites ORDER BY created_at DESC")
+    .all() as unknown as Array<{ collection_id: string }>;
+  return rows.map((r) => r.collection_id);
+}
+
+export function setFavorite(collectionId: string, favorited: boolean): string[] {
+  const db = getDb();
+  if (favorited) {
+    db.prepare(`
+      INSERT INTO favorites (collection_id, created_at) VALUES (?, ?)
+      ON CONFLICT(collection_id) DO NOTHING
+    `).run(collectionId, Date.now());
+  } else {
+    db.prepare("DELETE FROM favorites WHERE collection_id = ?").run(collectionId);
+  }
+  return listFavorites();
 }
 
 export function getDailyUsage(

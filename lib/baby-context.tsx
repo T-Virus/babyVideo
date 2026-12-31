@@ -21,6 +21,7 @@ import {
   type Zone,
 } from "@/lib/core";
 import { apiJson, apiRequest } from "@/lib/client-api";
+import { mergeRemoteProgress, type WatchProgressEntry } from "@/lib/watch-progress";
 
 const DEFAULT_BIRTHDAY = "2023-06-01";
 
@@ -41,6 +42,7 @@ interface BabyProfile {
   onceLimitSec: number;
   sessionUsedSec: number;
   paceOnly: boolean;
+  blockExternalLinks: boolean;
   dailyLocked: boolean;
   remainDailySec: number;
   remainOnceSec: number;
@@ -52,6 +54,7 @@ interface BabyProfile {
   setDailyLimitMin: (min: number) => void;
   setOnceLimitMin: (min: number) => void;
   setPaceOnly: (v: boolean) => void;
+  setBlockExternalLinks: (v: boolean) => void;
   addUsage: (sec: number) => void;
   syncUsage: (usedSec: number, dayKey: string) => void;
   resetSession: () => void;
@@ -65,6 +68,7 @@ interface ServerSettings {
   customDailySec: number | null;
   customOnceSec: number | null;
   paceOnly: boolean;
+  blockExternalLinks?: boolean;
   dailyUsedSec: number;
   dayKey: string;
 }
@@ -77,6 +81,7 @@ export function BabyProvider({ children }: { children: ReactNode }) {
   const [customDailySec, setCustomDailySec] = useState<number | null>(null);
   const [customOnceSec, setCustomOnceSec] = useState<number | null>(null);
   const [paceOnly, setPaceOnlyState] = useState(false);
+  const [blockExternalLinks, setBlockExternalLinksState] = useState(false);
   const [dailyUsedSec, setDailyUsedSec] = useState<number>(0);
   const [sessionUsedSec, setSessionUsedSec] = useState<number>(0);
   const [effectiveDate, setEffectiveDate] = useState<string>(todayKey);
@@ -88,13 +93,19 @@ export function BabyProvider({ children }: { children: ReactNode }) {
 
   const loadServer = useCallback(async () => {
     try {
-      const { settings } = await apiRequest<{ settings: ServerSettings }>("/api/bootstrap");
+      const data = await apiRequest<{
+        settings: ServerSettings;
+        progress?: Record<string, WatchProgressEntry>;
+      }>("/api/bootstrap");
+      const settings = data.settings;
       setBirthdayState(settings.birthday);
       setBirthdaySet(Boolean(settings.birthdaySet));
       setCustomDailySec(settings.customDailySec);
       setCustomOnceSec(settings.customOnceSec);
       setPaceOnlyState(settings.paceOnly);
+      setBlockExternalLinksState(Boolean(settings.blockExternalLinks));
       setDailyUsedSec(settings.dailyUsedSec);
+      mergeRemoteProgress(data.progress);
       setEffectiveDate(settings.dayKey);
       dateRef.current = settings.dayKey;
       setSynced(true);
@@ -147,6 +158,7 @@ export function BabyProvider({ children }: { children: ReactNode }) {
         setCustomDailySec(s.customDailySec);
         setCustomOnceSec(s.customOnceSec);
         setPaceOnlyState(s.paceOnly);
+        setBlockExternalLinksState(Boolean(s.blockExternalLinks));
         setDailyUsedSec(s.dailyUsedSec);
         return true;
       } catch (e) {
@@ -178,6 +190,7 @@ export function BabyProvider({ children }: { children: ReactNode }) {
       setCustomDailySec(s.customDailySec);
       setCustomOnceSec(s.customOnceSec);
       setPaceOnlyState(s.paceOnly);
+      setBlockExternalLinksState(Boolean(s.blockExternalLinks));
       setDailyUsedSec(s.dailyUsedSec);
       return true;
     } catch (e) {
@@ -203,6 +216,13 @@ export function BabyProvider({ children }: { children: ReactNode }) {
   const setPaceOnly = useCallback(
     (v: boolean) => {
       patchServer({ paceOnly: v });
+    },
+    [patchServer]
+  );
+
+  const setBlockExternalLinks = useCallback(
+    (v: boolean) => {
+      patchServer({ blockExternalLinks: v });
     },
     [patchServer]
   );
@@ -249,6 +269,7 @@ export function BabyProvider({ children }: { children: ReactNode }) {
       onceLimitSec,
       sessionUsedSec,
       paceOnly,
+      blockExternalLinks,
       dailyLocked: isDailyLocked(dailyUsedSec, dailyLimitSec),
       remainDailySec: Math.max(0, dailyLimitSec - dailyUsedSec),
       remainOnceSec: Math.max(0, onceLimitSec - sessionUsedSec),
@@ -260,6 +281,7 @@ export function BabyProvider({ children }: { children: ReactNode }) {
       setDailyLimitMin,
       setOnceLimitMin,
       setPaceOnly,
+      setBlockExternalLinks,
       addUsage,
       syncUsage,
       resetSession,
@@ -276,6 +298,7 @@ export function BabyProvider({ children }: { children: ReactNode }) {
       onceLimitSec,
       sessionUsedSec,
       paceOnly,
+      blockExternalLinks,
       synced,
       settingsError,
       clearSettingsError,
@@ -284,6 +307,7 @@ export function BabyProvider({ children }: { children: ReactNode }) {
       setDailyLimitMin,
       setOnceLimitMin,
       setPaceOnly,
+      setBlockExternalLinks,
       addUsage,
       syncUsage,
       resetSession,

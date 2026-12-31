@@ -102,6 +102,7 @@ class BabyApi(
         dailyLimitMin: Int? = null,
         onceLimitMin: Int? = null,
         paceOnly: Boolean? = null,
+        blockExternalLinks: Boolean? = null,
         resetLimits: Boolean? = null,
     ): SettingsProfile {
         val body = JSONObject()
@@ -109,9 +110,63 @@ class BabyApi(
         if (dailyLimitMin != null) body.put("dailyLimitMin", dailyLimitMin)
         if (onceLimitMin != null) body.put("onceLimitMin", onceLimitMin)
         if (paceOnly != null) body.put("paceOnly", paceOnly)
+        if (blockExternalLinks != null) body.put("blockExternalLinks", blockExternalLinks)
         if (resetLimits == true) body.put("resetLimits", true)
         // 使用 POST 别名：HttpURLConnection 不支持 PATCH 方法
         return parseSettings(request("/api/settings", "POST", body))
+    }
+
+    /** 统一播放源清单：三端共用同一份清晰度档位 */
+    fun playbackManifest(episodeId: String): PlaybackManifest =
+        parsePlaybackManifest(
+            request("/api/video/manifest/${URLEncoder.encode(episodeId, "UTF-8")}", "GET")
+        )
+
+    /** 上传本机观看进度并按 updatedAt 合并云端记录 */
+    fun syncProgress(entries: List<Pair<String, WatchProgressEntry>>): Map<String, WatchProgressEntry> {
+        val arr = org.json.JSONArray()
+        for ((id, e) in entries) {
+            arr.put(
+                JSONObject()
+                    .put("episodeId", id)
+                    .put("collectionId", e.collectionId)
+                    .put("posSec", e.posSec)
+                    .put("durationSec", e.durationSec)
+                    .put("completed", e.completed)
+                    .put("updatedAt", e.updatedAt)
+            )
+        }
+        val data = request("/api/me/progress", "POST", JSONObject().put("entries", arr))
+        val out = HashMap<String, WatchProgressEntry>()
+        data.optJSONObject("progress")?.let { root ->
+            val keys = root.keys()
+            while (keys.hasNext()) {
+                val id = keys.next()
+                val o = root.optJSONObject(id) ?: continue
+                out[id] = WatchProgressEntry(
+                    collectionId = o.optString("collectionId", ""),
+                    posSec = o.optInt("posSec", 0),
+                    durationSec = o.optInt("durationSec", 0),
+                    updatedAt = o.optLong("updatedAt", 0L),
+                    completed = o.optBoolean("completed", false),
+                )
+            }
+        }
+        return out
+    }
+
+    /** 收藏 / 取消收藏合集，返回最新收藏列表 */
+    fun setFavorite(collectionId: String, favorited: Boolean): List<String> {
+        val data = request(
+            "/api/me/favorites",
+            "POST",
+            JSONObject().put("collectionId", collectionId).put("favorited", favorited)
+        )
+        val out = ArrayList<String>()
+        data.optJSONArray("favorites")?.let { arr ->
+            for (i in 0 until arr.length()) out.add(arr.optString(i, ""))
+        }
+        return out
     }
 
     /** 在线更新检查：/api/app/version?platform=android&versionCode=<当前版本号> */

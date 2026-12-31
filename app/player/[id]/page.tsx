@@ -26,18 +26,35 @@ import {
   IconFullscreen,
   IconPause,
   IconPlay,
+  IconNext,
+  IconPrev,
   IconRetry,
+  IconSettings,
 } from "@/components/PlayerIcons";
 import { playbackPlan } from "@/lib/playback-source";
 import {
+  hasQuality,
+  PLAYBACK_SPEEDS,
+  selectQualityUrl,
+  type PlaybackManifest,
+} from "@/lib/playback-manifest";
+import {
   getAutoNext,
+  getPlayerQuality,
+  getPlayerSpeed,
   getWatchProgress,
   isProgressCompleted,
   nextPlayableEpisode,
   saveWatchProgress,
   setAutoNext,
+  setPlayerQuality,
+  setPlayerSpeed,
+  syncWatchProgress,
   RESUME_MIN_SEC,
 } from "@/lib/watch-progress";
+
+// 同一会话内缓存每集播放清单，切清晰度/返回合集不重复拉取 master
+const manifestCache = new Map<string, PlaybackManifest>();
 
 export default function PlayerPage() {
   const params = useParams<{ id: string }>();
@@ -53,6 +70,7 @@ export default function PlayerPage() {
     onceLimitSec,
     sessionUsedSec,
     paceOnly,
+    blockExternalLinks,
     dailyLocked,
     remainDailySec,
     remainOnceSec,
@@ -78,6 +96,10 @@ export default function PlayerPage() {
     "checking" | "allow" | "daily" | "rest" | "invisible" | "fallback"
   >("checking");
   const [autoNext, setAutoNextState] = useState(true);
+  const [manifest, setManifest] = useState<PlaybackManifest | null>(null);
+  const [qualityId, setQualityId] = useState("auto");
+  const [speed, setSpeed] = useState(1);
+  const [showSettings, setShowSettings] = useState(false);
   const [seeking, setSeeking] = useState(false);
   const [resumeHint, setResumeHint] = useState("");
   const containerRef = useRef<HTMLDivElement>(null);
@@ -107,6 +129,11 @@ export default function PlayerPage() {
   const eps = collection ? episodesOf(collection.id) : [];
   const sheetRanges = episodeRanges(eps);
   const nextEp = episode ? nextPlayableEpisode(eps, episode.id) : null;
+  const orderedPlayable = eps.filter((e) => e.file && e.playable).sort((a, b) => a.no - b.no);
+  const currentIdx = orderedPlayable.findIndex((e) => e.id === episode?.id);
+  const prevEp = currentIdx > 0 ? orderedPlayable[currentIdx - 1] : null;
+  const activeSrc = selectQualityUrl(manifest, qualityId) || plan.src;
+  const qualities = manifest?.sources[0]?.qualities ?? [];
   const canSeek = !externalEmbed && duration > 0;
 
   const showResumeHint = useCallback((text: string) => {
@@ -175,6 +202,7 @@ export default function PlayerPage() {
     onceLimitSec,
     dailyLocked,
     paceOnly,
+    blockExternalLinks,
   };
   const localGate: GateResult =
     episode && collection ? evaluate(episode, collection, gateCtx) : "NotVisible";
@@ -229,10 +257,41 @@ export default function PlayerPage() {
     else if (serverGate === "rest") router.replace("/end?type=rest");
   }, [serverGate, router]);
 
-  // 读取本机自动连播偏好；并持久化退出前的观看位置
+  // 读取本机自动连播 / 清晰度 / 倍速偏好
   useEffect(() => {
     setAutoNextState(getAutoNext());
+    setQualityId(getPlayerQuality());
+    setSpeed(getPlayerSpeed());
+    syncWatchProgress(true);
   }, []);
+
+  // 加载统一播放源清单：与 Android / HarmonyOS 使用同一份清晰度表
+  useEffect(() => {
+    if (!episode?.id) {
+      setManifest(null);
+      return;
+    }
+    const cache = manifestCache.get(episode.id);
+    if (cache) {
+      setManifest(cache);
+      setQualityId((prev) => (hasQuality(cache, prev) ? prev : "auto"));
+      return;
+    }
+    let cancelled = false;
+    apiRequest<PlaybackManifest>(`/api/video/manifest/${encodeURIComponent(episode.id)}`)
+      .then((data) => {
+        if (cancelled) return;
+        manifestCache.set(episode.id, data);
+        setManifest(data);
+        setQualityId((prev) => (hasQuality(data, prev) ? prev : "auto"));
+      })
+      .catch(() => {
+        if (!cancelled) setManifest(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [episode?.id]);
 
   // 进入播放页 / 切换分集：进度、单次计时清零，恢复本机上次观看位置
   useEffect(() => {
@@ -257,6 +316,7 @@ export default function PlayerPage() {
     setBuffering(false);
     setMediaError(false);
     setEmbedFallback(false);
+    setShowSettings(false);
     setResumeHint("");
     // 平台内嵌需要一次点击才能带声音起播，初始显示播放按钮
     setPlaying(!(episode?.videoKind === "embed" && episode?.videoEmbed));
@@ -431,6 +491,32 @@ export default function PlayerPage() {
     if (isFullscreen) exitFullscreen();
     else enterFullscreen();
   }, [isFullscreen, enterFullscreen, exitFullscreen]);
+
+  const chooseQuality = useCallback(
+    (id: string) => {
+      if (id === qualityId) return;
+      // 记录当前位置，清单重载后由 onLoadedMetadata 接续
+      if (!completedRef.current && episode?.id) {
+        resumedRef.current = `${episode.id}:switch`;
+        persistProgress(secRef.current, duration);
+      }
+      setQualityId(id);
+      setPlayerQuality(id);
+      setShowSettings(false);
+      bumpControls();
+    },
+    [qualityId, episode?.id, persistProgress, duration, bumpControls]
+  );
+
+  const chooseSpeed = useCallback(
+    (v: number) => {
+      setSpeed(v);
+      setPlayerSpeed(v);
+      if (videoRef.current) videoRef.current.playbackRate = v;
+      bumpControls();
+    },
+    [bumpControls]
+  );
 
   // 进入播放页默认即全屏：原生全屏被浏览器策略拒绝时，保持沉浸铺满视口的 CSS 全屏
   const enteredFsRef = useRef(false);
@@ -633,7 +719,8 @@ export default function PlayerPage() {
           ) : nativeSource ? (
             <SourceVideo
               videoRef={videoRef}
-              src={plan.src}
+              src={activeSrc}
+              playbackRate={speed}
               // 服务端代理失败时（公网主机出口 IP 被上游 CDN 拒绝），由客户端直连 CORS 允许的 HLS 源
               fallbackSrc={plan.fallbackSrc || undefined}
               // HLS 流（含 videoKind=page 但解析出 .m3u8 的代理地址）自动启用 hls.js
@@ -647,26 +734,28 @@ export default function PlayerPage() {
                 const v = e.currentTarget;
                 const d = v.duration;
                 if (Number.isFinite(d) && d > 0) setMediaDuration(d);
-                // 真实视频元数据就绪后跳到本机上次观看位置（仅一次）
+                // 真实视频元数据就绪后跳到上次观看位置；切换清晰度重载时接续当前播放位置
                 if (resumedRef.current !== episode.id) {
+                  const switchingQuality = resumedRef.current === `${episode.id}:switch`;
                   resumedRef.current = episode.id;
                   const saved = getWatchProgress(episode.id);
-                  if (
-                    saved &&
-                    !isProgressCompleted(saved) &&
-                    saved.posSec >= RESUME_MIN_SEC &&
-                    Number.isFinite(d) &&
-                    d > 0
-                  ) {
-                    const target = Math.min(saved.posSec, Math.max(0, d - 2));
+                  const targetSec = switchingQuality
+                    ? secRef.current
+                    : saved && !isProgressCompleted(saved) && saved.posSec >= RESUME_MIN_SEC
+                    ? saved.posSec
+                    : 0;
+                  if (targetSec > 0 && Number.isFinite(d) && d > 0) {
+                    const target = Math.min(targetSec, Math.max(0, d - 2));
                     if (target > 0) {
                       v.currentTime = target;
                       lastPosRef.current = target;
                       secRef.current = Math.round(target);
                       setSec(Math.round(target));
-                      showResumeHint(
-                        `已从上次位置 ${fmtDuration(Math.round(target))} 继续`
-                      );
+                      if (!switchingQuality) {
+                        showResumeHint(
+                          `已从上次位置 ${fmtDuration(Math.round(target))} 继续`
+                        );
+                      }
                     }
                   }
                 }
@@ -868,6 +957,15 @@ export default function PlayerPage() {
 
         <div className="flex items-center justify-between gap-3 mt-1.5">
           <div className="flex items-center gap-2.5">
+            {prevEp && (
+              <button
+                onClick={() => router.push(`/player/${prevEp.id}`)}
+                className="k-icon-48 bg-white/15 hover:bg-white/25 backdrop-blur-sm text-white"
+                aria-label="上一集"
+              >
+                <IconPrev className="w-5 h-5" />
+              </button>
+            )}
             <button
               onClick={togglePlay}
               className="k-icon-48 bg-[#2D8AE8] hover:bg-[#1F6CC9] text-white shadow-[0_6px_20px_rgba(45,138,232,0.35)]"
@@ -889,6 +987,15 @@ export default function PlayerPage() {
             </button>
           </div>
           <div className="flex items-center gap-2.5">
+            {nextEp && (
+              <button
+                onClick={() => router.push(`/player/${nextEp.id}`)}
+                className="k-icon-48 bg-white/15 hover:bg-white/25 backdrop-blur-sm text-white"
+                aria-label="下一集"
+              >
+                <IconNext className="w-5 h-5" />
+              </button>
+            )}
             <button
               onClick={() => {
                 const v = !autoNext;
@@ -912,6 +1019,14 @@ export default function PlayerPage() {
               <IconClock className="w-5 h-5" />
             </button>
             <button
+              onClick={() => setShowSettings((v) => !v)}
+              className="k-icon-48 bg-white/15 hover:bg-white/25 backdrop-blur-sm text-white"
+              aria-label="清晰度与倍速"
+              aria-expanded={showSettings}
+            >
+              <IconSettings className="w-5 h-5" />
+            </button>
+            <button
               onClick={toggleFullscreen}
               className="k-icon-48 bg-white/15 hover:bg-white/25 backdrop-blur-sm text-white"
               aria-label={isFullscreen ? "退出全屏" : "全屏播放"}
@@ -921,6 +1036,56 @@ export default function PlayerPage() {
           </div>
         </div>
       </div>
+
+      {showSettings && showControls && (
+        <div
+          className="absolute right-4 bottom-28 z-30 w-[238px] rounded-[20px] bg-black/80 backdrop-blur-md border border-white/15 p-4 text-white shadow-[0_12px_32px_rgba(0,0,0,0.45)]"
+          onClick={(e) => e.stopPropagation()}
+        >
+          <div className="text-[13px] font-semibold text-white/60 mb-2">清晰度</div>
+          <div className="flex flex-wrap gap-2 mb-4">
+            {qualities.length > 0 ? (
+              qualities.map((q) => (
+                <button
+                  key={q.id}
+                  onClick={() => chooseQuality(q.id)}
+                  className={`px-3 h-9 rounded-[12px] text-[14px] font-semibold transition-colors ${
+                    qualityId === q.id
+                      ? "bg-[#2D8AE8] text-white"
+                      : "bg-white/15 text-white/85 hover:bg-white/25"
+                  }`}
+                  aria-pressed={qualityId === q.id}
+                >
+                  {q.label}
+                </button>
+              ))
+            ) : (
+              <span className="text-[14px] text-white/70">自动</span>
+            )}
+          </div>
+          {manifest?.supportsSpeed !== false && (
+            <>
+              <div className="text-[13px] font-semibold text-white/60 mb-2">播放速度</div>
+              <div className="flex flex-wrap gap-2">
+                {PLAYBACK_SPEEDS.map((v) => (
+                  <button
+                    key={v}
+                    onClick={() => chooseSpeed(v)}
+                    className={`px-3 h-9 rounded-[12px] text-[14px] font-semibold transition-colors ${
+                      speed === v
+                        ? "bg-[#2D8AE8] text-white"
+                        : "bg-white/15 text-white/85 hover:bg-white/25"
+                    }`}
+                    aria-pressed={speed === v}
+                  >
+                    {v}x
+                  </button>
+                ))}
+              </div>
+            </>
+          )}
+        </div>
+      )}
 
       {resumeHint && (
         <div className="pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 z-30 px-5 py-3 rounded-[18px] bg-black/75 text-white text-[15px] font-semibold shadow-lg text-center whitespace-pre-line leading-relaxed">

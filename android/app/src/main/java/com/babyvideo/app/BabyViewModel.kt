@@ -15,6 +15,7 @@ import com.babyvideo.app.data.Core
 import com.babyvideo.app.data.EpisodeItem
 import com.babyvideo.app.data.GateResponse
 import com.babyvideo.app.data.Prefs
+import com.babyvideo.app.data.PlaybackManifest
 import com.babyvideo.app.data.SettingsProfile
 import com.babyvideo.app.data.WatchProgress
 import com.babyvideo.app.data.isValidBirthday
@@ -81,6 +82,16 @@ class BabyViewModel(app: Application) : AndroidViewModel(app) {
     var activeCat: String by mutableStateOf(prefs.activeCat)
         private set
 
+    /** 三端共享的合集收藏列表 */
+    var favorites: List<String> by mutableStateOf(emptyList())
+        private set
+
+    /** 播放页清晰度与倍速偏好（三端同键） */
+    var playerQuality: String by mutableStateOf(prefs.playerQuality)
+        private set
+    var playerSpeed: Float by mutableStateOf(prefs.playerSpeed)
+        private set
+
     /** 检测到的新版本（null 表示无需更新或已忽略） */
     var updateInfo by mutableStateOf<AppUpdateInfo?>(null)
         private set
@@ -93,6 +104,7 @@ class BabyViewModel(app: Application) : AndroidViewModel(app) {
     val age: Age get() = data?.settings?.age ?: Age(0, 0)
     val zone: String get() = data?.settings?.zone ?: "启蒙"
     val paceOnly: Boolean get() = data?.settings?.paceOnly ?: false
+    val blockExternalLinks: Boolean get() = data?.settings?.blockExternalLinks ?: false
 
     init {
         refresh()
@@ -128,7 +140,53 @@ class BabyViewModel(app: Application) : AndroidViewModel(app) {
         dailyLimitSec = s.dailyLimitSec
         onceLimitSec = s.onceLimitSec
         dailyLocked = s.dailyLocked
+        favorites = res.favorites
+        watchProgress.mergeRemote(res.progress)
+        syncProgress()
         checkForUpdate()
+    }
+
+    /** 云端观看进度同步（节流，失败静默不影响播放） */
+    private var lastProgressSyncAt = 0L
+    fun syncProgress(force: Boolean = false) {
+        val now = System.currentTimeMillis()
+        if (!force && now - lastProgressSyncAt < 3000L) return
+        val entries = watchProgress.entriesForSync()
+        if (entries.isEmpty()) return
+        lastProgressSyncAt = now
+        viewModelScope.launch {
+            try {
+                val merged = withContext(Dispatchers.IO) { api.syncProgress(entries) }
+                watchProgress.mergeRemote(merged)
+            } catch (_: Exception) {
+                // 网络异常时保留本机进度，下次启动再合并
+            }
+        }
+    }
+
+    suspend fun playbackManifest(episodeId: String): PlaybackManifest =
+        withContext(Dispatchers.IO) { api.playbackManifest(episodeId) }
+
+    fun selectPlayerQuality(id: String) {
+        playerQuality = id
+        prefs.playerQuality = id
+    }
+
+    fun selectPlayerSpeed(speed: Float) {
+        playerSpeed = speed
+        prefs.playerSpeed = speed
+    }
+
+    fun toggleFavorite(collectionId: String) {
+        val favorited = collectionId !in favorites
+        favorites = if (favorited) favorites + collectionId else favorites - collectionId
+        viewModelScope.launch {
+            try {
+                favorites = withContext(Dispatchers.IO) { api.setFavorite(collectionId, favorited) }
+            } catch (_: Exception) {
+                favorites = if (favorited) favorites - collectionId else favorites + collectionId
+            }
+        }
     }
 
     /** 回到前台时允许再次静默检查，避免首次启动网络失败后永久不再检查 */
@@ -294,6 +352,7 @@ class BabyViewModel(app: Application) : AndroidViewModel(app) {
         dailyLimitMin: Int? = null,
         onceLimitMin: Int? = null,
         paceOnly: Boolean? = null,
+        blockExternalLinks: Boolean? = null,
         newBase: String? = null,
         key: String? = null,
     ): String? {
@@ -340,6 +399,7 @@ class BabyViewModel(app: Application) : AndroidViewModel(app) {
                     dailyLimitMin = dailyLimitMin,
                     onceLimitMin = onceLimitMin,
                     paceOnly = paceOnly,
+                    blockExternalLinks = blockExternalLinks,
                 )
             }
             if (data != null) applyProfile(s) else refresh()

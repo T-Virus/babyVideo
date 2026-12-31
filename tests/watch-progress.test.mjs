@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { RECENT_PROGRESS_LIMIT } from "../lib/core.ts";
 import {
   clearWatchProgress,
   collectionResume,
@@ -102,4 +103,23 @@ test("看完判定：距片尾不足 5 秒算看完，重新打开不足 3 秒�
   assert.equal(getWatchProgress("e2")?.completed, false);
   assert.equal(collectionResume("c1", eps())?.episodeId, "e2");
   assert.equal(collectionResume("c1", eps())?.posSec, 10);
+});
+
+test("本机观看记录仅保留最近 8 条，写入新数据移除最旧，重看旧集置顶", () => {
+  store.clear();
+  assert.equal(RECENT_PROGRESS_LIMIT, 8);
+  for (let i = 1; i <= 10; i++) {
+    saveWatchProgress(`ep${i}`, "c1", 10 + i, 120);
+  }
+  const map = JSON.parse(store.get("baby.watch.progress"));
+  assert.equal(Object.keys(map).length, 8);
+  assert.equal(map.ep1, undefined);
+  assert.equal(map.ep2, undefined);
+  assert.ok(map.ep10);
+  // 重看最早被淘汰的 ep1：置顶并挤出当前最旧 ep3
+  saveWatchProgress("ep1", "c1", 45, 120);
+  const after = JSON.parse(store.get("baby.watch.progress"));
+  assert.equal(Object.keys(after).length, 8);
+  assert.equal(after.ep3, undefined);
+  assert.equal(after.ep1.posSec, 45);
 });

@@ -48,10 +48,12 @@ export struct CollectionView {
   @State descCut: number = -1;
   @State descWidth: number = 0;
   @Prop activeRange: number = 0;
+  @Prop favorites: string[] = [];
   onBack: () => void = () => {};
   onPlay: (episodeId: string) => void = () => {};
   onEnd: (type: string) => void = () => {};
   onSelectRange: (idx: number) => void = () => {};
+  onToggleFavorite: (cid: string) => void = () => {};
 
   private onCollectionChanged(): void {
     this.descExpanded = false;
@@ -119,7 +121,12 @@ export struct CollectionView {
   }
 
   private episodePlayable(ep: EpisodeItem): boolean {
-    return visibleEpisode(ep, this.collection, this.settings.age, this.settings.zone, this.settings.paceOnly);
+    return visibleEpisode(ep, this.collection, this.settings.age, this.settings.zone,
+      this.settings.paceOnly, this.settings.blockExternalLinks === true);
+  }
+
+  private isFavorite(): boolean {
+    return this.favorites.indexOf(this.collection.id) >= 0;
   }
 
   /** 当前年龄 / 分区 / 节奏过滤后仍可看的分集（续播候选只从这里挑） */
@@ -463,6 +470,18 @@ export struct CollectionView {
               .textAlign(TextAlign.End)
               .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
               .layoutWeight(1).margin({ left: 12 })
+
+            Row() {
+              Text(this.isFavorite() ? '★' : '☆')
+                .fontSize(24).fontWeight(FontWeight.Bold)
+                .fontColor(this.isFavorite() ? '#F5A623' : COLOR_SUB)
+            }
+            .width(48).height(48).justifyContent(FlexAlign.Center)
+            .backgroundColor(COLOR_CARD).borderRadius(16)
+            .border({ width: 1, color: COLOR_LINE })
+            .onClick(() => {
+              this.onToggleFavorite(this.collection.id);
+            })
           }
           .width('100%').padding({ left: 16, right: 16, top: 12, bottom: 10 })
           .alignItems(VerticalAlign.Center)

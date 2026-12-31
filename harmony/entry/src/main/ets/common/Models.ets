@@ -53,6 +53,7 @@ export interface SettingsProfile {
   customDailySec: number | null;
   customOnceSec: number | null;
   paceOnly: boolean;
+  blockExternalLinks?: boolean;
   age: Age;
   zone: string;
   dailyLimitSec: number;
@@ -67,6 +68,72 @@ export interface BootstrapData {
   collections: CollectionItem[];
   episodes: EpisodeItem[];
   settings: SettingsProfile;
+  favorites?: string[];
+  progress?: Record<string, WatchProgressEntry>;
+}
+
+export interface PlaybackQuality {
+  id: string;
+  label: string;
+  height: number;
+  bandwidth: number;
+  url: string;
+}
+
+export interface PlaybackSource {
+  type: string;
+  platform: string;
+  url: string;
+  qualities: PlaybackQuality[];
+}
+
+export interface PlaybackManifest {
+  videoId: string;
+  title: string;
+  episode: number;
+  defaultQuality: string;
+  sources: PlaybackSource[];
+  supportsSpeed: boolean;
+}
+
+export const PLAYBACK_SPEEDS: number[] = [0.75, 1, 1.25, 1.5, 2];
+
+export interface WatchProgressEntry {
+  collectionId: string;
+  posSec: number;
+  durationSec: number;
+  updatedAt: number;
+  completed?: boolean;
+}
+
+export interface ProgressSyncItem extends WatchProgressEntry {
+  episodeId: string;
+}
+
+export interface FavoritesData {
+  favorites: string[];
+}
+
+export interface ProgressSyncData {
+  progress: Record<string, WatchProgressEntry>;
+}
+
+export interface PlaybackManifestEnvelope {
+  ok: boolean;
+  data?: PlaybackManifest;
+  error?: string;
+}
+
+export interface FavoritesEnvelope {
+  ok: boolean;
+  data?: FavoritesData;
+  error?: string;
+}
+
+export interface ProgressSyncEnvelope {
+  ok: boolean;
+  data?: ProgressSyncData;
+  error?: string;
 }
 
 export interface GateContext {
@@ -143,6 +210,7 @@ export interface SettingsPatch {
   dailyLimitMin?: number;
   onceLimitMin?: number;
   paceOnly?: boolean;
+  blockExternalLinks?: boolean;
   resetLimits?: boolean;
 }
 
@@ -184,6 +252,7 @@ export function emptySettings(): SettingsProfile {
     customDailySec: null,
     customOnceSec: null,
     paceOnly: false,
+    blockExternalLinks: false,
     age: { years: 0, months: 0 },
     zone: '启蒙',
     dailyLimitSec: 0,

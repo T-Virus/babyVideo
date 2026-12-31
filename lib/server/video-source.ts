@@ -8,7 +8,10 @@
 
 import crypto from "node:crypto";
 import fs from "node:fs";
+import http from "node:http";
+import https from "node:https";
 import path from "node:path";
+import { Readable } from "node:stream";
 import { probeVideoDuration } from "@/lib/server/media-meta";
 import { uploadRoot } from "@/lib/server/upload";
 import { mediaSignature, verifyMediaSignature } from "@/lib/server/auth";
@@ -2160,6 +2163,111 @@ function upstreamReferers(host: string, primary: string, origin: string): string
   return list;
 }
 
+interface Http1Upstream {
+  status: number;
+  headers: http.IncomingHttpHeaders;
+  body: ReadableStream<Uint8Array>;
+}
+
+/**
+ * 用 HTTP/1.1 拉取媒体流并转成容错 Web ReadableStream。
+ *
+ * 背景：Node 内置 fetch 在 HTTP/2 下会严格校验 content-length，
+ * 部分 CDN（尤其带 Range 或边缘转码时）声明的长度与实际 body 字节数不符，
+ * 触发 UND_ERR_RES_CONTENT_LENGTH_MISMATCH / http2ErrorCode=2，
+ * 使 fetch body 被 terminate，Next.js 将其 pipe 给客户端时抛出 "failed to pipe response"。
+ * 媒体数据面改走 HTTP/1.1，并对上游异常断开做优雅收尾（交给播放器 Range 续传），
+ * 避免整条播放请求变成 502/503。
+ */
+function streamViaHttp1(
+  target: string,
+  req: Request,
+  headers: Record<string, string>,
+  redirectsLeft = 5
+): Promise<Http1Upstream> {
+  return new Promise((resolve, reject) => {
+    let url: URL;
+    try {
+      url = new URL(target);
+    } catch {
+      reject(new Error("Bad target"));
+      return;
+    }
+    if (url.protocol !== "http:" && url.protocol !== "https:") {
+      reject(new Error("Bad protocol"));
+      return;
+    }
+    if (isUnsafeUpstreamHost(url.hostname)) {
+      reject(new Error("Blocked target"));
+      return;
+    }
+    const mod = url.protocol === "https:" ? https : http;
+    const upstream = mod.request(
+      url,
+      { method: "GET", headers, signal: req.signal },
+      (res) => {
+        const status = res.statusCode || 502;
+        if (status >= 300 && status < 400 && res.headers.location && redirectsLeft > 0) {
+          res.resume();
+          let next: string;
+          try {
+            next = new URL(res.headers.location, url).toString();
+          } catch {
+            reject(new Error("Bad redirect"));
+            return;
+          }
+          const nextHeaders = { ...headers };
+          try {
+            if (new URL(next).origin !== url.origin) delete nextHeaders.Referer;
+          } catch {
+            // ignore
+          }
+          streamViaHttp1(next, req, nextHeaders, redirectsLeft - 1).then(resolve, reject);
+          return;
+        }
+        if (status < 200 || status >= 300) {
+          res.resume();
+          reject(new Error(`Upstream error ${status}`));
+          return;
+        }
+        const source = Readable.toWeb(res) as ReadableStream<Uint8Array>;
+        const reader = source.getReader();
+        let closed = false;
+        const body = new ReadableStream<Uint8Array>({
+          async pull(controller) {
+            if (closed) {
+              controller.close();
+              return;
+            }
+            try {
+              const { done, value } = await reader.read();
+              if (done) {
+                closed = true;
+                controller.close();
+                return;
+              }
+              if (value) controller.enqueue(value);
+            } catch {
+              // 上游 content-length 不符或连接提前重置：优雅结束本次响应，
+              // 不把异常抛给 Next.js 的响应管道，播放器可自行按 Range 续传
+              closed = true;
+              controller.close();
+            }
+          },
+          async cancel(reason) {
+            closed = true;
+            await reader.cancel(reason).catch(() => {});
+            res.destroy();
+          },
+        });
+        resolve({ status, headers: res.headers, body });
+      }
+    );
+    upstream.on("error", reject);
+    upstream.end();
+  });
+}
+
 export async function proxyRemote(
   target: string,
   req: Request,
@@ -2277,17 +2385,39 @@ export async function proxyRemote(
       });
     }
 
+    // 媒体数据面改走 HTTP/1.1，绕开 undici HTTP/2 对 content-length 的严格校验；
+    // 先释放 fetch 侧 stream，避免残留连接与 length mismatch 异常继续冒泡
+    await upstream.body?.cancel().catch(() => {});
+    const range = req.headers.get("range");
+    let h1: Http1Upstream;
+    try {
+      h1 = await streamViaHttp1(
+        finalUrl,
+        req,
+        baseHeaders({
+          ...(usedReferer ? { Referer: usedReferer } : {}),
+          Accept: "*/*",
+          "Accept-Encoding": "identity",
+          ...(range ? { Range: range } : {}),
+        })
+      );
+    } catch (e) {
+      lastError = describeFetchError(e);
+      if (i === candidates.length - 1) return new Response(lastError, { status: 502 });
+      continue;
+    }
+
     const outHeaders = new Headers();
     outHeaders.set("Content-Type", guessContentType(finalUrl, ct));
-    const len = upstream.headers.get("content-length");
-    if (len) outHeaders.set("Content-Length", len);
-    const cr = upstream.headers.get("content-range");
-    if (cr) outHeaders.set("Content-Range", cr);
-    outHeaders.set("Accept-Ranges", upstream.headers.get("accept-ranges") || "bytes");
+    // 不向下游透传上游 Content-Length：上游 HTTP/2 CDN 的长度声明可能与实际字节不符，
+    // 透传会把长度错误传播给播放器；改为 chunked 传输，由 Content-Range 保留 Range 语义
+    const cr = h1.headers["content-range"];
+    if (typeof cr === "string") outHeaders.set("Content-Range", cr);
+    outHeaders.set("Accept-Ranges", h1.headers["accept-ranges"] || "bytes");
     outHeaders.set("Cache-Control", "private, max-age=0, no-store");
     outHeaders.set("Access-Control-Allow-Origin", "*");
     outHeaders.set("X-Content-Type-Options", "nosniff");
-    return new Response(upstream.body, { status: upstream.status, headers: outHeaders });
+    return new Response(h1.body, { status: h1.status, headers: outHeaders });
   }
   return new Response(lastError, { status: 502 });
 }

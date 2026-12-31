@@ -11,12 +11,23 @@ import {
 } from "react";
 import type { Collection, Episode } from "@/lib/data";
 import { apiJson, apiRequest } from "@/lib/client-api";
+import { mergeRemoteProgress, type WatchProgressEntry } from "@/lib/watch-progress";
+
+export interface RecentEntry extends WatchProgressEntry {
+  episodeId: string;
+  episode: Episode | null;
+  collection: Collection | null;
+}
 
 interface ContentContextValue {
   collections: Collection[];
   episodes: Episode[];
   loading: boolean;
   error: string;
+  favorites: string[];
+  recent: RecentEntry[];
+  toggleFavorite: (collectionId: string) => Promise<void>;
+  refreshLibrary: () => Promise<void>;
   refresh: () => Promise<void>;
   createCollection: (input: Omit<Collection, "id">) => Promise<Collection>;
   updateCollection: (id: string, patch: Partial<Collection>) => Promise<void>;
@@ -49,6 +60,40 @@ export function ContentProvider({ children }: { children: ReactNode }) {
   const [episodes, setEpisodes] = useState<Episode[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [favorites, setFavorites] = useState<string[]>([]);
+  const [recent, setRecent] = useState<RecentEntry[]>([]);
+
+  const refreshLibrary = useCallback(async () => {
+    try {
+      const data = await apiRequest<{
+        favorites: string[];
+        recent: RecentEntry[];
+        progress: Record<string, WatchProgressEntry>;
+      }>("/api/me/library");
+      setFavorites(data.favorites || []);
+      setRecent(data.recent || []);
+      mergeRemoteProgress(data.progress);
+    } catch {
+      /* 网络异常时沿用本机收藏 / 观看记录 */
+    }
+  }, []);
+
+  const toggleFavorite = useCallback(async (collectionId: string) => {
+    const favorited = !favorites.includes(collectionId);
+    // 乐观更新，失败后以服务端为准
+    setFavorites((prev) =>
+      favorited ? [...prev.filter((x) => x !== collectionId), collectionId] : prev.filter((x) => x !== collectionId)
+    );
+    try {
+      const res = await apiRequest<{ favorites: string[] }>(
+        "/api/me/favorites",
+        apiJson("POST", { collectionId, favorited })
+      );
+      setFavorites(res.favorites || []);
+    } catch {
+      await refreshLibrary();
+    }
+  }, [favorites, refreshLibrary]);
 
   const refresh = useCallback(async () => {
     try {
@@ -68,7 +113,8 @@ export function ContentProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     void refresh();
-  }, [refresh]);
+    void refreshLibrary();
+  }, [refresh, refreshLibrary]);
 
   const createCollection = useCallback(
     async (input: Omit<Collection, "id">): Promise<Collection> => {
@@ -173,6 +219,10 @@ export function ContentProvider({ children }: { children: ReactNode }) {
       episodes,
       loading,
       error,
+      favorites,
+      recent,
+      toggleFavorite,
+      refreshLibrary,
       refresh,
       createCollection,
       updateCollection,
@@ -190,6 +240,10 @@ export function ContentProvider({ children }: { children: ReactNode }) {
       episodes,
       loading,
       error,
+      favorites,
+      recent,
+      toggleFavorite,
+      refreshLibrary,
       refresh,
       createCollection,
       updateCollection,

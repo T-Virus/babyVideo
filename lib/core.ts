@@ -63,6 +63,8 @@ export function ageRangeOfZones(zones: readonly Zone[]): ZoneAgeRange {
 // 每日上限硬顶：60 分钟（文档「每日调60→仍≤60硬顶」）
 export const HARD_DAILY_CAP_SEC = 60 * 60;
 export const MIN_DAILY_LIMIT_SEC = 5 * 60;
+// 最近播放 / 观看记录保留上限：超出时按 updatedAt 移除最旧，仅保留最新 8 条（三端一致）
+export const RECENT_PROGRESS_LIMIT = 8;
 
 export interface GateContext {
   age: Age;
@@ -73,6 +75,8 @@ export interface GateContext {
   onceLimitSec: number;
   dailyLocked: boolean;
   paceOnly: boolean;
+  /** 家长控制：禁止打开第三方平台内嵌页面（B 站等已由服务端代理为原生流的除外） */
+  blockExternalLinks?: boolean;
   query?: string;
 }
 
@@ -132,7 +136,14 @@ export function visibleCollection(c: Collection, ctx: GateContext): boolean {
   return true;
 }
 
-// 分集可见性：所属合集可见 + 已绑定本地文件 + 慢节奏
+// 家长控制：第三方平台内嵌页面需单独阻断；已由服务端解析为原生代理流的平台不受影响
+export function isBlockedExternalEmbed(e: Episode): boolean {
+  if (e.videoKind !== "embed" || !e.videoEmbed) return false;
+  if (e.videoPlatform === "bilibili" || /bilibili\.com/i.test(e.videoUrl || "")) return false;
+  return true;
+}
+
+// 分集可见性：所属合集可见 + 已绑定本地文件 + 慢节奏 + 外链管控
 export function visibleEpisode(
   e: Episode,
   c: Collection,
@@ -141,6 +152,7 @@ export function visibleEpisode(
   if (!visibleCollection(c, ctx)) return false;
   if (!e.playable || !e.file) return false;
   if (!paceAllowed(e.pace, ctx.paceOnly)) return false;
+  if (ctx.blockExternalLinks && isBlockedExternalEmbed(e)) return false;
   return true;
 }
 

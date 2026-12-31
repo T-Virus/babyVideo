@@ -13,6 +13,8 @@ data class ZoneRule(val onceSec: Int, val dailySec: Int)
 object Core {
     const val HARD_DAILY_CAP_SEC = 60 * 60
     const val MIN_DAILY_LIMIT_SEC = 5 * 60
+    // 最近播放 / 观看记录保留上限：超出时按 updatedAt 移除最旧，仅保留最新 8 条（三端一致）
+    const val RECENT_PROGRESS_LIMIT = 8
 
     val ZONE_ORDER: List<String> = listOf("启蒙", "探索", "进阶", "成长")
 
@@ -103,10 +105,15 @@ object Core {
         age: Age,
         zone: String,
         paceOnly: Boolean,
+        blockExternalLinks: Boolean = false,
     ): Boolean {
         if (!visibleCollection(c, age, zone, paceOnly)) return false
         if (!e.playable || e.file.isEmpty()) return false
         if (!paceAllowed(e.pace, paceOnly)) return false
+        if (blockExternalLinks && e.videoKind == "embed" && e.videoEmbed.isNotEmpty() &&
+            !e.videoPlatform.equals("bilibili", ignoreCase = true) &&
+            !e.videoUrl.contains("bilibili.com", ignoreCase = true)
+        ) return false
         return true
     }
 

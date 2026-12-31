@@ -10,6 +10,7 @@ import {
   EpisodeItem,
   SettingsPatch,
   SettingsProfile,
+  ProgressSyncItem,
   UsageResult,
   emptyCollection,
   emptyEpisode,
@@ -17,7 +18,10 @@ import {
 } from '../common/Models';
 import { BabyApi } from '../common/Api';
 import { EpisodeRange, episodeRangeIndex, episodeRanges, visibleEpisode } from '../common/Core';
-import { collectionResume, lastPlayedEpisode, ResumeTarget } from '../common/WatchProgress';
+import {
+  collectionResume, entriesForSync, lastPlayedEpisode, mergeRemoteProgress,
+  progressRevision, registerProgressSync, ResumeTarget
+} from '../common/WatchProgress';
 import {
   getActiveCat,
   getActiveRange,
@@ -64,6 +68,8 @@ struct Index {
   @State endType: string = 'done';
   @State activeCat: string = 'habit';
   @State activeRange: number = 0;
+  @State favorites: string[] = [];
+  @State progressRevision: number = 0;
 
   // 在线更新状态
   @State updateInfo: AppUpdateInfo | null = null;
@@ -75,6 +81,7 @@ struct Index {
   private updateChecked: boolean = false;
 
   private usageQueue: Promise<void> = Promise.resolve();
+  private syncingProgress: boolean = false;
   private win?: window.Window;
   private sizeListener: (size: window.Size) => void = (size: window.Size): void => {
     AppStorage.setOrCreate('winWidth', size.width);
@@ -105,6 +112,7 @@ struct Index {
 
   onPageShow(): void {
     if (this.ready && this.page === 'home') {
+      void this.syncProgress();
       this.refreshIfDayChanged();
     }
     if (this.page === 'player') {
@@ -134,6 +142,10 @@ struct Index {
     this.adminToken = getAdminToken();
     this.parentToken = getParentToken();
     this.activeCat = getActiveCat();
+    registerProgressSync((): void => {
+      this.progressRevision += 1;
+      void this.syncProgress();
+    });
     await this.refresh();
   }
 
@@ -165,7 +177,51 @@ struct Index {
     this.dailyUsedSec = data.settings.dailyUsedSec;
     this.dailyLocked = data.settings.dailyLocked;
     this.remainDailySec = data.settings.remainDailySec;
+    mergeRemoteProgress(data.progress);
+    this.progressRevision = progressRevision();
+    if (data.favorites !== undefined) {
+      this.favorites = data.favorites;
+    }
     this.checkUpdate();
+  }
+
+  /** 本机进度变更后同步云端，并以 updatedAt 合并其他终端记录 */
+  private async syncProgress(): Promise<void> {
+    if (this.syncingProgress || this.serverBase.length === 0) {
+      return;
+    }
+    const entries: ProgressSyncItem[] = entriesForSync();
+    if (entries.length === 0) {
+      return;
+    }
+    this.syncingProgress = true;
+    try {
+      const res = await BabyApi.syncProgress(this.serverBase, entries);
+      mergeRemoteProgress(res.progress);
+      this.progressRevision = progressRevision();
+    } catch (e) {
+      // 网络抖动时保留本机记录，下次播放或回到首页再同步
+    } finally {
+      this.syncingProgress = false;
+    }
+  }
+
+  private async toggleFavorite(cid: string): Promise<void> {
+    if (cid.length === 0) {
+      return;
+    }
+    const favorited: boolean = this.favorites.indexOf(cid) < 0;
+    this.favorites = favorited
+      ? [...this.favorites, cid]
+      : this.favorites.filter((x: string) => x !== cid);
+    try {
+      const res = await BabyApi.setFavorite(this.serverBase, cid, favorited);
+      this.favorites = res.favorites;
+    } catch (e) {
+      this.favorites = favorited
+        ? this.favorites.filter((x: string) => x !== cid)
+        : [...this.favorites, cid];
+    }
   }
 
   // ---------- 在线更新 ----------
@@ -677,7 +733,8 @@ struct Index {
     }
     const visible: EpisodeItem[] = [];
     for (let i: number = 0; i < eps.length; i++) {
-      if (visibleEpisode(eps[i], c, this.settings.age, this.settings.zone, this.settings.paceOnly)) {
+      if (visibleEpisode(eps[i], c, this.settings.age, this.settings.zone,
+        this.settings.paceOnly, this.settings.blockExternalLinks === true)) {
         visible.push(eps[i]);
       }
     }
@@ -722,7 +779,8 @@ struct Index {
 
   private goHome(): void {
     this.page = 'home';
-    // 回到首页时与服务端对齐一次今日用量
+    // 回到首页时同步本机进度并与服务端对齐今日用量
+    void this.syncProgress();
     this.refresh();
   }
 
@@ -800,9 +858,13 @@ struct Index {
           dailyLocked: this.dailyLocked,
           remainDailySec: this.remainDailySec,
           activeRange: this.activeRange,
+          favorites: this.favorites,
           onSelectRange: (idx: number): void => {
             this.activeRange = idx;
             setActiveRange(this.collectionId, idx);
+          },
+          onToggleFavorite: (cid: string): void => {
+            void this.toggleFavorite(cid);
           },
           onBack: (): void => {
             this.page = 'home';
@@ -858,9 +920,14 @@ struct Index {
           dailyLocked: this.dailyLocked,
           remainDailySec: this.remainDailySec,
           activeCat: this.activeCat,
+          favorites: this.favorites,
+          progressRevision: this.progressRevision,
           onSelectCat: (id: string): void => {
             this.activeCat = id;
             setActiveCat(id);
+          },
+          onOpenPlayer: (eid: string): void => {
+            this.openPlayer(eid);
           },
           onOpenSettings: (): void => {
             this.page = 'settings';

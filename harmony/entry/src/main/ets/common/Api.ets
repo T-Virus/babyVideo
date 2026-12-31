@@ -4,9 +4,16 @@ import {
   BootstrapData,
   BootstrapEnvelope,
   ErrorEnvelope,
+  FavoritesData,
+  FavoritesEnvelope,
   GateData,
   GateEnvelope,
   GateRequest,
+  PlaybackManifest,
+  PlaybackManifestEnvelope,
+  ProgressSyncData,
+  ProgressSyncEnvelope,
+  ProgressSyncItem,
   SettingsEnvelope,
   SettingsPatch,
   SettingsProfile,
@@ -258,6 +265,55 @@ export class BabyApi {
     const env: SettingsEnvelope = JSON.parse(text) as SettingsEnvelope;
     if (!env.ok || env.data === undefined) {
       throw new ApiError(env.error ?? '生日保存响应异常');
+    }
+    return env.data;
+  }
+
+  /** 统一播放源清单：三端共用同一份清晰度档位 */
+  static async playbackManifest(base: string, episodeId: string): Promise<PlaybackManifest> {
+    const text: string = await send(
+      base + '/api/video/manifest/' + encodeURIComponent(episodeId),
+      http.RequestMethod.GET,
+      ''
+    );
+    const env: PlaybackManifestEnvelope = JSON.parse(text) as PlaybackManifestEnvelope;
+    if (!env.ok || env.data === undefined) {
+      throw new ApiError(env.error ?? '播放清单响应异常');
+    }
+    return env.data;
+  }
+
+  /** 上传本机观看进度并按 updatedAt 合并云端记录 */
+  static async syncProgress(
+    base: string,
+    entries: ProgressSyncItem[]
+  ): Promise<ProgressSyncData> {
+    const text: string = await send(
+      base + '/api/me/progress',
+      http.RequestMethod.POST,
+      JSON.stringify({ entries: entries })
+    );
+    const env: ProgressSyncEnvelope = JSON.parse(text) as ProgressSyncEnvelope;
+    if (!env.ok || env.data === undefined) {
+      throw new ApiError(env.error ?? '进度同步响应异常');
+    }
+    return env.data;
+  }
+
+  /** 收藏 / 取消收藏合集，返回最新收藏列表 */
+  static async setFavorite(
+    base: string,
+    collectionId: string,
+    favorited: boolean
+  ): Promise<FavoritesData> {
+    const text: string = await send(
+      base + '/api/me/favorites',
+      http.RequestMethod.POST,
+      JSON.stringify({ collectionId: collectionId, favorited: favorited })
+    );
+    const env: FavoritesEnvelope = JSON.parse(text) as FavoritesEnvelope;
+    if (!env.ok || env.data === undefined) {
+      throw new ApiError(env.error ?? '收藏响应异常');
     }
     return env.data;
   }

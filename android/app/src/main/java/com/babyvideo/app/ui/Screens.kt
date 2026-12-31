@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.ClickableText
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -46,6 +47,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.AnnotatedString
@@ -210,6 +212,7 @@ fun HomeScreen(
     vm: BabyViewModel,
     onOpenSettings: () -> Unit,
     onOpenCollection: (String) -> Unit,
+    onOpenPlayer: (String) -> Unit,
     onEnd: (String) -> Unit,
 ) {
     val age = vm.age
@@ -221,10 +224,20 @@ fun HomeScreen(
     val remainMin = ceil(vm.remainDailySec / 60.0).toInt()
     val pct = if (dailyLimitSec > 0) dailyUsedSec.toFloat() / dailyLimitSec else 0f
 
+    var query by remember { mutableStateOf("") }
     val visibleCollections = vm.collections.filter { Core.visibleCollection(it, age, zone, paceOnly) }
     val visibleCats = CATEGORIES.filter { cat -> visibleCollections.any { it.cat.contains(cat.id) } }
     val currentCat = if (visibleCats.any { it.id == vm.activeCat }) vm.activeCat else visibleCats.firstOrNull()?.id
-    val shown = visibleCollections.filter { currentCat != null && it.cat.contains(currentCat) }
+    val trimmedQuery = query.trim()
+    val shown = if (trimmedQuery.isNotEmpty()) {
+        visibleCollections.filter { it.title.contains(trimmedQuery) }
+    } else {
+        visibleCollections.filter { currentCat != null && it.cat.contains(currentCat) }
+    }
+    val recent = remember(vm.watchProgress.revision(), visibleCollections, vm.episodes) {
+        vm.watchProgress.recent(vm.episodes, visibleCollections)
+    }
+    val favVisible = vm.favorites.mapNotNull { id -> visibleCollections.firstOrNull { it.id == id } }
     val compact = screenClass() == ScreenClass.Compact
 
     // 固定视口：整页不滚动，顶栏/状态/分类/标题固定，仅卡片列表内部滚动
@@ -252,7 +265,35 @@ fun HomeScreen(
                 }
             }
 
-            if (visibleCats.isNotEmpty()) {
+            Spacer(Modifier.height(10.dp))
+            Row(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp))
+                    .background(Color.White).padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("🔍", fontSize = 18.sp)
+                Spacer(Modifier.width(10.dp))
+                BasicTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    singleLine = true,
+                    textStyle = TextStyle(fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = InkColor),
+                    modifier = Modifier.weight(1f),
+                    decorationBox = { inner ->
+                        if (query.isEmpty()) Text("搜索动画片", fontSize = 16.sp, color = MutedColor)
+                        inner()
+                    }
+                )
+                if (query.isNotEmpty()) {
+                    Box(
+                        Modifier.size(32.dp).clip(CircleShape).background(BrandBlueSoft)
+                            .clickable { query = "" },
+                        contentAlignment = Alignment.Center
+                    ) { Text("✕", fontSize = 14.sp, color = BrandBlueDeep) }
+                }
+            }
+
+            if (trimmedQuery.isEmpty() && visibleCats.isNotEmpty()) {
                 Spacer(Modifier.height(12.dp))
                 Row(
                     Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(vertical = 2.dp),
@@ -293,6 +334,83 @@ fun HomeScreen(
             Column(
                 Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(bottom = 12.dp)
             ) {
+                if (trimmedQuery.isEmpty() && recent.isNotEmpty()) {
+                    Text("🕒 最近播放", fontSize = 17.sp, fontWeight = FontWeight.Bold, color = InkColor)
+                    Spacer(Modifier.height(8.dp))
+                    Row(
+                        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(bottom = 12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        recent.forEach { (ep, entry) ->
+                            val col = visibleCollections.firstOrNull { it.id == ep.collectionId }
+                            val pctDone = if (entry.durationSec > 0) (entry.posSec.toFloat() / entry.durationSec).coerceIn(0f, 1f) else 0f
+                            Column(
+                                Modifier.width(140.dp).clip(RoundedCornerShape(18.dp))
+                                    .background(Color.White).clickable { onOpenPlayer(ep.id) }
+                            ) {
+                                Box(
+                                    Modifier.fillMaxWidth().height(78.dp).background(
+                                        Brush.linearGradient(
+                                            listOf(
+                                                parseColorSafe(col?.from ?: "#FFF4D6", Color(0xFFFFF4D6)),
+                                                parseColorSafe(col?.to ?: "#D3E8FF", Color(0xFFD3E8FF)),
+                                            )
+                                        )
+                                    ),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(col?.emoji ?: "🎬", fontSize = 30.sp)
+                                    Text(
+                                        "第 ${ep.no} 集",
+                                        fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color.White,
+                                        modifier = Modifier.align(Alignment.TopEnd).padding(6.dp)
+                                            .clip(RoundedCornerShape(8.dp)).background(Color.Black.copy(alpha = 0.45f))
+                                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                                    )
+                                }
+                                Column(Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
+                                    Text(
+                                        col?.title ?: ep.title, fontSize = 14.sp,
+                                        fontWeight = FontWeight.SemiBold, color = InkColor,
+                                        maxLines = 1, overflow = TextOverflow.Ellipsis
+                                    )
+                                    Spacer(Modifier.height(6.dp))
+                                    KidProgress(
+                                        progress = pctDone, modifier = Modifier.fillMaxWidth(),
+                                        track = Color(0xFFE6F2FF), start = BrandBlue, end = BrandBlue, height = 4.dp
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+                if (trimmedQuery.isEmpty() && favVisible.isNotEmpty()) {
+                    Text("⭐ 我的收藏", fontSize = 17.sp, fontWeight = FontWeight.Bold, color = InkColor)
+                    Spacer(Modifier.height(8.dp))
+                    Row(
+                        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(bottom = 12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        favVisible.forEach { c ->
+                            Column(
+                                Modifier.width(140.dp).clip(RoundedCornerShape(18.dp))
+                                    .background(Color.White).clickable { onOpenCollection(c.id) }
+                            ) {
+                                Box(
+                                    Modifier.fillMaxWidth().height(78.dp).background(
+                                        Brush.linearGradient(listOf(parseColorSafe(c.from, Color(0xFFFFF4D6)), parseColorSafe(c.to, Color(0xFFD3E8FF))))
+                                    ),
+                                    contentAlignment = Alignment.Center
+                                ) { Text(c.emoji, fontSize = 30.sp) }
+                                Text(
+                                    c.title, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
+                                    color = InkColor, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
+                                )
+                            }
+                        }
+                    }
+                }
                 if (vm.collections.isEmpty()) {
                     EmptyStateCard(
                         icon = "📭",
@@ -568,7 +686,7 @@ fun CollectionScreen(
                 val totalSec = eps.sumOf { it.duration }
                 val watch = vm.watchProgress
                 // 续播只在当前可见 / 可看的分集里挑，避免推荐到年龄或节奏过滤掉的分集
-                val visibleEps = eps.filter { Core.visibleEpisode(it, c, age, zone, paceOnly) }
+                val visibleEps = eps.filter { Core.visibleEpisode(it, c, age, zone, paceOnly, vm.blockExternalLinks) }
                 val resume = watch.resumeTarget(c.id, visibleEps)
                 val resumeEp = eps.firstOrNull { it.id == resume?.episodeId }
                 val lastPlayed = watch.lastPlayed(c.id, eps)
@@ -610,6 +728,14 @@ fun CollectionScreen(
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f)
                         )
+                        val favorited = c.id in vm.favorites
+                        Box(
+                            Modifier.size(48.dp).clip(CircleShape).background(BrandBlueSoft)
+                                .clickable { vm.toggleFavorite(c.id) },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(if (favorited) "★" else "☆", fontSize = 22.sp, color = BrandBlueDeep)
+                        }
                     }
 
                     // 合集信息卡：仅上半部分（封面区）点击即续播 / 看第一集，下半部分信息区不触发播放
@@ -788,7 +914,7 @@ fun CollectionScreen(
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
                             items(gridEps, key = { it.id }) { ep ->
-                                val playable = Core.visibleEpisode(ep, c, age, zone, paceOnly)
+                                val playable = Core.visibleEpisode(ep, c, age, zone, paceOnly, vm.blockExternalLinks)
                                 EpisodeCell(vm, ep, playable, resumeEp?.id == ep.id) {
                                     if (vm.dailyLocked || vm.remainDailySec <= 0) onEnd("daily") else onPlay(ep.id)
                                 }
@@ -1208,6 +1334,31 @@ fun SettingsScreen(vm: BabyViewModel, onBack: () -> Unit) {
                             save(
                                 { vm.saveSettings(paceOnly = !s.paceOnly) },
                                 if (!s.paceOnly) "已开启只看慢节奏" else "已关闭只看慢节奏"
+                            )
+                        }
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
+                SectionCard {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(
+                            Modifier.size(48.dp).clip(CircleShape).background(Color(0xFFFFF4E5)),
+                            contentAlignment = Alignment.Center
+                        ) { Text("🔗", fontSize = 22.sp) }
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text("限制外部链接", fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = InkColor)
+                            Spacer(Modifier.height(3.dp))
+                            Text(
+                                if (s.blockExternalLinks) "已开启：仅播放已解析的原生视频" else "已关闭",
+                                fontSize = 14.sp, color = SubColor
+                            )
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        SettingsSwitch(checked = s.blockExternalLinks, enabled = !busy) {
+                            save(
+                                { vm.saveSettings(blockExternalLinks = !s.blockExternalLinks) },
+                                if (!s.blockExternalLinks) "已开启限制外部链接" else "已关闭限制外部链接"
                             )
                         }
                     }

@@ -558,6 +558,13 @@ test("外链视频：解析直链 / HLS / 网页 / 内嵌并由服务端代理�
       rs.end(mp4);
       return;
     }
+    if (p === "/bad-length.mp4") {
+      // 模拟 CDN 在 HTTP/2 下声明的 content-length 远大于实际 body 字节数
+      rs.setHeader("Content-Type", "video/mp4");
+      rs.setHeader("Content-Length", "9999");
+      rs.end(Buffer.from("short-body"));
+      return;
+    }
     if (p === "/master.m3u8") {
       rs.setHeader("Content-Type", "application/vnd.apple.mpegurl");
       rs.end(masterM3u8);
@@ -661,16 +668,19 @@ test("外链视频：解析直链 / HLS / 网页 / 内嵌并由服务端代理�
   assert.equal(bootEp.file, `/api/video/${epData.id}`);
   assert.equal(bootEp.videoKind, "direct");
 
-  // 代理：完整流与 Range 透传
+  // 代理：完整流与 Range 透传；不透传上游 Content-Length，
+  // 避免 HTTP/2 上游长度声明与实际 body 不符时触发 undici UND_ERR_RES_CONTENT_LENGTH_MISMATCH
   const full = await fetch(`${base}/api/video/${epData.id}`);
   assert.equal(full.status, 200);
   assert.equal(full.headers.get("content-type"), "video/mp4");
+  assert.equal(full.headers.get("content-length"), null);
   assert.ok(Buffer.from(await full.arrayBuffer()).equals(mp4));
   const ranged = await fetch(`${base}/api/video/${epData.id}`, {
     headers: { Range: "bytes=4-15" },
   });
   assert.equal(ranged.status, 206);
   assert.equal(ranged.headers.get("content-range"), `bytes 4-15/${mp4.length}`);
+  assert.equal(ranged.headers.get("content-length"), null);
   assert.ok(Buffer.from(await ranged.arrayBuffer()).equals(mp4.subarray(4, 16)));
 
   // 未签名 / 伪造签名的流代理一律 403
@@ -812,6 +822,23 @@ test("外链视频：解析直链 / HLS / 网页 / 内嵌并由服务端代理�
     body: { collectionId: colId, title: "非法外链", videoUrl: "javascript:alert(1)", videoKind: "direct" },
   });
   assert.equal(badCreate.status, 400);
+
+  // 上游 Content-Length 与实际 body 不符：不向下游透传长度，且响应管道优雅收尾
+  const badLenEp = await req("/api/episodes", {
+    method: "POST",
+    headers: adminHeaders(),
+    body: {
+      collectionId: colId,
+      title: "长度声明异常",
+      videoUrl: `${up}/bad-length.mp4`,
+      videoKind: "direct",
+    },
+  });
+  assert.equal(badLenEp.status, 201);
+  const badLenRes = await fetch(`${base}/api/video/${badLenEp.json.data.id}`);
+  assert.equal(badLenRes.status, 200);
+  assert.equal(badLenRes.headers.get("content-length"), null);
+  assert.equal(Buffer.from(await badLenRes.arrayBuffer()).toString("utf8"), "short-body");
 
   // 6) 外链切回本地：清空外链字段后 file 不再返回代理地址（即使未显式传 file）
   const cleared = await req(`/api/episodes/${epData.id}`, {
@@ -2732,4 +2759,216 @@ test("安全加固：外部来源伪造回环 XFF 不抬高写限流配额", asy
   let lastStatus = 0;
   for (let i = 0; i < 121; i++) lastStatus = await forgedPost();
   assert.equal(lastStatus, 429);
+});
+
+// ---------------- 统一播放清单 / 云端收藏与观看记录 / 外链管控 ----------------
+
+test("统一播放清单：HLS 多码率输出三端共用清晰度假与签名代理档位", async () => {
+  const col = await req("/api/collections", {
+    method: "POST",
+    headers: adminHeaders(),
+    body: { title: "清单合集", minAge: 0, maxAge: 144, zones: ["启蒙", "探索", "进阶"] },
+  });
+  assert.equal(col.status, 201);
+  const ep = await req("/api/episodes", {
+    method: "POST",
+    headers: adminHeaders(),
+    body: {
+      collectionId: col.json.data.id,
+      title: "多码率测试集",
+      duration: 120,
+      playable: true,
+      source: "外链 · 测试",
+      videoUrl: "https://tv.cctv.cn/2026/01/10/VIDExWQrtbh20lidtjtB5y2p260110.shtml",
+      videoKind: "hls",
+      videoPlatform: "cctv",
+      videoStream: `${cctvMockBase}/hls/hd/main.m3u8`,
+    },
+  });
+  assert.equal(ep.status, 201);
+  const m = await req(`/api/video/manifest/${ep.json.data.id}`);
+  assert.equal(m.status, 200);
+  assert.equal(m.json.data.videoId, ep.json.data.id);
+  assert.equal(m.json.data.defaultQuality, "auto");
+  assert.equal(m.json.data.supportsSpeed, true);
+  assert.equal(m.json.data.sources[0].type, "hls");
+  const q = m.json.data.sources[0].qualities;
+  assert.equal(q[0].id, "auto");
+  assert.equal(q[0].url, `/api/video/${ep.json.data.id}`);
+  assert.ok(q.some((x) => x.id === "720p" && x.height === 720 && x.bandwidth === 2048000));
+  assert.ok(q.some((x) => x.id === "270p" && x.height === 270));
+  const hd = q.find((x) => x.id === "720p");
+  assert.match(hd.url, /^\/api\/video\/stream\?u=/);
+  const hdRes = await fetch(base + hd.url);
+  assert.equal(hdRes.status, 200);
+  const hdText = await hdRes.text();
+  assert.match(hdText, /\/api\/video\/stream\?u=/);
+  const segLine = hdText.split(/\r?\n/).find((l) => l.includes("/api/video/stream?"));
+  assert.ok(segLine);
+  const segRes = await fetch(base + segLine);
+  assert.equal(segRes.status, 200);
+  assert.equal(await segRes.text(), "CCTV-MOCK-HD-TS-DATA");
+  const missing = await req("/api/video/manifest/ep-not-exist");
+  assert.equal(missing.status, 404);
+});
+
+test("云端收藏与观看进度：三端共享并回显在 bootstrap 中", async () => {
+  const col = await req("/api/collections", {
+    method: "POST",
+    headers: adminHeaders(),
+    body: { title: "云同步合集", minAge: 0, maxAge: 144, zones: ["启蒙", "探索", "进阶"] },
+  });
+  assert.equal(col.status, 201);
+  const cid = col.json.data.id;
+  const ep = await req("/api/episodes", {
+    method: "POST",
+    headers: adminHeaders(),
+    body: { collectionId: cid, title: "云同步第1集", file: "/api/media/cloud.mp4", playable: true },
+  });
+  assert.equal(ep.status, 201);
+  const eid = ep.json.data.id;
+
+  const fav = await req("/api/me/favorites", {
+    method: "POST",
+    body: { collectionId: cid, favorited: true },
+  });
+  assert.equal(fav.status, 200);
+  assert.ok(fav.json.data.favorites.includes(cid));
+  const boot = await req("/api/bootstrap");
+  assert.ok(boot.json.data.favorites.includes(cid));
+
+  const p1 = await req("/api/me/progress", {
+    method: "POST",
+    body: {
+      entries: [
+        { episodeId: eid, posSec: 42, durationSec: 300, updatedAt: 1700000001000 },
+        { episodeId: eid, posSec: 12, durationSec: 300, updatedAt: 1700000000000 },
+      ],
+    },
+  });
+  assert.equal(p1.status, 200);
+  assert.equal(p1.json.data.progress[eid].posSec, 42);
+  const boot2 = await req("/api/bootstrap");
+  assert.equal(boot2.json.data.progress[eid].posSec, 42);
+
+  const unfav = await req("/api/me/favorites", {
+    method: "POST",
+    body: { collectionId: cid, favorited: false },
+  });
+  assert.ok(!unfav.json.data.favorites.includes(cid));
+});
+
+test("最近播放上限：仅保留最新 8 条，写入新进度移除最旧，重看旧集置顶", async () => {
+  const col = await req("/api/collections", {
+    method: "POST",
+    headers: adminHeaders(),
+    body: { title: "最近播放上限合集", minAge: 0, maxAge: 144, zones: ["启蒙", "探索", "进阶", "成长"] },
+  });
+  assert.equal(col.status, 201);
+  const cid = col.json.data.id;
+  const ids = [];
+  for (let i = 1; i <= 10; i++) {
+    const ep = await req("/api/episodes", {
+      method: "POST",
+      headers: adminHeaders(),
+      body: { collectionId: cid, title: `上限测试第${i}集`, file: `/api/media/limit-${i}.mp4`, playable: true },
+    });
+    assert.equal(ep.status, 201);
+    ids.push(ep.json.data.id);
+  }
+  const baseTs = 1700000010000;
+  const entries = ids.map((episodeId, i) => ({
+    episodeId,
+    posSec: 10 + i,
+    durationSec: 100,
+    updatedAt: baseTs + i,
+  }));
+  const p1 = await req("/api/me/progress", { method: "POST", body: { entries } });
+  assert.equal(p1.status, 200);
+  assert.equal(Object.keys(p1.json.data.progress).length, 8);
+  assert.deepEqual(Object.keys(p1.json.data.progress).sort(), ids.slice(2).sort());
+  assert.equal(p1.json.data.recent.length, 8);
+  assert.equal(p1.json.data.recent[0].episodeId, ids[9]);
+
+  const lib1 = await req("/api/me/library");
+  assert.equal(lib1.json.data.recent.length, 8);
+  assert.equal(lib1.json.data.recent[0].episodeId, ids[9]);
+  assert.equal(Object.keys(lib1.json.data.progress).length, 8);
+  const boot = await req("/api/bootstrap");
+  assert.equal(boot.json.data.recent.length, 8);
+  assert.equal(boot.json.data.progress[ids[0]], undefined);
+
+  // 重看被淘汰的最旧一集：置顶并挤出当前最旧（ids[2]）
+  const revisit = await req("/api/me/progress", {
+    method: "POST",
+    body: { entries: [{ episodeId: ids[0], posSec: 33, durationSec: 100, updatedAt: baseTs + 100 }] },
+  });
+  assert.equal(revisit.status, 200);
+  assert.equal(Object.keys(revisit.json.data.progress).length, 8);
+  assert.equal(revisit.json.data.recent[0].episodeId, ids[0]);
+  assert.equal(revisit.json.data.progress[ids[2]], undefined);
+  assert.ok(revisit.json.data.progress[ids[0]]);
+});
+
+test("家长限制外部链接：拦截第三方内嵌，B 站原生代理分集豁免", async () => {
+  const col = await req("/api/collections", {
+    method: "POST",
+    headers: adminHeaders(),
+    body: { title: "外链管控合集", minAge: 0, maxAge: 144, zones: ["启蒙", "探索", "进阶", "成长"] },
+  });
+  assert.equal(col.status, 201);
+  const third = await req("/api/episodes", {
+    method: "POST",
+    headers: adminHeaders(),
+    body: {
+      collectionId: col.json.data.id,
+      title: "第三方内嵌",
+      playable: true,
+      videoKind: "embed",
+      videoEmbed: "https://example.com/embed/123",
+    },
+  });
+  assert.equal(third.status, 201);
+  const bili = await req("/api/episodes", {
+    method: "POST",
+    headers: adminHeaders(),
+    body: {
+      collectionId: col.json.data.id,
+      title: "B站原生代理",
+      playable: true,
+      videoKind: "embed",
+      videoPlatform: "bilibili",
+      videoUrl: "https://www.bilibili.com/video/BV1gJkHYZEbp/?p=1",
+      videoEmbed: "https://player.bilibili.com/player.html?bvid=BV1gJkHYZEbp&p=1",
+      videoStream: `${biliMockBase}/bili/part-27394508236.mp4`,
+    },
+  });
+  assert.equal(bili.status, 201);
+
+  const on = await req("/api/settings", {
+    method: "POST",
+    headers: adminHeaders(),
+    body: { blockExternalLinks: true },
+  });
+  assert.equal(on.status, 200);
+  assert.equal(on.json.data.blockExternalLinks, true);
+  assert.equal((await req("/api/bootstrap")).json.data.settings.blockExternalLinks, true);
+
+  const g1 = await req("/api/gate/evaluate", {
+    method: "POST",
+    body: { episodeId: third.json.data.id, sessionUsedSec: 0, dayKey: "2020-01-01" },
+  });
+  assert.equal(g1.json.data.result, "NotVisible");
+  assert.equal(g1.json.data.context.blockExternalLinks, true);
+  const g2 = await req("/api/gate/evaluate", {
+    method: "POST",
+    body: { episodeId: bili.json.data.id, sessionUsedSec: 0, dayKey: "2020-01-01" },
+  });
+  assert.equal(g2.json.data.result, "Allow");
+
+  await req("/api/settings", {
+    method: "POST",
+    headers: adminHeaders(),
+    body: { blockExternalLinks: false },
+  });
 });

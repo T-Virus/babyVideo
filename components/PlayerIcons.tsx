@@ -107,6 +107,33 @@ export function IconFullscreen({ className }: IconProps) {
   );
 }
 
+export function IconSettings({ className }: IconProps) {
+  return (
+    <Svg className={className}>
+      <circle cx="12" cy="12" r="3" />
+      <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z" />
+    </Svg>
+  );
+}
+
+export function IconPrev({ className }: IconProps) {
+  return (
+    <Svg className={className}>
+      <path d="M19 20 9 12l10-8v16Z" fill="currentColor" stroke="none" />
+      <path d="M5 19V5" />
+    </Svg>
+  );
+}
+
+export function IconNext({ className }: IconProps) {
+  return (
+    <Svg className={className}>
+      <path d="m5 4 10 8-10 8V4Z" fill="currentColor" stroke="none" />
+      <path d="M19 5v14" />
+    </Svg>
+  );
+}
+
 export function IconExitFullscreen({ className }: IconProps) {
   return (
     <Svg className={className}>

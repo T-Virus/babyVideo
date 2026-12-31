@@ -55,6 +55,7 @@ data class SettingsProfile(
     val customDailySec: Int?,
     val customOnceSec: Int?,
     val paceOnly: Boolean,
+    val blockExternalLinks: Boolean = false,
     val age: Age,
     val zone: String,
     val dailyLimitSec: Int,
@@ -69,7 +70,42 @@ data class BootstrapData(
     val collections: List<CollectionItem>,
     val episodes: List<EpisodeItem>,
     val settings: SettingsProfile,
+    val favorites: List<String> = emptyList(),
+    val progress: Map<String, WatchProgressEntry> = emptyMap(),
 )
+
+/** 统一播放源清单（与 Web lib/playback-manifest.ts、Harmony Models.ets 一致） */
+data class PlaybackQuality(
+    val id: String,
+    val label: String,
+    val height: Int,
+    val bandwidth: Int,
+    val url: String,
+)
+
+data class PlaybackSource(
+    val type: String,
+    val platform: String,
+    val url: String,
+    val qualities: List<PlaybackQuality>,
+)
+
+data class PlaybackManifest(
+    val videoId: String,
+    val title: String,
+    val episode: Int,
+    val defaultQuality: String,
+    val sources: List<PlaybackSource>,
+    val supportsSpeed: Boolean,
+) {
+    fun urlFor(qualityId: String): String =
+        sources.flatMap { it.qualities }.firstOrNull { it.id == qualityId }?.url
+            ?: sources.firstOrNull()?.url ?: ""
+    fun hasQuality(qualityId: String): Boolean =
+        sources.any { s -> s.qualities.any { it.id == qualityId } }
+}
+
+val PLAYBACK_SPEEDS = listOf(0.75, 1.0, 1.25, 1.5, 2.0)
 
 data class GateContext(
     val age: Age,
@@ -180,6 +216,7 @@ fun parseSettings(o: JSONObject): SettingsProfile = SettingsProfile(
     customDailySec = o.optIntOrNull("customDailySec"),
     customOnceSec = o.optIntOrNull("customOnceSec"),
     paceOnly = o.optBoolean("paceOnly", false),
+    blockExternalLinks = o.optBoolean("blockExternalLinks", false),
     age = parseAge(o.optJSONObject("age")),
     zone = o.str("zone", "启蒙"),
     dailyLimitSec = o.optInt("dailyLimitSec", 0),
@@ -201,7 +238,66 @@ fun parseBootstrap(data: JSONObject): BootstrapData {
     }
     val settings = data.optJSONObject("settings")?.let { parseSettings(it) }
         ?: error("bootstrap 响应缺少 settings")
-    return BootstrapData(cols, eps, settings)
+    val favorites = ArrayList<String>()
+    data.optJSONArray("favorites")?.let { arr ->
+        for (i in 0 until arr.length()) favorites.add(arr.optString(i, ""))
+    }
+    val progress = HashMap<String, WatchProgressEntry>()
+    data.optJSONObject("progress")?.let { root ->
+        val keys = root.keys()
+        while (keys.hasNext()) {
+            val id = keys.next()
+            val o = root.optJSONObject(id) ?: continue
+            progress[id] = WatchProgressEntry(
+                collectionId = o.optString("collectionId", ""),
+                posSec = o.optInt("posSec", 0),
+                durationSec = o.optInt("durationSec", 0),
+                updatedAt = o.optLong("updatedAt", 0L),
+                completed = o.optBoolean("completed", false),
+            )
+        }
+    }
+    return BootstrapData(cols, eps, settings, favorites, progress)
+}
+
+fun parsePlaybackManifest(o: JSONObject): PlaybackManifest {
+    val sources = ArrayList<PlaybackSource>()
+    o.optJSONArray("sources")?.let { arr ->
+        for (i in 0 until arr.length()) {
+            val s = arr.optJSONObject(i) ?: continue
+            val qs = ArrayList<PlaybackQuality>()
+            s.optJSONArray("qualities")?.let { qa ->
+                for (j in 0 until qa.length()) {
+                    val q = qa.optJSONObject(j) ?: continue
+                    qs.add(
+                        PlaybackQuality(
+                            id = q.optString("id", "auto"),
+                            label = q.optString("label", "自动"),
+                            height = q.optInt("height", 0),
+                            bandwidth = q.optInt("bandwidth", 0),
+                            url = q.optString("url", ""),
+                        )
+                    )
+                }
+            }
+            sources.add(
+                PlaybackSource(
+                    type = s.optString("type", "mp4"),
+                    platform = s.optString("platform", ""),
+                    url = s.optString("url", ""),
+                    qualities = qs,
+                )
+            )
+        }
+    }
+    return PlaybackManifest(
+        videoId = o.optString("videoId", ""),
+        title = o.optString("title", ""),
+        episode = o.optInt("episode", 1),
+        defaultQuality = o.optString("defaultQuality", "auto"),
+        sources = sources,
+        supportsSpeed = o.optBoolean("supportsSpeed", true),
+    )
 }
 
 fun parseGate(data: JSONObject): GateResponse {

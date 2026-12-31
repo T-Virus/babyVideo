@@ -101,6 +101,7 @@ fun AppRoot(vm: BabyViewModel) {
                     vm = vm,
                     onOpenSettings = { screen = Screen.Settings },
                     onOpenCollection = { id -> screen = Screen.CollectionDetail(id) },
+                    onOpenPlayer = { id -> screen = Screen.Player(id) },
                     onEnd = { type -> screen = Screen.End(type) },
                 )
 

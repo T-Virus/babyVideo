@@ -14,6 +14,7 @@ interface SourceVideoProps
   fallbackSrc?: string;
   videoRef?: RefObject<HTMLVideoElement | null>;
   autoPlay?: boolean;
+  playbackRate?: number;
   reloadKey?: number;
   onPlayBlocked?: () => void;
   onFatalError?: () => void;
@@ -35,6 +36,7 @@ export function SourceVideo({
   fallbackSrc,
   videoRef,
   autoPlay = false,
+  playbackRate = 1,
   reloadKey = 0,
   onPlayBlocked,
   onFatalError,
@@ -154,6 +156,10 @@ export function SourceVideo({
       destroyHls();
     };
   }, [src, kind, fallbackSrc, reloadKey]);
+
+  useEffect(() => {
+    if (innerRef.current) innerRef.current.playbackRate = playbackRate;
+  }, [playbackRate]);
 
   return <video ref={setRef} playsInline preload="metadata" {...rest} />;
 }

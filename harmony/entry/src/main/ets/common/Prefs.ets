@@ -11,6 +11,8 @@ const KEY_WATCH_PROGRESS: string = 'baby.watch.progress';
 const KEY_AUTO_NEXT: string = 'baby.auto.next';
 const KEY_ACTIVE_CAT: string = 'baby.active.cat';
 const KEY_ACTIVE_RANGE: string = 'baby.active.range';
+const KEY_PLAYER_QUALITY: string = 'baby.player.quality';
+const KEY_PLAYER_SPEED: string = 'baby.player.speed';
 const MAX_ACTIVE_RANGES: number = 100;
 
 /** 服务端地址固定：家庭服务器公网 IP，三端写死，首启无需填写 */
@@ -139,6 +141,44 @@ export function setActiveCat(catId: string): void {
     return;
   }
   store.putSync(KEY_ACTIVE_CAT, catId);
+  store.flush().then(() => {
+  }).catch(() => {
+  });
+}
+
+/** 播放页清晰度偏好（"auto" 或 "720p"） */
+export function getPlayerQuality(): string {
+  if (store === null) {
+    return 'auto';
+  }
+  const v: string = store.getSync(KEY_PLAYER_QUALITY, 'auto') as string;
+  return v.length > 0 ? v : 'auto';
+}
+
+export function setPlayerQuality(id: string): void {
+  if (store === null) {
+    return;
+  }
+  store.putSync(KEY_PLAYER_QUALITY, id.length > 0 ? id : 'auto');
+  store.flush().then(() => {
+  }).catch(() => {
+  });
+}
+
+/** 播放页倍速偏好 */
+export function getPlayerSpeed(): number {
+  if (store === null) {
+    return 1;
+  }
+  const v: number = Number(store.getSync(KEY_PLAYER_SPEED, '1') as string);
+  return [0.75, 1, 1.25, 1.5, 2].includes(v) ? v : 1;
+}
+
+export function setPlayerSpeed(speed: number): void {
+  if (store === null) {
+    return;
+  }
+  store.putSync(KEY_PLAYER_SPEED, String(speed));
   store.flush().then(() => {
   }).catch(() => {
   });

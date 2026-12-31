@@ -26,6 +26,7 @@ function buildProfile(deviceId: string, dayKey: string) {
     customDailySec: s.customDailySec,
     customOnceSec: s.customOnceSec,
     paceOnly: s.paceOnly,
+    blockExternalLinks: s.blockExternalLinks,
     age,
     zone,
     dailyLimitSec,
@@ -85,9 +86,20 @@ export async function PATCH(req: Request) {
 
   const paceOnly =
     typeof body.paceOnly === "boolean" ? body.paceOnly : prev.paceOnly;
+  const blockExternalLinks =
+    typeof body.blockExternalLinks === "boolean"
+      ? body.blockExternalLinks
+      : prev.blockExternalLinks;
 
   patchSettings(
-    { birthday, birthdaySet: body.birthday !== undefined ? true : prev.birthdaySet, customDailySec, customOnceSec, paceOnly },
+    {
+      birthday,
+      birthdaySet: body.birthday !== undefined ? true : prev.birthdaySet,
+      customDailySec,
+      customOnceSec,
+      paceOnly,
+      blockExternalLinks,
+    },
     deviceId
   );
   return ok(buildProfile(deviceId, dayKey));

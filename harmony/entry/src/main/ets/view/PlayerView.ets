@@ -1,7 +1,10 @@
 import webview from '@ohos.web.webview';
-import { CollectionItem, EpisodeItem, GateContext, GateData, SettingsProfile, emptySettings } from '../common/Models';
 import {
-  fmtClock, fmtMinutesCn, isStreamable,
+  CollectionItem, EpisodeItem, GateContext, GateData, PlaybackManifest,
+  PlaybackQuality, PLAYBACK_SPEEDS, SettingsProfile, emptySettings
+} from '../common/Models';
+import {
+  fmtClock, fmtMinutesCn, isStreamable, isBlockedExternalEmbed,
   episodeRanges, episodeRangeIndex, EpisodeRange
 } from '../common/Core';
 import { ApiError, BabyApi } from '../common/Api';
@@ -10,10 +13,14 @@ import {
   getWatchProgress,
   isProgressCompleted,
   nextPlayableEpisode,
+  prevPlayableEpisode,
   RESUME_MIN_SEC,
   saveWatchProgress,
   setAutoNext
 } from '../common/WatchProgress';
+import {
+  getPlayerQuality, setPlayerQuality, getPlayerSpeed, setPlayerSpeed
+} from '../common/Prefs';
 import {
   COLOR_CARD,
   COLOR_DARK_STAGE,
@@ -87,6 +94,10 @@ export struct PlayerView {
   @State mediaDurationSec: number = 0;
   @State controlsVisible: boolean = true;
   @State embedPosterStage: number = 0;
+  @State manifest: PlaybackManifest | null = null;
+  @State qualityId: string = 'auto';
+  @State speed: number = 1;
+  @State showSettings: boolean = false;
 
   private hideTimerId: number = -1;
   private timerId: number = -1;
@@ -105,6 +116,11 @@ export struct PlayerView {
     this.embedFallback = false;
     this.directFallback = false;
     this.autoNext = getAutoNext();
+    this.qualityId = getPlayerQuality();
+    this.speed = getPlayerSpeed();
+    this.manifest = null;
+    this.showSettings = false;
+    void this.loadManifest();
     // 本机上次观看位置：仅未完成且超过 3 秒时续播；平台内嵌无法定位，跳过续播
     const saved = this.isEmbed() ? null : getWatchProgress(this.episode.id);
     this.pendingResumeSec = saved !== null && !isProgressCompleted(saved) &&
@@ -116,7 +132,7 @@ export struct PlayerView {
     this.lastSave = 0;
     // 内嵌播放器需用户点击起播（与 Web 端一致）
     this.playing = !this.isEmbed();
-    this.videoSrc = this.realUrl();
+    this.videoSrc = this.withSpeed(this.activeQualityUrl(), this.speed);
     this.showControls();
     this.evaluate();
   }
@@ -201,6 +217,9 @@ export struct PlayerView {
     if (platform === 'bilibili' || url.includes('bilibili.com')) {
       return false;
     }
+    if (this.settings.blockExternalLinks === true && isBlockedExternalEmbed(this.episode)) {
+      return false;
+    }
     return kind === 'embed' || this.embedFallback;
   }
 
@@ -278,6 +297,138 @@ export struct PlayerView {
       return full + '/index.m3u8';
     }
     return full;
+  }
+
+  /** 把倍速写进代理地址查询参数：ArkUI Video 仅在构造时应用 currentProgressRate，
+   *  变更 src 可让 Video 以新倍速重新装载，并在 onPrepared 续播到原位置 */
+  private withSpeed(raw: string, v: number): string {
+    if (raw.length === 0) {
+      return raw;
+    }
+    const qi: number = raw.indexOf('?');
+    const base: string = qi >= 0 ? raw.slice(0, qi) : raw;
+    const rawParts: string[] = qi >= 0 ? raw.slice(qi + 1).split('&') : [];
+    const parts: string[] = [];
+    for (let i = 0; i < rawParts.length; i++) {
+      if (rawParts[i].length > 0 && !rawParts[i].startsWith('speed=')) {
+        parts.push(rawParts[i]);
+      }
+    }
+    parts.push('speed=' + v.toString());
+    return base + '?' + parts.join('&');
+  }
+
+  private absoluteUrl(raw: string): string {
+    if (raw.startsWith('http://') || raw.startsWith('https://')) {
+      return raw;
+    }
+    return this.serverBase.replace(/\/+$/, '') + (raw.startsWith('/') ? raw : '/' + raw);
+  }
+
+  /** 清单中指定清晰度的签名代理地址；auto 仍走服务端定档 */
+  private activeQualityUrl(): string {
+    const m: PlaybackManifest | null = this.manifest;
+    if (m === null || this.qualityId === 'auto' || m.sources.length === 0) {
+      return this.realUrl();
+    }
+    const list: PlaybackQuality[] = m.sources[0].qualities;
+    for (let i = 0; i < list.length; i++) {
+      if (list[i].id === this.qualityId && list[i].url.length > 0) {
+        return this.absoluteUrl(list[i].url);
+      }
+    }
+    return this.realUrl();
+  }
+
+  private async loadManifest(): Promise<void> {
+    if (this.episode.id.length === 0 || this.serverBase.length === 0) {
+      return;
+    }
+    try {
+      const m: PlaybackManifest = await BabyApi.playbackManifest(this.serverBase, this.episode.id);
+      if (this.episode.id !== m.videoId) {
+        return;
+      }
+      this.manifest = m;
+      if (!this.hasQuality(m, this.qualityId)) {
+        this.qualityId = 'auto';
+        setPlayerQuality('auto');
+      }
+      this.applySourceSwitch();
+    } catch (e) {
+      this.manifest = null;
+    }
+  }
+
+  private hasQuality(m: PlaybackManifest, id: string): boolean {
+    if (m.sources.length === 0) {
+      return false;
+    }
+    const list: PlaybackQuality[] = m.sources[0].qualities;
+    for (let i = 0; i < list.length; i++) {
+      if (list[i].id === id) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  private applySourceSwitch(): void {
+    if (!this.isReal() || this.gate !== 'allow') {
+      return;
+    }
+    const next: string = this.withSpeed(this.activeQualityUrl(), this.speed);
+    if (next === this.videoSrc) {
+      return;
+    }
+    // 切换清晰度前保存当前进度，重新装载后按原位置续播
+    if (!this.finished) {
+      this.saveProgress(false);
+      this.pendingResumeSec = Math.round(this.progressSec);
+    }
+    this.resumed = false;
+    this.seeking = false;
+    this.mediaReady = false;
+    this.mediaError = '';
+    this.directFallback = false;
+    this.videoSrc = next;
+    if (this.playing) {
+      this.videoController.start();
+    }
+  }
+
+  private selectQuality(id: string): void {
+    this.showSettings = false;
+    if (id === this.qualityId) {
+      return;
+    }
+    this.qualityId = id;
+    setPlayerQuality(id);
+    this.applySourceSwitch();
+  }
+
+  private selectSpeed(v: number): void {
+    this.showSettings = false;
+    if (Math.abs(this.speed - v) < 0.01) {
+      return;
+    }
+    this.speed = v;
+    setPlayerSpeed(v);
+    if (this.isReal() && this.gate === 'allow') {
+      if (!this.finished) {
+        this.saveProgress(false);
+        this.pendingResumeSec = Math.round(this.progressSec);
+      }
+      this.resumed = false;
+      this.seeking = false;
+      this.mediaReady = false;
+      this.mediaError = '';
+      this.videoSrc = this.withSpeed(this.activeQualityUrl(), v);
+      if (this.playing) {
+        this.videoController.start();
+      }
+    }
+    this.showResumeHint('播放速度 ' + v.toString() + 'x');
   }
 
   // 服务端代理彻底失败时的客户端直连源（如央视 CDN，公网主机出口 IP 可能被拒）
@@ -361,7 +512,7 @@ export struct PlayerView {
     this.resumed = false;
     this.seeking = false;
     this.resumeHint = '';
-    this.videoSrc = this.realUrl();
+    this.videoSrc = this.withSpeed(this.activeQualityUrl(), this.speed);
     try {
       const res: GateData = await BabyApi.evaluateGate(
         this.serverBase,
@@ -560,7 +711,7 @@ export struct PlayerView {
       // 直连也失败时重试先回到服务端代理（服务端可能已恢复）
       this.directFallback = false;
       this.embedFallback = false;
-      const base: string = this.realUrl();
+      const base: string = this.withSpeed(this.activeQualityUrl(), this.speed);
       const sep: string = base.indexOf('?') >= 0 ? '&' : '?';
       this.videoSrc = base + sep + 'r=' + Date.now().toString();
       this.playing = true;
@@ -814,6 +965,7 @@ export struct PlayerView {
           Column() {
             Video({
               src: this.videoSrc,
+              currentProgressRate: this.speed,
               controller: this.videoController
             })
               .width('100%')
@@ -881,6 +1033,23 @@ export struct PlayerView {
       }
     }
     .width('100%').height('100%')
+  }
+
+  private prevEpisode(): EpisodeItem | null {
+    return prevPlayableEpisode(this.collectionEpisodes(), this.episode.id);
+  }
+
+  private nextEpisode(): EpisodeItem | null {
+    return nextPlayableEpisode(this.collectionEpisodes(), this.episode.id);
+  }
+
+  private switchToEpisode(eid: string): void {
+    if (!this.finished) {
+      this.saveProgress(false);
+    }
+    this.showEpisodes = false;
+    this.showSettings = false;
+    this.onSwitch(eid);
   }
 
   private collectionEpisodes(): EpisodeItem[] {
@@ -1036,6 +1205,82 @@ export struct PlayerView {
     })
   }
 
+  private qualityOptions(): PlaybackQuality[] {
+    const m: PlaybackManifest | null = this.manifest;
+    if (m !== null && m.sources.length > 0 && m.sources[0].qualities.length > 0) {
+      return m.sources[0].qualities;
+    }
+    return [{ id: 'auto', label: '自动', height: 0, bandwidth: 0, url: '' }];
+  }
+
+  @Builder
+  PlaybackSettingsSheet() {
+    Column() {
+      Row() {
+        Text('清晰度与倍速').fontSize(20).fontWeight(FontWeight.Bold).fontColor(COLOR_INK)
+        Blank()
+        Row() {
+          Text('✕').fontSize(18).fontWeight(FontWeight.Bold).fontColor(COLOR_SUB)
+        }
+        .width(48).height(48).justifyContent(FlexAlign.Center)
+        .backgroundColor(COLOR_PRIMARY_SOFT).borderRadius(24)
+        .onClick(() => {
+          this.showSettings = false;
+        })
+      }
+      .width('100%').alignItems(VerticalAlign.Center)
+
+      Text('清晰度').fontSize(14).fontWeight(600).fontColor(COLOR_MUTED)
+        .width('100%').margin({ top: 14, bottom: 8 })
+      Scroll() {
+        Row({ space: 10 }) {
+          ForEach(this.qualityOptions(), (q: PlaybackQuality) => {
+            Row() {
+              Text(q.label)
+                .fontSize(16).fontWeight(FontWeight.Bold)
+                .fontColor(q.id === this.qualityId ? Color.White : COLOR_PRIMARY_DEEP)
+            }
+            .height(48).padding({ left: 14, right: 14 })
+            .justifyContent(FlexAlign.Center)
+            .backgroundColor(q.id === this.qualityId ? COLOR_PRIMARY : COLOR_PRIMARY_SOFT)
+            .borderRadius(14)
+            .onClick(() => {
+              this.selectQuality(q.id);
+            })
+          }, (q: PlaybackQuality) => q.id)
+        }
+      }
+      .scrollable(ScrollDirection.Horizontal).scrollBar(BarState.Off).width('100%')
+
+      if (this.manifest === null || this.manifest.supportsSpeed) {
+        Text('播放速度').fontSize(14).fontWeight(600).fontColor(COLOR_MUTED)
+          .width('100%').margin({ top: 18, bottom: 8 })
+        Row({ space: 10 }) {
+          ForEach(PLAYBACK_SPEEDS, (v: number) => {
+            Row() {
+              Text(v.toString() + 'x')
+                .fontSize(16).fontWeight(FontWeight.Bold)
+                .fontColor(Math.abs(this.speed - v) < 0.01 ? Color.White : COLOR_PRIMARY_DEEP)
+            }
+            .height(48).padding({ left: 12, right: 12 })
+            .justifyContent(FlexAlign.Center)
+            .backgroundColor(Math.abs(this.speed - v) < 0.01 ? COLOR_PRIMARY : COLOR_PRIMARY_SOFT)
+            .borderRadius(14)
+            .onClick(() => {
+              this.selectSpeed(v);
+            })
+          }, (v: number) => v.toString())
+        }
+        .width('100%')
+      }
+    }
+    .width('100%').constraintSize({ maxWidth: 720 })
+    .padding({ left: 16, right: 16, top: 18, bottom: 24 })
+    .backgroundColor(COLOR_CARD)
+    .borderRadius({ topLeft: 28, topRight: 28 })
+    .onClick(() => {})
+  }
+
   @Builder
   IconButton(icon: string, active: boolean, onClick: () => void) {
     Row() {
@@ -1098,6 +1343,12 @@ export struct PlayerView {
 
       Row() {
         Row({ space: 10 }) {
+          if (this.prevEpisode() !== null) {
+            this.IconButton('⏮', false, () => {
+              const p: EpisodeItem = this.prevEpisode() as EpisodeItem;
+              this.switchToEpisode(p.id);
+            })
+          }
           this.IconButton(
             this.isReal() && this.mediaError.length > 0 ? '↻' : (this.playing ? '⏸' : '▶'),
             true,
@@ -1111,12 +1362,21 @@ export struct PlayerView {
           })
         }
         Row({ space: 10 }) {
-          this.IconButton('⏭', this.autoNext, () => {
+          if (this.nextEpisode() !== null) {
+            this.IconButton('⏭', false, () => {
+              const n: EpisodeItem = this.nextEpisode() as EpisodeItem;
+              this.switchToEpisode(n.id);
+            })
+          }
+          this.IconButton('⏩', this.autoNext, () => {
             this.autoNext = !this.autoNext;
             setAutoNext(this.autoNext);
           })
           this.IconButton('◷', false, () => {
             this.showResumeHint(this.timeTipText());
+          })
+          this.IconButton('⚙', false, () => {
+            this.showSettings = true;
           })
         }
       }
@@ -1194,6 +1454,9 @@ export struct PlayerView {
           }
           if (this.showEpisodes) {
             this.EpisodeSheet()
+          }
+          if (this.showSettings) {
+            this.PlaybackSettingsSheet()
           }
         }
         .width('100%').height('100%')

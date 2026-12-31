@@ -4,6 +4,7 @@
 //   localStorage["baby.auto.next"] = "1" | "0"（默认 "1"）
 //   localStorage["baby.active.cat"] = 首页选中的分类 id（默认 "habit"）
 //   localStorage["baby.active.range"] = { [collectionId]: 选集分段索引 }（0 = 全部，未记录 = 跟随上次播放）
+// 仅保留最近 8 条观看记录：写入新数据时按 updatedAt 移除最旧，与云端 watch_progress 上限一致
 
 export interface WatchProgressEntry {
   collectionId: string;
@@ -43,7 +44,10 @@ const PROGRESS_KEY = "baby.watch.progress";
 const AUTO_NEXT_KEY = "baby.auto.next";
 const ACTIVE_CAT_KEY = "baby.active.cat";
 const ACTIVE_RANGE_KEY = "baby.active.range";
-const MAX_ENTRIES = 500;
+const PLAYER_QUALITY_KEY = "baby.player.quality";
+const PLAYER_SPEED_KEY = "baby.player.speed";
+// 与 lib/core.ts、Android Core.kt、Harmony Core.ets 的 RECENT_PROGRESS_LIMIT 保持一致
+const RECENT_PROGRESS_LIMIT = 8;
 const MAX_ACTIVE_RANGES = 100;
 
 /** 少于 3 秒不视为有效续播点，避免刚打开就跳走 */
@@ -112,10 +116,10 @@ function writeMap(map: Record<string, WatchProgressEntry>): void {
   const s = storage();
   if (!s) return;
   const keys = Object.keys(map);
-  if (keys.length > MAX_ENTRIES) {
+  if (keys.length > RECENT_PROGRESS_LIMIT) {
     keys
       .sort((a, b) => (map[a].updatedAt || 0) - (map[b].updatedAt || 0))
-      .slice(0, keys.length - MAX_ENTRIES)
+      .slice(0, keys.length - RECENT_PROGRESS_LIMIT)
       .forEach((k) => delete map[k]);
   }
   try {
@@ -155,6 +159,7 @@ export function saveWatchProgress(
     completed,
   };
   writeMap(map);
+  syncWatchProgress();
 }
 
 export function clearWatchProgress(episodeId: string): void {
@@ -162,6 +167,7 @@ export function clearWatchProgress(episodeId: string): void {
   if (!(episodeId in map)) return;
   delete map[episodeId];
   writeMap(map);
+  syncWatchProgress(true);
 }
 
 export function isProgressCompleted(entry: WatchProgressEntry | null): boolean {
@@ -253,6 +259,100 @@ export function setActiveRange(collectionId: string, index: number): void {
   }
   try {
     s.setItem(ACTIVE_RANGE_KEY, JSON.stringify(map));
+  } catch {
+    /* ignore */
+  }
+}
+
+/** 播放页清晰度偏好："auto" 或 "720p" 等清单里的 quality.id */
+export function getPlayerQuality(): string {
+  const s = storage();
+  if (!s) return "auto";
+  try {
+    return s.getItem(PLAYER_QUALITY_KEY) || "auto";
+  } catch {
+    return "auto";
+  }
+}
+
+export function setPlayerQuality(qualityId: string): void {
+  const s = storage();
+  if (!s) return;
+  try {
+    s.setItem(PLAYER_QUALITY_KEY, qualityId || "auto");
+  } catch {
+    /* ignore */
+  }
+}
+
+/** 播放页倍速偏好（0.75 / 1 / 1.25 / 1.5 / 2） */
+export function getPlayerSpeed(): number {
+  const s = storage();
+  if (!s) return 1;
+  try {
+    const n = Number(s.getItem(PLAYER_SPEED_KEY));
+    return [0.75, 1, 1.25, 1.5, 2].includes(n) ? n : 1;
+  } catch {
+    return 1;
+  }
+}
+
+export function setPlayerSpeed(speed: number): void {
+  const s = storage();
+  if (!s) return;
+  try {
+    s.setItem(PLAYER_SPEED_KEY, String(speed));
+  } catch {
+    /* ignore */
+  }
+}
+
+/** 启动/重连时把云端较新的观看进度合并回本机（updatedAt 大者胜） */
+export function mergeRemoteProgress(
+  remote: Record<string, WatchProgressEntry> | null | undefined
+): void {
+  if (!remote || typeof remote !== "object") return;
+  const local = readMap();
+  let changed = false;
+  for (const [id, entry] of Object.entries(remote)) {
+    if (!entry || !entry.collectionId) continue;
+    const prev = local[id];
+    if (!prev || Number(entry.updatedAt) > Number(prev.updatedAt || 0)) {
+      local[id] = {
+        collectionId: entry.collectionId,
+        posSec: Number(entry.posSec) || 0,
+        durationSec: Number(entry.durationSec) || 0,
+        updatedAt: Number(entry.updatedAt) || 0,
+        completed: Boolean(entry.completed),
+      };
+      changed = true;
+    }
+  }
+  // 即使云端没有新增，也顺手清理历史遗留的超限本机记录
+  if (changed || Object.keys(local).length > RECENT_PROGRESS_LIMIT) writeMap(local);
+}
+
+let lastProgressSyncAt = 0;
+
+/** 本机进度节流上传，保证多端「上次看到哪里」一致；失败静默不影响播放 */
+export function syncWatchProgress(force = false): void {
+  if (typeof fetch !== "function") return;
+  const now = Date.now();
+  if (!force && now - lastProgressSyncAt < 3000) return;
+  lastProgressSyncAt = now;
+  const map = readMap();
+  const entries = Object.entries(map)
+    .map(([episodeId, e]) => ({ episodeId, ...e }))
+    .sort((a, b) => b.updatedAt - a.updatedAt)
+    .slice(0, RECENT_PROGRESS_LIMIT);
+  if (entries.length === 0) return;
+  try {
+    void fetch("/api/me/progress", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ entries }),
+      keepalive: true,
+    }).catch(() => {});
   } catch {
     /* ignore */
   }

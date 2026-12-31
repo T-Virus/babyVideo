@@ -410,3 +410,26 @@ node <...>/@ohos/hvigor/bin/hvigor.js --no-daemon --mode module -p product=defau
 - `lib/server/video-playback.ts` 的历史低清自动升级同样受 `BABY_CCTV_PREFER_HD=1` 控制，默认不把正常可播的腾讯云流升级到会花屏的网宿高清流。
 - 三端播放器保持最高码率优先策略（对单变体线路无副作用）；非央视通用 HLS 多档定档与 `selectBestHlsVariant` 保留。
 - 验证：`npx tsc --noEmit`、生产构建、全量 **82/82 通过**；真实央视链接经修复版服务解析并浏览器实测 `480×270` 画面正常、无彩条。
+
+### 2026-12-30 三端统一播放系统能力补齐（按方案开发，Web / Android / HarmonyOS 同步）
+- 统一播放源清单：`lib/playback-manifest.ts` + `lib/server/playback-manifest.ts` 输出 `PlaybackManifest`（`videoId / title / episode / sources[].qualities[] / defaultQuality / supportsSpeed`），HLS master 解析实际变体并逐档生成签名代理地址；新增 `GET /api/video/manifest/[id]`（60 秒内存缓存）。三端播放器共用同一份清晰度表，auto 档仍走服务端定档。
+- 云端家庭共享：`db.ts` 新增 `watch_progress`、`favorites` 表与 `settings.block_external_links`；新增 `GET /api/me/library`（`recent / favorites: string[] / favoriteCollections / progress`）、`POST /api/me/progress`（按 `updatedAt` 合并）、`POST /api/me/favorites`；`bootstrap` 带出 `favorites` 与 `progress`，`gate/evaluate` 返回 `context.blockExternalLinks`。三端本机优先写入，联网后按 `updatedAt` 合并云端，避免跨终端覆盖。
+- Web：`app/player/[id]/page.tsx` 接入清单实现清晰度 / 倍速 / 上一集下一集 / 自动连播开关 / 进度云同步；`app/page.tsx` 新增跨分类搜索、最近播放、我的收藏；`app/collection/[id]/page.tsx` 新增收藏按钮；`app/settings/page.tsx` 新增「限制外部链接」开关。
+- Android：`Models.kt / BabyApi.kt / Prefs.kt / WatchProgress.kt / BabyViewModel.kt` 同步清单、清晰度、倍速、收藏与外链开关契约；`PlayerScreen.kt` 接入清单与上一集下一集、倍速、云同步；`Screens.kt` 首页搜索 / 最近播放 / 收藏、合集收藏按钮、家长中心外链管控；`MainActivity.kt` 打通跳播放入口。
+- HarmonyOS：`Models.ets / Api.ets / Prefs.ets / WatchProgress.ets / Core.ets` 同步契约与外链拦截；`Index.ets` 注入进度同步钩子、合并 bootstrap 收藏与进度、提供收藏切换；`HomeView.ets` 新增搜索 / 最近播放 / 我的收藏；`CollectionView.ets` 新增收藏按钮；`PlayerView.ets` 接入清单（`currentProgressRate` + 变更 src 应用倍速）、清晰度切换保进度、上一集下一集与设置面板；`SettingsView.ets` 新增外链管控开关。
+- 家长控制：`blockExternalLinks` 仅阻断第三方平台内嵌页面，B 站等已由服务端解析为原生代理流的分集豁免。
+- 验证：`npx tsc --noEmit`、生产构建、Android `:app:compileDebugKotlin --offline`、全量 **85/85 通过**（新增清单 / 云同步 / 收藏 / 外链管控用例）；无头 Edge 实测 Web 首页搜索/最近播放/收藏、合集收藏、家长中心外链开关、播放页清晰度与倍速入口均正常，无运行时异常。
+
+### 2026-12-31 修复视频代理 `failed to pipe response`（HTTP/2 content-length 不匹配）
+- 现象：播放代理日志出现 `Error: failed to pipe response`，cause 链为 `TypeError: terminated` → `ResponseContentLengthMismatchError: Response body length does not match content-length header`（undici `ClientHttp2Stream.onError`，`UND_ERR_RES_CONTENT_LENGTH_MISMATCH`，`http2ErrorCode: 2`）。
+- 根因：`proxyRemote` 把上游 `fetch` 的 `upstream.body` 直接交给 Next.js 响应管道，并透传上游 `Content-Length`。部分 CDN 在 HTTP/2 下声明的 `content-length` 与实际 body 字节数不符（Range / 边缘转码），undici 严格校验后 terminate fetch，管道随之中断，整条播放请求失败。
+- 方案：媒体流数据面新增 `streamViaHttp1`（Node `http`/`https` HTTP/1.1，绕开 undici HTTP/2 严格校验），跟随重定向并沿用 SSRF 校验、Referer / UA / Range 与 `Accept-Encoding: identity`；转 Web ReadableStream 时包容错读取，上游异常断开优雅收尾（交由播放器按 Range 续传），不再把异常抛给 Next.js；响应头不再透传上游 `Content-Length`（chunked 传输），保留 `Content-Range` 与 `Accept-Ranges` 维持 Range 语义。HLS 播放列表仍走原 fetch 分支（完整缓冲后改写）。
+- 涉及：`lib/server/video-source.ts`（`streamViaHttp1` / `proxyRemote`）、`tests/api.test.mjs`（新增上游长度声明异常 mock 与无 `Content-Length` 断言）。
+- 验证：`npx tsc --noEmit`、生产构建、全量 **85/85 通过**。
+
+### 2026-12-31 最近播放记录上限（Web / Android / HarmonyOS / 云端一致）
+- 需求：最近播放需有上限，超出上限移除最旧数据、写入最新数据，仅保留最近几条。
+- 契约：三端核心规则新增 `RECENT_PROGRESS_LIMIT = 8`（`lib/core.ts` / `Core.kt` / `Core.ets`），与首页最近播放展示上限一致；Web `lib/watch-progress.ts` 保持同值常量以避免 Node 直接加载 TS 时的路径别名问题。
+- 服务端：`lib/server/db.ts` 的 `watch_progress` 在启动迁移与 `mergeWatchProgress` 写入后按 `updated_at DESC, episode_id DESC` 裁剪，仅保留最新 8 条；`bootstrap`、`/api/me/library`、`/api/me/progress` 的 `recent` 输出上限统一为 8 条。
+- 三端本机：`baby.watch.progress` 在写入 / 合并云端进度后按 `updatedAt` 淘汰最旧，仅保留 8 条；待上传同步条目同步收敛到 8 条，避免旧记录被重新合并回云端；云端合并时即使无新增也会顺手清理历史超限本机记录。
+- 验证：`npx tsc --noEmit`、Android `:app:compileDebugKotlin --offline`、生产构建、全量 **87/87 通过**（新增云端与本机上限、淘汰最旧、重看置顶用例）。

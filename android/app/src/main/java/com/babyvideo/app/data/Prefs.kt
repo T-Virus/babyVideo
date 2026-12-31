@@ -38,6 +38,16 @@ class Prefs(context: Context) {
         get() = sp.getString(KEY_ACTIVE_CAT, "") ?: ""
         set(value) { sp.edit().putString(KEY_ACTIVE_CAT, value).commit() }
 
+    /** 播放页清晰度偏好（"auto" 或 "720p"） */
+    var playerQuality: String
+        get() = sp.getString(KEY_PLAYER_QUALITY, "auto") ?: "auto"
+        set(value) { sp.edit().putString(KEY_PLAYER_QUALITY, value.ifBlank { "auto" }).commit() }
+
+    /** 播放页倍速偏好（0.75 / 1 / 1.25 / 1.5 / 2） */
+    var playerSpeed: Float
+        get() = sp.getFloat(KEY_PLAYER_SPEED, 1f)
+        set(value) { sp.edit().putFloat(KEY_PLAYER_SPEED, value).commit() }
+
     /** 各合集选中的选集分段索引（JSON map，键名与 Web / HarmonyOS 一致） */
     var activeRangeJson: String
         get() = sp.getString(KEY_ACTIVE_RANGE, "{}") ?: "{}"
@@ -81,6 +91,8 @@ class Prefs(context: Context) {
         private const val KEY_AUTO_NEXT = "baby.auto.next"
         private const val KEY_ACTIVE_CAT = "baby.active.cat"
         private const val KEY_ACTIVE_RANGE = "baby.active.range"
+        private const val KEY_PLAYER_QUALITY = "baby.player.quality"
+        private const val KEY_PLAYER_SPEED = "baby.player.speed"
         private const val MAX_ACTIVE_RANGES = 100
 
         fun normalizeBase(raw: String): String {

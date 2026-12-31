@@ -12,6 +12,8 @@ export interface ZoneRule {
 
 export const HARD_DAILY_CAP_SEC: number = 60 * 60;
 export const MIN_DAILY_LIMIT_SEC: number = 5 * 60;
+// 最近播放 / 观看记录保留上限：超出时按 updatedAt 移除最旧，仅保留最新 8 条（三端一致）
+export const RECENT_PROGRESS_LIMIT: number = 8;
 
 export const ZONE_ORDER: string[] = ['启蒙', '探索', '进阶', '成长'];
 
@@ -128,12 +130,22 @@ export function visibleCollection(c: CollectionItem, age: Age, zone: string, pac
   return true;
 }
 
+/** 家长控制：禁止打开第三方平台内嵌页面（B 站等已由服务端代理为原生流的除外） */
+export function isBlockedExternalEmbed(e: EpisodeItem): boolean {
+  const url: string = e.videoUrl ?? '';
+  const platform: string = e.videoPlatform ?? '';
+  return e.videoKind === 'embed' && (e.videoEmbed ?? '').length > 0 &&
+    platform.toLowerCase() !== 'bilibili' &&
+    url.toLowerCase().indexOf('bilibili.com') < 0;
+}
+
 export function visibleEpisode(
   e: EpisodeItem,
   c: CollectionItem,
   age: Age,
   zone: string,
-  paceOnly: boolean
+  paceOnly: boolean,
+  blockExternalLinks: boolean = false
 ): boolean {
   if (!visibleCollection(c, age, zone, paceOnly)) {
     return false;
@@ -142,6 +154,9 @@ export function visibleEpisode(
     return false;
   }
   if (!paceAllowed(e.pace, paceOnly)) {
+    return false;
+  }
+  if (blockExternalLinks && isBlockedExternalEmbed(e)) {
     return false;
   }
   return true;
@@ -158,9 +173,10 @@ export function evaluate(
   dailyLimitSec: number,
   sessionUsedSec: number,
   onceLimitSec: number,
-  dailyLocked: boolean
+  dailyLocked: boolean,
+  blockExternalLinks: boolean = false
 ): string {
-  if (!visibleEpisode(e, c, age, zone, paceOnly)) {
+  if (!visibleEpisode(e, c, age, zone, paceOnly, blockExternalLinks)) {
     return 'NotVisible';
   }
   if (dailyLocked || dailyUsedSec >= dailyLimitSec) {

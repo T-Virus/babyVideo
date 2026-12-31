@@ -6,6 +6,7 @@ import org.json.JSONObject
 // 本机观看进度记录（与 Web lib/watch-progress.ts、HarmonyOS WatchProgress.ets 同契约）
 // 仅保存在本机 SharedPreferences，不影响家庭共享时长的服务端记账
 // 用于「继续观看 / 上次看到哪里」、断点续播与播完自动下一集
+// 仅保留最近 8 条（Core.RECENT_PROGRESS_LIMIT），写入新数据时按 updatedAt 移除最旧
 // ============================================================
 
 data class WatchProgressEntry(
@@ -79,6 +80,58 @@ class WatchProgress(private val prefs: Prefs) {
         return ordered.getOrNull(idx + 1)
     }
 
+    /** 当前集之前的上一集可播放分集 */
+    fun prevPlayable(eps: List<EpisodeItem>, currentId: String): EpisodeItem? {
+        val ordered = playable(eps)
+        val idx = ordered.indexOfFirst { it.id == currentId }
+        if (idx <= 0) return null
+        return ordered[idx - 1]
+    }
+
+    /** 合并云端进度：同一分集按 updatedAt 取新 */
+    fun mergeRemote(remote: Map<String, WatchProgressEntry>) {
+        if (remote.isEmpty()) return
+        val map = readMap()
+        var changed = false
+        for ((id, e) in remote) {
+            val prev = map[id]
+            if (e.collectionId.isNotBlank() && (prev == null || e.updatedAt > prev.updatedAt)) {
+                map[id] = e
+                changed = true
+            }
+        }
+        // 即使云端没有新增，也顺手清理历史遗留的超限本机记录
+        if (changed || map.size > Core.RECENT_PROGRESS_LIMIT) writeMap(map)
+    }
+
+    /** 首页「最近播放」：按更新时间倒序，仅保留有效分集与合集 */
+    fun recent(
+        eps: List<EpisodeItem>,
+        cols: List<CollectionItem>,
+        limit: Int = Core.RECENT_PROGRESS_LIMIT,
+    ): List<Pair<EpisodeItem, WatchProgressEntry>> {
+        val epById = eps.associateBy { it.id }
+        val colIds = cols.map { it.id }.toSet()
+        return readMap().entries
+            .filter { (id, e) ->
+                e.updatedAt > 0 && e.collectionId in colIds &&
+                    epById[id]?.let { it.playable && it.file.isNotBlank() } == true
+            }
+            .sortedByDescending { it.value.updatedAt }
+            .take(limit)
+            .mapNotNull { (id, e) -> epById[id]?.let { it to e } }
+    }
+
+    /** 进度版本号，供界面在云端合并后刷新「最近播放」 */
+    fun revision(): Long = readMap().values.maxOfOrNull { it.updatedAt } ?: 0L
+
+    /** 待上传的本机进度（按更新时间降序，最多保留最近 8 条） */
+    fun entriesForSync(): List<Pair<String, WatchProgressEntry>> =
+        readMap().entries
+            .sortedByDescending { it.value.updatedAt }
+            .take(Core.RECENT_PROGRESS_LIMIT)
+            .map { it.key to it.value }
+
     /** 合集最近一次播放的分集与进度（用于信息卡上「上次播放」回显） */
     fun lastPlayed(collectionId: String, eps: List<EpisodeItem>): LastPlayed? {
         val ordered = playable(eps.filter { it.collectionId == collectionId })
@@ -146,10 +199,10 @@ class WatchProgress(private val prefs: Prefs) {
     }
 
     private fun writeMap(map: MutableMap<String, WatchProgressEntry>) {
-        if (map.size > MAX_ENTRIES) {
+        if (map.size > Core.RECENT_PROGRESS_LIMIT) {
             map.entries
                 .sortedBy { it.value.updatedAt }
-                .take(map.size - MAX_ENTRIES)
+                .take(map.size - Core.RECENT_PROGRESS_LIMIT)
                 .forEach { map.remove(it.key) }
         }
         val root = JSONObject()
@@ -168,7 +221,6 @@ class WatchProgress(private val prefs: Prefs) {
     companion object {
         const val RESUME_MIN_SEC = 3
         const val COMPLETE_TAIL_SEC = 5
-        private const val MAX_ENTRIES = 500
         private val stampLock = Any()
         private var lastUpdatedAt = 0L
     }

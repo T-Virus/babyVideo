@@ -18,11 +18,13 @@ export default function SettingsPage() {
     dailyLimitSec,
     onceLimitSec,
     paceOnly,
+    blockExternalLinks,
     settingsError,
     clearSettingsError,
     setDailyLimitMin,
     setOnceLimitMin,
     setPaceOnly,
+    setBlockExternalLinks,
   } = useBaby();
 
   const [aboutText, setAboutText] = useState("宝宝动画 · 点按检查最新客户端版本");
@@ -237,6 +239,40 @@ export default function SettingsPage() {
               <span
                 className={`block w-7 h-7 rounded-full bg-white shadow transition-transform ${
                   paceOnly ? "translate-x-6" : ""
+                }`}
+              />
+            </span>
+          </button>
+        </section>
+
+        {/* 限制外部链接：禁止打开第三方平台内嵌页面 */}
+        <section className="kid-card mt-3 sm:mt-4 p-4 sm:p-5 flex items-center gap-3">
+          <span className="w-12 h-12 rounded-full bg-[#FFF4E5] flex items-center justify-center text-[22px] shrink-0">
+            🔗
+          </span>
+          <div className="flex-1 min-w-0">
+            <h2 className="text-[18px] sm:text-[20px] font-semibold text-[#263238]">
+              限制外部链接
+            </h2>
+            <p className="mt-0.5 text-[14px] sm:text-[15px] text-[#52606D]">
+              {blockExternalLinks ? "已开启：仅播放已解析的原生视频" : "已关闭"}
+            </p>
+          </div>
+          <button
+            onClick={() => setBlockExternalLinks(!blockExternalLinks)}
+            className="w-16 h-12 shrink-0 flex items-center justify-end"
+            role="switch"
+            aria-checked={blockExternalLinks}
+            aria-label="限制外部链接"
+          >
+            <span
+              className={`w-[60px] h-[36px] rounded-full p-1 flex items-center transition-colors ${
+                blockExternalLinks ? "bg-[#2D8AE8]" : "bg-[#E8E4DC]"
+              }`}
+            >
+              <span
+                className={`block w-7 h-7 rounded-full bg-white shadow transition-transform ${
+                  blockExternalLinks ? "translate-x-6" : ""
                 }`}
               />
             </span>

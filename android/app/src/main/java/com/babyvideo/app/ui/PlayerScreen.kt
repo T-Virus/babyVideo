@@ -64,6 +64,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.PlaybackParameters
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
 import androidx.media3.ui.PlayerView
@@ -71,6 +72,8 @@ import com.babyvideo.app.BabyViewModel
 import com.babyvideo.app.data.CollectionItem
 import com.babyvideo.app.data.Core
 import com.babyvideo.app.data.EpisodeItem
+import com.babyvideo.app.data.PLAYBACK_SPEEDS
+import com.babyvideo.app.data.PlaybackManifest
 import com.babyvideo.app.data.episodeRangeIndex
 import com.babyvideo.app.data.episodeRanges
 import com.babyvideo.app.data.fmtClock
@@ -79,6 +82,7 @@ import com.babyvideo.app.data.fmtMinutesCn
 import com.babyvideo.app.data.WatchProgress
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
+import kotlin.math.abs
 import kotlin.math.round
 import kotlin.math.roundToInt
 
@@ -144,10 +148,16 @@ fun PlayerScreen(
     fun saveProgress(posSec: Int, durSec: Int, done: Boolean = false) {
         if (showEmbed && !done) return
         vm.watchProgress.save(episodeId, collection.id, posSec, durSec, done)
+        vm.syncProgress(done)
     }
     val duration = episode.duration
 
     var showEpisodes by remember { mutableStateOf(false) }
+    var showSettings by remember(episodeId) { mutableStateOf(false) }
+    var manifest by remember(episodeId) { mutableStateOf<PlaybackManifest?>(null) }
+    var qualityId by remember(episodeId) { mutableStateOf(vm.playerQuality) }
+    var speed by remember(episodeId) { mutableStateOf(vm.playerSpeed) }
+    var qualitySwitch by remember(episodeId) { mutableStateOf(false) }
     var gate by remember { mutableStateOf<GateState>(GateState.Checking) }
     var gateAttempt by remember { mutableStateOf(0) }
 
@@ -191,7 +201,23 @@ fun PlayerScreen(
     }
     val seekMax = if (real && mediaDurationSec > 0f) mediaDurationSec else duration.toFloat()
     val canSeek = !showEmbed && (real || duration > 0)
-    val nextEp = vm.watchProgress.nextPlayable(vm.episodesOf(collection.id), episodeId)
+    val siblings = vm.episodesOf(collection.id)
+    val nextEp = vm.watchProgress.nextPlayable(siblings, episodeId)
+    val prevEp = vm.watchProgress.prevPlayable(siblings, episodeId)
+    val activeSrc = manifest?.urlFor(qualityId).takeIf { !it.isNullOrBlank() } ?: episode.file
+
+    // 加载服务端统一播放源清单，与 Web / HarmonyOS 共用清晰度档位
+    LaunchedEffect(episodeId) {
+        try {
+            val m = vm.playbackManifest(episodeId)
+            manifest = m
+            qualityId = if (m.hasQuality(vm.playerQuality)) vm.playerQuality else "auto"
+            speed = vm.playerSpeed
+        } catch (_: Exception) {
+            manifest = null
+            qualityId = "auto"
+        }
+    }
 
     LaunchedEffect(resumeHint) {
         if (resumeHint.isNotEmpty()) {
@@ -287,17 +313,21 @@ fun PlayerScreen(
                         if (!resumed && !showEmbed) {
                             resumed = true
                             val saved = vm.watchProgress.get(episodeId)
-                            if (saved != null &&
+                            val switching = qualitySwitch
+                            qualitySwitch = false
+                            val resumeFrom = if (switching) progressSec.toLong()
+                            else if (saved != null &&
                                 !vm.watchProgress.isCompleted(saved) &&
                                 saved.posSec >= WatchProgress.RESUME_MIN_SEC
-                            ) {
-                                val target = minOf(
-                                    saved.posSec.toLong() * 1000L,
-                                    (exo.duration - 2000L).coerceAtLeast(0L)
-                                )
-                                if (target > 0) {
-                                    exo.seekTo(target)
-                                    progressSec = target / 1000f
+                            ) saved.posSec.toLong() else 0L
+                            val target = minOf(
+                                resumeFrom * 1000L,
+                                (exo.duration - 2000L).coerceAtLeast(0L)
+                            )
+                            if (target > 0) {
+                                exo.seekTo(target)
+                                progressSec = target / 1000f
+                                if (!switching && saved != null) {
                                     resumeHint = "已从上次位置 ${fmtClock(saved.posSec)} 继续"
                                 }
                             }
@@ -339,7 +369,7 @@ fun PlayerScreen(
     }
 
     // 放行后装载片源（重试或切换直连时重新 prepare）
-    LaunchedEffect(gate, exo, retryTick, directFallback) {
+    LaunchedEffect(gate, exo, retryTick, directFallback, activeSrc) {
         if (gate is GateState.Allowed && exo != null) {
             mediaError = null
             mediaEnded = false
@@ -347,7 +377,7 @@ fun PlayerScreen(
             val fallback = episode.videoStream
             val useDirect = directFallback &&
                 (fallback.startsWith("http://") || fallback.startsWith("https://"))
-            val src = if (useDirect) fallback else vm.absoluteUrl(episode.file)
+            val src = if (useDirect) fallback else vm.absoluteUrl(activeSrc)
             // 代理地址 /api/video/<id> 没有 .m3u8 后缀，ExoPlayer 仅凭 URL 推断会把 HLS 当成普通进度流；
             // 按分集类型/视频源显式指定 MIME，确保 HLS 走 HlsMediaSource，不再依赖直连回退
             val isHls = episode.videoKind == "hls" ||
@@ -366,6 +396,11 @@ fun PlayerScreen(
     // 播放/暂停意图同步到播放器
     LaunchedEffect(playing, gate, exo) {
         if (gate is GateState.Allowed && exo != null) exo.playWhenReady = playing
+    }
+
+    // 倍速同步到 ExoPlayer（与 Web / HarmonyOS 统一）
+    LaunchedEffect(speed, exo) {
+        if (exo != null) exo.playbackParameters = PlaybackParameters(speed)
     }
 
     // 播完决策：每日/单次到点优先，否则按开关自动下一集；同时标记本机已看完
@@ -653,6 +688,10 @@ fun PlayerScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
+                            if (prevEp != null) {
+                                IconControl("⏮", Modifier.size(48.dp)) { onSwitch(prevEp.id) }
+                                Spacer(Modifier.width(10.dp))
+                            }
                             IconControl(
                                 text = when {
                                     real && mediaError != null -> "↻"
@@ -667,8 +706,12 @@ fun PlayerScreen(
                             IconControl("▤", Modifier.size(48.dp)) { showEpisodes = true }
                         }
                         Row(verticalAlignment = Alignment.CenterVertically) {
+                            if (nextEp != null) {
+                                IconControl("⏭", Modifier.size(48.dp)) { onSwitch(nextEp.id) }
+                                Spacer(Modifier.width(10.dp))
+                            }
                             IconControl(
-                                text = "⏭",
+                                text = "⏩",
                                 modifier = Modifier.size(48.dp),
                                 highlighted = autoNext,
                             ) {
@@ -679,6 +722,8 @@ fun PlayerScreen(
                             val timeTip =
                                 "单次还能看 ${fmtMinutesCn(vm.remainOnceSec)}\n今日剩余 ${fmtMinutesCn(vm.remainDailySec)}"
                             IconControl("◷", Modifier.size(48.dp)) { resumeHint = timeTip }
+                            Spacer(Modifier.width(10.dp))
+                            IconControl("⚙", Modifier.size(48.dp)) { showSettings = true }
                         }
                     }
                 }
@@ -705,6 +750,29 @@ fun PlayerScreen(
                 }
             }
         }
+        if (showSettings) {
+            PlaybackSettingsSheet(
+                manifest = manifest,
+                qualityId = qualityId,
+                speed = speed,
+                onClose = { showSettings = false },
+                onQuality = { id ->
+                    showSettings = false
+                    if (id != qualityId) {
+                        qualitySwitch = true
+                        qualityId = id
+                        vm.selectPlayerQuality(id)
+                        saveProgress(progressSec.roundToInt(), seekMax.roundToInt())
+                        resumed = false
+                    }
+                },
+                onSpeed = { v ->
+                    showSettings = false
+                    speed = v
+                    vm.selectPlayerSpeed(v)
+                },
+            )
+        }
         if (showEpisodes) {
             EpisodeSheet(
                 vm = vm,
@@ -716,6 +784,79 @@ fun PlayerScreen(
                     if (eid != episodeId) onSwitch(eid)
                 },
             )
+        }
+    }
+}
+
+/** 清晰度与倍速设置面板（与 Web / HarmonyOS 统一档位） */
+@Composable
+private fun PlaybackSettingsSheet(
+    manifest: PlaybackManifest?,
+    qualityId: String,
+    speed: Float,
+    onClose: () -> Unit,
+    onQuality: (String) -> Unit,
+    onSpeed: (Float) -> Unit,
+) {
+    val qualities = manifest?.sources?.flatMap { it.qualities } ?: emptyList()
+    Box(
+        Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.65f)).clickable { onClose() },
+        contentAlignment = Alignment.BottomCenter
+    ) {
+        Column(
+            Modifier.fillMaxWidth().widthIn(max = 720.dp)
+                .clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp))
+                .background(Color.White).clickable { }
+                .padding(horizontal = 18.dp, vertical = 20.dp)
+        ) {
+            Text("清晰度与倍速", fontSize = 20.sp, color = InkColor, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(14.dp))
+            Text("清晰度", fontSize = 14.sp, color = MutedColor, fontWeight = FontWeight.SemiBold)
+            Spacer(Modifier.height(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                (qualities.ifEmpty { listOf(com.babyvideo.app.data.PlaybackQuality("auto", "自动", 0, 0, "")) })
+                    .forEach { q ->
+                        val selected = q.id == qualityId
+                        Box(
+                            Modifier.defaultMinSize(minWidth = 76.dp, minHeight = 48.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(if (selected) BrandBlue else Color(0xFFE6F2FF))
+                                .clickable { onQuality(q.id) }
+                                .padding(horizontal = 14.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                q.label, fontSize = 16.sp, fontWeight = FontWeight.Bold,
+                                color = if (selected) Color.White else BrandBlueDeep
+                            )
+                        }
+                    }
+            }
+            if (manifest?.supportsSpeed != false) {
+                Spacer(Modifier.height(18.dp))
+                Text("播放速度", fontSize = 14.sp, color = MutedColor, fontWeight = FontWeight.SemiBold)
+                Spacer(Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    PLAYBACK_SPEEDS.forEach { v ->
+                        val selected = abs(speed - v.toFloat()) < 0.01f
+                        Box(
+                            Modifier.defaultMinSize(minWidth = 62.dp, minHeight = 48.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(if (selected) BrandBlue else Color(0xFFE6F2FF))
+                                .clickable { onSpeed(v.toFloat()) }
+                                .padding(horizontal = 12.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                "${v}x", fontSize = 16.sp, fontWeight = FontWeight.Bold,
+                                color = if (selected) Color.White else BrandBlueDeep
+                            )
+                        }
+                    }
+                }
+            }
+            Spacer(Modifier.height(14.dp))
+            PillButton("完成", modifier = Modifier.fillMaxWidth(), onClick = onClose)
         }
     }
 }

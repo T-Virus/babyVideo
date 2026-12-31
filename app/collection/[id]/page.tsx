@@ -28,7 +28,7 @@ import { Cover } from "@/components/Cover";
 export default function CollectionPage() {
   const params = useParams<{ id: string }>();
   const router = useRouter();
-  const { collections, episodes, episodesOf, totalDurationOf } = useContent();
+  const { collections, episodes, episodesOf, totalDurationOf, favorites, toggleFavorite } = useContent();
   const collection = collections.find((c) => c.id === params.id);
   const {
     age,
@@ -38,6 +38,7 @@ export default function CollectionPage() {
     onceLimitSec,
     sessionUsedSec,
     paceOnly,
+    blockExternalLinks,
     dailyLocked,
   } = useBaby();
   // 本地观看记录只在客户端读取，避免 SSR 水合不一致
@@ -173,6 +174,7 @@ export default function CollectionPage() {
     onceLimitSec,
     dailyLocked,
     paceOnly,
+    blockExternalLinks,
   };
 
   if (dailyLocked) return null;
@@ -234,6 +236,14 @@ export default function CollectionPage() {
           <h1 className="flex-1 min-w-0 text-right text-[18px] sm:text-[21px] font-bold text-[#263238] truncate">
             {collection.title}
           </h1>
+          <button
+            onClick={() => void toggleFavorite(collection.id)}
+            className="k-icon-btn"
+            aria-label={favorites.includes(collection.id) ? "取消收藏" : "收藏合集"}
+            aria-pressed={favorites.includes(collection.id)}
+          >
+            {favorites.includes(collection.id) ? "★" : "☆"}
+          </button>
         </header>
 
         {/* 合集信息卡：仅上半部分（封面区）点击即续播 / 看第一集；下半部分信息区与展开按钮不触发播放 */}

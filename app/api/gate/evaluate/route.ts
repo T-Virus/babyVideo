@@ -49,6 +49,7 @@ export async function POST(req: Request) {
     onceLimitSec,
     dailyLocked,
     paceOnly: s.paceOnly,
+    blockExternalLinks: s.blockExternalLinks,
   };
   const result: GateResult = evaluate(episode, collection, ctx);
 
@@ -64,6 +65,7 @@ export async function POST(req: Request) {
       onceLimitSec,
       sessionUsedSec,
       paceOnly: s.paceOnly,
+      blockExternalLinks: s.blockExternalLinks,
       dailyLocked,
       remainDailySec: Math.max(0, dailyLimitSec - dailyUsedSec),
       remainOnceSec: Math.max(0, onceLimitSec - sessionUsedSec),
