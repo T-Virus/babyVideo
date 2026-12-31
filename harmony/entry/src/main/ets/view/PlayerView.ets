@@ -97,7 +97,8 @@ export struct PlayerView {
   @State manifest: PlaybackManifest | null = null;
   @State qualityId: string = 'auto';
   @State speed: number = 1;
-  @State showSettings: boolean = false;
+  @State showMore: boolean = false;
+  @State moreExpanded: string = '';
 
   private hideTimerId: number = -1;
   private timerId: number = -1;
@@ -119,7 +120,8 @@ export struct PlayerView {
     this.qualityId = getPlayerQuality();
     this.speed = getPlayerSpeed();
     this.manifest = null;
-    this.showSettings = false;
+    this.showMore = false;
+    this.moreExpanded = '';
     void this.loadManifest();
     // 本机上次观看位置：仅未完成且超过 3 秒时续播；平台内嵌无法定位，跳过续播
     const saved = this.isEmbed() ? null : getWatchProgress(this.episode.id);
@@ -398,7 +400,9 @@ export struct PlayerView {
   }
 
   private selectQuality(id: string): void {
-    this.showSettings = false;
+    this.showMore = false;
+    this.moreExpanded = '';
+    this.showControls();
     if (id === this.qualityId) {
       return;
     }
@@ -408,7 +412,9 @@ export struct PlayerView {
   }
 
   private selectSpeed(v: number): void {
-    this.showSettings = false;
+    this.showMore = false;
+    this.moreExpanded = '';
+    this.showControls();
     if (Math.abs(this.speed - v) < 0.01) {
       return;
     }
@@ -476,7 +482,9 @@ export struct PlayerView {
       clearTimeout(this.hideTimerId);
     }
     this.hideTimerId = setTimeout(() => {
-      this.controlsVisible = false;
+      if (!this.showMore && !this.showEpisodes) {
+        this.controlsVisible = false;
+      }
       this.hideTimerId = -1;
     }, 3000);
   }
@@ -1048,7 +1056,8 @@ export struct PlayerView {
       this.saveProgress(false);
     }
     this.showEpisodes = false;
-    this.showSettings = false;
+    this.showMore = false;
+    this.moreExpanded = '';
     this.onSwitch(eid);
   }
 
@@ -1213,78 +1222,124 @@ export struct PlayerView {
     return [{ id: 'auto', label: '自动', height: 0, bandwidth: 0, url: '' }];
   }
 
+  private qualityLabel(): string {
+    const qs: PlaybackQuality[] = this.qualityOptions();
+    for (let i = 0; i < qs.length; i++) {
+      if (qs[i].id === this.qualityId) {
+        return qs[i].label;
+      }
+    }
+    return '自动';
+  }
+
+  /** 非常用功能合并点选列表：自动连播 / 清晰度 / 播放速度 / 观看时长 */
   @Builder
-  PlaybackSettingsSheet() {
+  PlaybackMoreSheet() {
     Column() {
       Row() {
-        Text('清晰度与倍速').fontSize(20).fontWeight(FontWeight.Bold).fontColor(COLOR_INK)
+        Text('播放设置').fontSize(20).fontWeight(FontWeight.Bold).fontColor(COLOR_INK)
         Blank()
         Row() {
-          Text('✕').fontSize(18).fontWeight(FontWeight.Bold).fontColor(COLOR_SUB)
+          Text('✕').fontSize(16).fontWeight(FontWeight.Bold).fontColor(COLOR_SUB)
         }
-        .width(48).height(48).justifyContent(FlexAlign.Center)
-        .backgroundColor(COLOR_PRIMARY_SOFT).borderRadius(24)
+        .width(40).height(40).justifyContent(FlexAlign.Center)
+        .backgroundColor(COLOR_PRIMARY_SOFT).borderRadius(20)
         .onClick(() => {
-          this.showSettings = false;
+          this.showMore = false;
+          this.moreExpanded = '';
+          this.showControls();
         })
       }
       .width('100%').alignItems(VerticalAlign.Center)
 
-      Text('清晰度').fontSize(14).fontWeight(600).fontColor(COLOR_MUTED)
-        .width('100%').margin({ top: 14, bottom: 8 })
-      Scroll() {
-        Row({ space: 10 }) {
-          ForEach(this.qualityOptions(), (q: PlaybackQuality) => {
-            Row() {
-              Text(q.label)
-                .fontSize(16).fontWeight(FontWeight.Bold)
-                .fontColor(q.id === this.qualityId ? Color.White : COLOR_PRIMARY_DEEP)
-            }
-            .height(48).padding({ left: 14, right: 14 })
-            .justifyContent(FlexAlign.Center)
-            .backgroundColor(q.id === this.qualityId ? COLOR_PRIMARY : COLOR_PRIMARY_SOFT)
-            .borderRadius(14)
-            .onClick(() => {
-              this.selectQuality(q.id);
-            })
-          }, (q: PlaybackQuality) => q.id)
+      this.MoreListRow('自动连播', this.autoNext ? '已开启' : '已关闭', false, () => {
+        this.autoNext = !this.autoNext;
+        setAutoNext(this.autoNext);
+      })
+      this.MoreListRow('清晰度', this.qualityLabel(), this.moreExpanded === 'quality', () => {
+        this.moreExpanded = this.moreExpanded === 'quality' ? '' : 'quality';
+      })
+      if (this.moreExpanded === 'quality') {
+        Scroll() {
+          Row({ space: 10 }) {
+            ForEach(this.qualityOptions(), (q: PlaybackQuality) => {
+              Row() {
+                Text(q.label)
+                  .fontSize(16).fontWeight(FontWeight.Bold)
+                  .fontColor(q.id === this.qualityId ? Color.White : COLOR_PRIMARY_DEEP)
+              }
+              .height(48).padding({ left: 14, right: 14 })
+              .justifyContent(FlexAlign.Center)
+              .backgroundColor(q.id === this.qualityId ? COLOR_PRIMARY : COLOR_PRIMARY_SOFT)
+              .borderRadius(14)
+              .onClick(() => {
+                this.selectQuality(q.id);
+              })
+            }, (q: PlaybackQuality) => q.id)
+          }
         }
+        .scrollable(ScrollDirection.Horizontal).scrollBar(BarState.Off).width('100%')
+        .margin({ bottom: 10 })
       }
-      .scrollable(ScrollDirection.Horizontal).scrollBar(BarState.Off).width('100%')
-
       if (this.manifest === null || this.manifest.supportsSpeed) {
-        Text('播放速度').fontSize(14).fontWeight(600).fontColor(COLOR_MUTED)
-          .width('100%').margin({ top: 18, bottom: 8 })
-        Row({ space: 10 }) {
-          ForEach(PLAYBACK_SPEEDS, (v: number) => {
-            Row() {
-              Text(v.toString() + 'x')
-                .fontSize(16).fontWeight(FontWeight.Bold)
-                .fontColor(Math.abs(this.speed - v) < 0.01 ? Color.White : COLOR_PRIMARY_DEEP)
-            }
-            .height(48).padding({ left: 12, right: 12 })
-            .justifyContent(FlexAlign.Center)
-            .backgroundColor(Math.abs(this.speed - v) < 0.01 ? COLOR_PRIMARY : COLOR_PRIMARY_SOFT)
-            .borderRadius(14)
-            .onClick(() => {
-              this.selectSpeed(v);
-            })
-          }, (v: number) => v.toString())
+        this.MoreListRow('播放速度', this.speed.toString() + 'x', this.moreExpanded === 'speed', () => {
+          this.moreExpanded = this.moreExpanded === 'speed' ? '' : 'speed';
+        })
+        if (this.moreExpanded === 'speed') {
+          Row({ space: 10 }) {
+            ForEach(PLAYBACK_SPEEDS, (v: number) => {
+              Row() {
+                Text(v.toString() + 'x')
+                  .fontSize(16).fontWeight(FontWeight.Bold)
+                  .fontColor(Math.abs(this.speed - v) < 0.01 ? Color.White : COLOR_PRIMARY_DEEP)
+              }
+              .height(48).padding({ left: 12, right: 12 })
+              .justifyContent(FlexAlign.Center)
+              .backgroundColor(Math.abs(this.speed - v) < 0.01 ? COLOR_PRIMARY : COLOR_PRIMARY_SOFT)
+              .borderRadius(14)
+              .onClick(() => {
+                this.selectSpeed(v);
+              })
+            }, (v: number) => v.toString())
+          }
+          .width('100%').margin({ bottom: 10 })
         }
-        .width('100%')
       }
+      this.MoreListRow('观看时长', this.timeTipText().replace('\n', ' · '), false, () => {
+        this.showMore = false;
+        this.moreExpanded = '';
+        this.showControls();
+      })
     }
     .width('100%').constraintSize({ maxWidth: 720 })
-    .padding({ left: 16, right: 16, top: 18, bottom: 24 })
+    .padding({ left: 16, right: 16, top: 16, bottom: 24 })
     .backgroundColor(COLOR_CARD)
     .borderRadius({ topLeft: 28, topRight: 28 })
     .onClick(() => {})
   }
 
   @Builder
-  IconButton(icon: string, active: boolean, onClick: () => void) {
+  MoreListRow(title: string, value: string, active: boolean, onClick: () => void) {
     Row() {
-      Text(icon).fontSize(20).fontWeight(FontWeight.Bold).fontColor(Color.White)
+      Text(title).fontSize(16).fontWeight(600).fontColor(COLOR_INK).layoutWeight(1)
+      Text(value).fontSize(14).fontWeight(500)
+        .fontColor(active ? COLOR_PRIMARY : COLOR_MUTED)
+        .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+        .constraintSize({ maxWidth: 190 })
+    }
+    .width('100%').minHeight(56)
+    .padding({ left: 10, right: 10, top: 8, bottom: 8 })
+    .backgroundColor(active ? '#FFF0F7FF' : Color.Transparent)
+    .borderRadius(12)
+    .onClick(() => {
+      onClick();
+    })
+  }
+
+  @Builder
+  IconButton(icon: Resource, active: boolean, onClick: () => void) {
+    Row() {
+      Image(icon).width(24).height(24)
     }
     .width(48).height(48).justifyContent(FlexAlign.Center)
     .backgroundColor(active ? COLOR_PRIMARY : '#29FFFFFF')
@@ -1341,42 +1396,39 @@ export struct PlayerView {
       }
       .width('100%').alignItems(VerticalAlign.Center)
 
+      // 常用按钮固定 48×48，横竖屏均为「播放控制 | 分集与更多」两组，
+      // 非常用功能收进「更多」点选列表；SVG 图标统一 24×24，避免字形大小不一
       Row() {
         Row({ space: 10 }) {
           if (this.prevEpisode() !== null) {
-            this.IconButton('⏮', false, () => {
+            this.IconButton($r('app.media.player_ic_prev'), false, () => {
               const p: EpisodeItem = this.prevEpisode() as EpisodeItem;
               this.switchToEpisode(p.id);
             })
           }
           this.IconButton(
-            this.isReal() && this.mediaError.length > 0 ? '↻' : (this.playing ? '⏸' : '▶'),
+            this.isReal() && this.mediaError.length > 0
+              ? $r('app.media.player_ic_retry')
+              : (this.playing ? $r('app.media.player_ic_pause') : $r('app.media.player_ic_play')),
             true,
             () => {
               this.toggle();
             }
           )
-          this.IconButton('▤', false, () => {
-            this.sheetRange = episodeRangeIndex(this.sheetRanges(), this.episode.no);
-            this.showEpisodes = true;
-          })
-        }
-        Row({ space: 10 }) {
           if (this.nextEpisode() !== null) {
-            this.IconButton('⏭', false, () => {
+            this.IconButton($r('app.media.player_ic_next'), false, () => {
               const n: EpisodeItem = this.nextEpisode() as EpisodeItem;
               this.switchToEpisode(n.id);
             })
           }
-          this.IconButton('⏩', this.autoNext, () => {
-            this.autoNext = !this.autoNext;
-            setAutoNext(this.autoNext);
+        }
+        Row({ space: 10 }) {
+          this.IconButton($r('app.media.player_ic_episodes'), false, () => {
+            this.sheetRange = episodeRangeIndex(this.sheetRanges(), this.episode.no);
+            this.showEpisodes = true;
           })
-          this.IconButton('◷', false, () => {
-            this.showResumeHint(this.timeTipText());
-          })
-          this.IconButton('⚙', false, () => {
-            this.showSettings = true;
+          this.IconButton($r('app.media.player_ic_more'), false, () => {
+            this.showMore = true;
           })
         }
       }
@@ -1413,7 +1465,7 @@ export struct PlayerView {
           if (this.controlsVisible) {
             Row() {
               Row() {
-                Text('←').fontSize(20).fontWeight(FontWeight.Bold).fontColor(Color.White)
+                Image($r('app.media.player_ic_back')).width(24).height(24)
               }
               .width(48).height(48).justifyContent(FlexAlign.Center)
               .backgroundColor('#29FFFFFF').borderRadius(24)
@@ -1455,8 +1507,8 @@ export struct PlayerView {
           if (this.showEpisodes) {
             this.EpisodeSheet()
           }
-          if (this.showSettings) {
-            this.PlaybackSettingsSheet()
+          if (this.showMore) {
+            this.PlaybackMoreSheet()
           }
         }
         .width('100%').height('100%')

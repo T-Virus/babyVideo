@@ -13,6 +13,7 @@ import {
   validateAppFileName,
   validateAppSize,
 } from "@/lib/server/app-releases";
+import { readApkVersionFromFile } from "@/lib/server/app-package";
 import { isAppPlatform, type AppPlatform } from "@/lib/app-release";
 
 export const runtime = "nodejs";
@@ -134,7 +135,15 @@ export async function POST(req: Request) {
 
   const parsed = parseMeta(body);
   if ("error" in parsed) return fail(parsed.error);
-  const { meta } = parsed;
+  const meta = parsed.meta;
+
+  // 上传 APK 时以安装包内真实版本为准，避免后台手填 versionCode 与包不一致
+  // 导致 /api/app/version 的 hasUpdate 判定失效（例如包为 24 却登记为 2）。
+  if (meta.platform === "android" && file && validateAppFileName(meta.platform, file.name || "") === null) {
+    const pkg = await readApkVersionFromFile(file);
+    if (pkg.versionCode !== null) meta.versionCode = pkg.versionCode;
+    if (pkg.versionName) meta.versionName = pkg.versionName;
+  }
 
   if (findAppReleaseByVersion(meta.platform, meta.versionCode)) {
     return fail("该平台已存在相同版本号（versionCode）的发布记录，请修改版本号或删除旧记录", 409);

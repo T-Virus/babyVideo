@@ -12,6 +12,7 @@ build
 .next-verify3/
 .next-verify4/
 .next-verify5/
+.next-releasefix/
 .tmp-edge-profile*/
 tsconfig.tsbuildinfo
 .workbuddy/

@@ -859,6 +859,7 @@ export function createAppRelease(input: CreateAppReleaseInput): AppReleaseRecord
 
 export interface UpdateAppReleasePatch {
   versionName?: string;
+  versionCode?: number;
   notes?: string;
   forceUpdate?: boolean;
   published?: boolean;
@@ -879,12 +880,13 @@ export function updateAppRelease(
   getDb()
     .prepare(`
       UPDATE app_releases SET
-        version_name = ?, notes = ?, force_update = ?, published = ?, store_url = ?,
+        version_name = ?, version_code = ?, notes = ?, force_update = ?, published = ?, store_url = ?,
         published_at = ?, updated_at = ?
       WHERE id = ?
     `)
     .run(
       next.versionName,
+      next.versionCode,
       next.notes,
       next.forceUpdate ? 1 : 0,
       next.published ? 1 : 0,

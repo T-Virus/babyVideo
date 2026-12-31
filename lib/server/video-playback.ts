@@ -9,6 +9,7 @@
 import { fail } from "@/lib/server/api";
 import { getEpisode, updateEpisode } from "@/lib/server/db";
 import {
+  isCctvBrokenStream,
   platformReferer,
   proxyRemote,
   resolvePlaybackStream,
@@ -104,7 +105,10 @@ export async function handleEpisodeVideo(req: Request, id: string): Promise<Resp
     );
   };
 
-  // 仅显式开启 BABY_CCTV_PREFER_HD=1 时才尝试把历史低清升级到高清线路；
+  // 历史坏流自愈：网宿 enc/enc2/h5e 等线路部分片源 H.264 码流损坏，标准播放器解出彩条花屏。
+  // 命中时无条件回源重解析为腾讯云 /asp/hls/ 稳定线路并回写，避免每次播放都花屏。
+  const brokenCctv = platform === "cctv" && isCctvBrokenStream(ep.videoStream || "");
+  // 仅显式开启 BABY_CCTV_PREFER_HD=1 时才尝试把历史低清升级到更高码率档；
   // 默认保持原稳定线路，避免把可正常解码的腾讯云流升级到会花屏的网宿高清流
   const lowCctv =
     process.env.BABY_CCTV_PREFER_HD === "1" &&
@@ -113,16 +117,21 @@ export async function handleEpisodeVideo(req: Request, id: string): Promise<Resp
   if (kind === "direct" || kind === "hls") {
     // 平台/包装链接解析出的源保存在 videoStream，videoUrl 保留原始链接
     const stream = ep.videoStream || ep.videoUrl;
-    if (lowCctv) {
-      let hd = "";
+    if (brokenCctv || lowCctv) {
+      let fresh = "";
       try {
-        hd = await resolvePlaybackStream(ep.videoUrl, true);
+        fresh = await resolvePlaybackStream(ep.videoUrl, true);
       } catch {
-        hd = "";
+        fresh = "";
       }
-      if (hd && hd !== stream && !isCctvLowQualityStream(hd, platform)) {
-        updateEpisode(ep.id, { videoStream: hd });
-        return proxyRemote(hd, req, refererFor(hd));
+      if (
+        fresh &&
+        fresh !== stream &&
+        !isCctvBrokenStream(fresh) &&
+        !(!brokenCctv && isCctvLowQualityStream(fresh, platform))
+      ) {
+        updateEpisode(ep.id, { videoStream: fresh });
+        return proxyRemote(fresh, req, refererFor(fresh));
       }
     }
     return proxyRemote(stream, req, refererFor(stream));
@@ -131,6 +140,7 @@ export async function handleEpisodeVideo(req: Request, id: string): Promise<Resp
   // page / B 站 embed：优先使用已保存的视频源，避免每次播放都回源抓页面
   // （外站限流 / 改版 / 页面慢都会让播放直接失败或超过播放器加载超时）
   const saved =
+    !brokenCctv &&
     !lowCctv &&
     !streamNearExpiry(ep.videoStream || "") &&
     /^https?:\/\//i.test(ep.videoStream || "")
@@ -155,7 +165,7 @@ export async function handleEpisodeVideo(req: Request, id: string): Promise<Resp
 
   let stream = "";
   try {
-    stream = await resolvePlaybackStream(ep.videoUrl, lowCctv);
+    stream = await resolvePlaybackStream(ep.videoUrl, true);
   } catch {
     stream = "";
   }

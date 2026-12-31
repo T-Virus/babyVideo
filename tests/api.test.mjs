@@ -63,7 +63,7 @@ async function startCctvMock() {
   const srv = http.createServer((rq, rs) => {
     const u = new URL(rq.url, "http://127.0.0.1");
     const p = u.pathname;
-    if (p.endsWith(".shtml")) {
+    if (!p.startsWith("/cctvpage/") && p.endsWith(".shtml")) {
       const guid = p.includes("VIDE1366017331204457") ? MIXED_GUID : EP_GUID;
       rs.setHeader("Content-Type", "text/html; charset=utf-8");
       rs.end(`<!doctype html><html><head><title>《瑞奇宝宝5》 第1集 谦让</title>
@@ -78,6 +78,44 @@ async function startCctvMock() {
     if (p === "/cover.jpg") {
       rs.setHeader("Content-Type", "image/jpeg");
       rs.end(Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46]));
+      return;
+    }
+    if (p === "/cctvapi/NewVideoset/getVideoAlbumInfoByVideoId") {
+      rs.setHeader("Content-Type", "application/json; charset=utf-8");
+      rs.end(JSON.stringify({
+        data: {
+          id: "VIDAA5IVyglVxoCAgLZ7ASVB260401",
+          title: "《布鲁伊》（第一季）",
+          url: "https://tv.cctv.com/2026/04/01/VIDAA5IVyglVxoCAgLZ7ASVB260401.shtml",
+          image: "http://p1.img.cctvpic.com/photoAlbum/vms/image/album.png",
+        },
+      }));
+      return;
+    }
+    if (p === "/cctvpage/2026/03/27/VIDEHGpvqAVbzO23fh3NtJtm260327.shtml") {
+      rs.setHeader("Content-Type", "text/html; charset=utf-8");
+      rs.end('<!doctype html><html><body>var guid = "d1c381eff616491ba690eff2f6548ac6";</body></html>');
+      return;
+    }
+    if (p === "/cctvpage/2026/04/01/VIDAA5IVyglVxoCAgLZ7ASVB260401.shtml") {
+      rs.setHeader("Content-Type", "text/html; charset=utf-8");
+      rs.end(
+        "<!doctype html><html><body><script>\n" +
+          "var jsonData1=[];\n" +
+          "var jsonData2=[{" +
+          "'title':'《布鲁伊1》 第1集 神奇的木琴'," +
+          "'img':'http://p4.img.cctvpic.com/fmspic/2026/03/27/d1c381eff616491ba690eff2f6548ac6-1.jpg'," +
+          "'url':'https://tv.cctv.com/2026/03/27/VIDEHGpvqAVbzO23fh3NtJtm260327.shtml'" +
+          "},{" +
+          "'title':'《布鲁伊1》 第2集 医院'," +
+          "'img':'//p3.img.cctvpic.com/fmspic/2026/03/27/part2.jpg'," +
+          "'url':'https://tv.cctv.com/2026/03/27/VIDErG0hsa0kbZw9p2ZS0ljs260327.shtml'" +
+          "},{" +
+          "'title':'《布鲁伊1》 第51集 爸爸陪我们'," +
+          "'img':''," +
+          "'url':'https://tv.cctv.com/2026/04/01/VIDEauto000051.shtml'" +
+          "}];\n</script></body></html>"
+      );
       return;
     }
     if (p === "/api/getHttpVideoInfo.do") {
@@ -311,6 +349,8 @@ before(async () => {
         BABY_ADMIN_KEY: ADMIN_KEY,
         BABY_ADMIN_SECRET: "integration-test-secret",
         BABY_CCTV_API_BASE: cctvMockBase,
+        BABY_CCTV_WEB_API_BASE: `${cctvMockBase}/cctvapi`,
+        BABY_CCTV_PAGE_BASE: `${cctvMockBase}/cctvpage`,
         BABY_CCTV_ALTERNATE_BASES: `${cctvMockBase}/alt`,
         BABY_BILIBILI_API_BASE: biliMockBase,
       },
@@ -2971,4 +3011,83 @@ test("家长限制外部链接：拦截第三方内嵌，B 站原生代理分集
     headers: adminHeaders(),
     body: { blockExternalLinks: false },
   });
+});
+
+test("央视单集链接自动检索所属专辑全部高清分集，并按合集页模式导入", async () => {
+  const entryUrl =
+    "https://tv.cctv.com/2026/03/27/VIDEHGpvqAVbzO23fh3NtJtm260327.shtml?srcfrom=baidualading&event2=bdtg_pc_hkafjzpq";
+  const expanded = await req("/api/import/expand", {
+    method: "POST",
+    headers: adminHeaders(),
+    body: { url: entryUrl },
+  });
+  assert.equal(expanded.status, 200, expanded.json.error);
+  assert.equal(expanded.json.data.expanded, true);
+  assert.equal(expanded.json.data.collectionTitle, "布鲁伊1");
+  assert.equal(expanded.json.data.items.length, 3);
+  assert.equal(expanded.json.data.items[0].title, "神奇的木琴");
+  assert.equal(expanded.json.data.items[0].no, 1);
+  assert.equal(expanded.json.data.items[0].series, "布鲁伊1");
+  assert.equal(
+    expanded.json.data.items[0].url,
+    "https://tv.cctv.com/2026/03/27/VIDEHGpvqAVbzO23fh3NtJtm260327.shtml"
+  );
+  assert.equal(
+    expanded.json.data.items[0].coverUrl,
+    "https://p4.img.cctvpic.com/fmspic/2026/03/27/d1c381eff616491ba690eff2f6548ac6-1.jpg"
+  );
+  assert.equal(expanded.json.data.items[2].no, 51);
+  assert.equal(expanded.json.data.items[2].title, "爸爸陪我们");
+
+  const imported = await req("/api/import/bulk", {
+    method: "POST",
+    headers: adminHeaders(),
+    body: { mode: "collection", raw: entryUrl, title: "布鲁伊1 高清合集" },
+  });
+  assert.equal(imported.status, 200, imported.json.error);
+  assert.equal(imported.json.data.created, 3);
+  const colId = imported.json.data.collection?.id;
+  assert.ok(colId);
+  const eps = await req(`/api/episodes?collectionId=${encodeURIComponent(colId)}`);
+  assert.equal(eps.json.data.length, 3);
+  assert.equal(eps.json.data[0].title, "神奇的木琴");
+  assert.equal(eps.json.data[0].videoPlatform, "cctv");
+  assert.equal(eps.json.data[0].videoStream, `${cctvMockBase}/hls/ep/main.m3u8`);
+});
+
+test("央视历史花屏坏线路自动回源纠正为腾讯云稳定线路并回写", async () => {
+  const GUID = "a7fe00a8a54f492a8f0598c020fa7f7f";
+  const col = await req("/api/collections", {
+    method: "POST",
+    headers: adminHeaders(),
+    body: { title: "央视花屏修复合集", minAge: 0, maxAge: 144, zones: ["启蒙", "探索", "进阶"] },
+  });
+  assert.equal(col.status, 201);
+  const broken =
+    `https://dhlsbd.v.cntv.cn/asp/enc/hls/main/0303000a/3/default/${GUID}/main.m3u8` +
+    `?maxbr=2048&contentid=18120319242338`;
+  const ep = await req("/api/episodes", {
+    method: "POST",
+    headers: adminHeaders(),
+    body: {
+      collectionId: col.json.data.id,
+      title: "花屏坏流分集",
+      duration: 262,
+      playable: true,
+      videoUrl: `https://tv.cctv.cn/2026/01/10/VIDExWQrtbh20lidtjtB5y2p260110.shtml?guid=${GUID}`,
+      videoKind: "hls",
+      videoPlatform: "cctv",
+      videoStream: broken,
+    },
+  });
+  assert.equal(ep.status, 201);
+
+  const play = await fetch(`${base}/api/video/${ep.json.data.id}`);
+  assert.equal(play.status, 200, await play.clone().text());
+  const text = await play.text();
+  assert.match(text, /RESOLUTION=480x270/);
+  assert.doesNotMatch(text, /RESOLUTION=1280x720/);
+
+  const detail = await req(`/api/episodes/${ep.json.data.id}`);
+  assert.equal(detail.json.data.videoStream, `${cctvMockBase}/hls/ep/main.m3u8`);
 });

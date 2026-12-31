@@ -401,3 +401,99 @@ test("删除发布记录会同时清理本地安装包文件", async () => {
   // 鸿蒙记录仍可下载
   assert.equal((await req("/api/app/download/harmony")).status, 200);
 });
+
+test("上传真实 APK 时自动校正包内 versionCode/versionName，保证更新检查生效", async () => {
+  const apk = fs.readFileSync(path.join(root, "dist", "babyvideo-android-v0.2.21.apk"));
+
+  // 仅保留本次上传记录为安卓最新已发布版本，复现线上单条发布场景
+  const before = (await req("/api/admin/app-releases", { headers: adminHeaders() })).json.data;
+  for (const r of before.filter((x) => x.platform === "android" && x.published)) {
+    await req(`/api/admin/app-releases/${r.id}`, {
+      method: "PATCH",
+      headers: adminHeaders(),
+      body: { published: false },
+    });
+  }
+
+  const fdInspect = new FormData();
+  fdInspect.append("platform", "android");
+  fdInspect.append("file", new Blob([apk]), "babyvideo-android-v0.2.21.apk");
+  const inspect = await req("/api/admin/app-releases/inspect", {
+    method: "POST",
+    headers: adminHeaders(),
+    body: fdInspect,
+  });
+  assert.equal(inspect.status, 200);
+  assert.equal(inspect.json.data.detected, true);
+  assert.equal(inspect.json.data.versionCode, 24);
+  assert.equal(inspect.json.data.versionName, "0.2.21");
+
+  // 后台手填了错误的 versionCode=2 / versionName=0.2.2，服务端按 APK 内真实版本校正
+  const up = await req("/api/admin/app-releases", {
+    method: "POST",
+    headers: adminHeaders(),
+    body: releaseForm(
+      {
+        platform: "android",
+        versionName: "0.2.2",
+        versionCode: 2,
+        notes: "优化图标",
+        published: "true",
+        forceUpdate: "true",
+      },
+      apk,
+      "babyvideo-android-v0.2.21.apk"
+    ),
+  });
+  assert.equal(up.status, 201);
+  assert.equal(up.json.data.versionCode, 24);
+  assert.equal(up.json.data.versionName, "0.2.21");
+
+  const checkOld = await req("/api/app/version?platform=android&versionCode=23");
+  assert.equal(checkOld.json.data.hasUpdate, true);
+  assert.equal(checkOld.json.data.forceUpdate, true);
+  assert.equal(checkOld.json.data.latest.versionCode, 24);
+  assert.equal(checkOld.json.data.latest.versionName, "0.2.21");
+
+  const checkSame = await req("/api/app/version?platform=android&versionCode=24");
+  assert.equal(checkSame.json.data.hasUpdate, false);
+  assert.equal(checkSame.json.data.forceUpdate, false);
+});
+
+test("后台可直接修正已发布记录的 versionCode，并拦截同平台重复版本号", async () => {
+  const list = await req("/api/admin/app-releases", { headers: adminHeaders() });
+  const rel = list.json.data.find((r) => r.platform === "android" && r.versionCode === 24);
+  assert.ok(rel);
+
+  const dup = await req(`/api/admin/app-releases/${rel.id}`, {
+    method: "PATCH",
+    headers: adminHeaders(),
+    body: { versionCode: 130 },
+  });
+  assert.equal(dup.status, 409);
+
+  const bump = await req(`/api/admin/app-releases/${rel.id}`, {
+    method: "PATCH",
+    headers: adminHeaders(),
+    body: { versionCode: 25, versionName: "0.2.22" },
+  });
+  assert.equal(bump.status, 200);
+  assert.equal(bump.json.data.versionCode, 25);
+  assert.equal(bump.json.data.versionName, "0.2.22");
+  assert.equal(
+    (await req("/api/app/version?platform=android&versionCode=24")).json.data.latest.versionCode,
+    25
+  );
+
+  const back = await req(`/api/admin/app-releases/${rel.id}`, {
+    method: "POST",
+    headers: adminHeaders(),
+    body: { versionCode: 24, versionName: "0.2.21" },
+  });
+  assert.equal(back.status, 200);
+  assert.equal(back.json.data.versionCode, 24);
+  assert.equal(
+    (await req("/api/app/version?platform=android&versionCode=23")).json.data.hasUpdate,
+    true
+  );
+});

@@ -433,3 +433,35 @@ node <...>/@ohos/hvigor/bin/hvigor.js --no-daemon --mode module -p product=defau
 - 服务端：`lib/server/db.ts` 的 `watch_progress` 在启动迁移与 `mergeWatchProgress` 写入后按 `updated_at DESC, episode_id DESC` 裁剪，仅保留最新 8 条；`bootstrap`、`/api/me/library`、`/api/me/progress` 的 `recent` 输出上限统一为 8 条。
 - 三端本机：`baby.watch.progress` 在写入 / 合并云端进度后按 `updatedAt` 淘汰最旧，仅保留 8 条；待上传同步条目同步收敛到 8 条，避免旧记录被重新合并回云端；云端合并时即使无新增也会顺手清理历史超限本机记录。
 - 验证：`npx tsc --noEmit`、Android `:app:compileDebugKotlin --offline`、生产构建、全量 **87/87 通过**（新增云端与本机上限、淘汰最旧、重看置顶用例）。
+
+### 2026-12-31 播放控制栏统一图标与「更多」点选列表（三端同步）
+- 问题：原生端播放页控制栏使用 Unicode 字符（⏮ ⏸ ▤ ⏭ ⏩ ◷ ⚙），不同字形宽度/视觉大小不一致；竖屏一行排 7 个 48dp 按钮超出屏宽，圆形按钮被压成椭圆。
+- 统一规范：
+  - 图标：24×24 网格、2px 描边、实心播放三角/暂停条，三端同一套 SVG 视觉规范；Web `components/PlayerIcons.tsx`（新增 `IconMore`）、Android `ui/PlayerIcons.kt`（Canvas 矢量绘制）、Harmony `resources/base/media/player_ic_*.svg`（8 个统一 SVG 资源）。全部禁用 Unicode 字符作图标。
+  - 按钮：统一 48×48 圆形容器 + 24×24 图标；横竖屏均只保留 5 个常用按钮，两组分布「上一集 / 播放暂停 / 下一集」与「分集 / 更多」，总宽 ≤ 302dp，竖屏不挤压。
+  - 非常用功能合并进「更多」点选列表：自动连播（开关）、清晰度（当前档位 + 展开选择）、播放速度（当前倍速 + 展开选择）、观看时长（单次 / 今日剩余）；Web 端另含全屏切换。打开面板时暂停控制栏自动隐藏计时。
+- 涉及：`components/PlayerIcons.tsx`、`app/player/[id]/page.tsx`、Android `ui/PlayerIcons.kt` / `ui/PlayerScreen.kt`、Harmony `view/PlayerView.ets` 与 `resources/base/media/player_ic_*.svg`。
+
+### 2026-12-31 央视花屏坏流自愈与高清合集检索
+- 现象：`/player/ep-my78a72q-pb56`（《布鲁伊1》第1集 神奇的木琴）播放花屏；原始链接为 `https://tv.cctv.com/2026/03/27/VIDEHGpvqAVbzO23fh3NtJtm260327.shtml?srcfrom=baidualading&event2=bdtg_pc_hkafjzpq`。
+- 根因实测：数据库 `videoStream` 存的是 `https://dhlsbd.v.cntv.cn/asp/enc/hls/main/.../main.m3u8?maxbr=2048`。对 2000kbps 档首片 0.ts 做 ffmpeg 解码，enc / enc_bd / enc2 / h5e 全部报 `top block unavailable for requested intra mode`、`error while decoding MB ...`，首帧纯灰/垂直彩条；而腾讯云 `/asp/hls/850/.../850.m3u8` 解码无错误，实测 640×360 正常画面（1200/2000 档回落到 480×270）。
+- 花屏修复：
+  - `lib/server/video-source.ts` 新增 `isCctvBrokenStream`，识别 `/asp/(enc|enc2|h5e|hlsaudio)/hls/` 花屏线路；`CCTV_CDN_HOSTS` 补入 `dhlsbd.v.cntv.cn`、`dhls.cntv.lxdns.com`，`CCTV_ALT_PREFIXES` 移除实测无视频流的 `hlsaudio` 备用。
+  - 新增轻量 TS H.264 SPS 宽高解析 `h264SpsSize` 与 `bestStableCctvBitrate`：在腾讯云 `/asp/hls/main/` 稳定线路下探测 2000/1200/850 候选档，按首片真实分辨率优先，避免误选回落到低清的档位；`BABY_CCTV_PREFER_HD=1` 时也排除已知坏线路。
+  - `lib/server/video-playback.ts` 对历史坏流无条件触发回源重解析并回写 `videoStream`，播放即自愈，无需手工重导。
+- 高清合集检索：
+  - `lib/bulk-import.ts` 新增 `isCctvHost` / `isCctvCollectionPageUrl`，央视真实 `VIDE...shtml` / `VIDAA...shtml` 页纳入可展开入口（旧短 ID 仍按单集处理）。
+  - `lib/server/collection-import.ts` 新增 `expandCctvVideo`：单集页经 `api.cntv.cn/NewVideoset/getVideoAlbumInfoByVideoId` 反查所属专辑（本例得到《布鲁伊》（第一季）专辑页，含 51 集 `jsonData2` 分集清单），解析 `var jsonData1/jsonData2` 中的 title/img/url，提取剧名、集号、短标题、封面并生成逐集央视链接；专辑页链接可直接展开。
+  - 「合集页链接」模式、自动展开模式均支持；后台 placeholder / 提示文案同步更新。每集播放时由服务端解析腾讯云稳定最高画质。
+- 涉及：`lib/server/video-source.ts`、`lib/server/video-playback.ts`、`lib/bulk-import.ts`、`lib/server/collection-import.ts`、`app/api/import/bulk/route.ts`、`components/bulk-import.tsx`、`tests/api.test.mjs`、`tests/bulk-import.test.mjs`。
+- 真实链接实测：`/api/import/expand` 返回《布鲁伊1》全 51 集（第1集 神奇的木琴 → 第51集 爸爸陪我们），封面统一升级 https；`/api/video/resolve` 输出 `https://hls.cntv.lxdns.com/asp/hls/850/0303000a/3/default/d1c381eff616491ba690eff2f6548ac6/850.m3u8`（850kbps / 640×360，ffmpeg 解码无错误）。旧坏流记录在播放 `/api/video/<id>` 时自动回写为此类稳定线路。
+
+### 2026-12-31 后台发布版本号与安装包一致性（在线更新修复）
+- 在线更新判定契约：`GET /api/app/version?platform=android|harmony&versionCode=<客户端当前 versionCode>` 返回 `hasUpdate = latest.versionCode > currentVersionCode`。发布记录的 `versionCode` **必须与安装包内的真实 versionCode 一致**；填小会导致所有客户端永远提示「当前已是最新版本」。
+- 服务端防护：
+  - 新增 `lib/server/app-package.ts`：解析 APK ZIP 内二进制 `AndroidManifest.xml` 的字符串池与 `ResXMLTree_attrExt`，提取真实 `versionCode` / `versionName`（实测 `dist/babyvideo-android-v0.2.21.apk` → 24 / 0.2.21）。
+  - `POST /api/admin/app-releases` 上传 APK 时自动以包内真实版本覆盖表单填写值，再做同平台 versionCode 唯一性校验。
+  - 新增 `POST /api/admin/app-releases/inspect`（管理员授权，multipart file）：上传前读取包内版本号供后台自动回填。
+  - `PATCH/POST /api/admin/app-releases/[id]` 支持直接修正 `versionCode` / `versionName`（含正整数与同平台重复校验），已发布记录无需删除重传即可修正。
+- 后台 UI：`components/app-releases.tsx` 选择 APK 后自动读取并回填版本、显示包内版本提示；发布记录操作列新增「修正版本」弹窗，可选择对应 APK 一键读取真实 versionCode 后保存。外链发布无法自动校验，表单提示需手工保持一致。
+- 验证：`npx tsc --noEmit`、生产构建、全量 **91/91 通过**（新增真实 APK 版本自动校正、inspect 接口、versionCode 修正与重复拦截用例）。

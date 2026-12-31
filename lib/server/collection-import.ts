@@ -8,6 +8,9 @@
 //      作为待导入条目返回（解析预览 / 批量导入共用）。
 // - B 站视频页（如 https://www.bilibili.com/video/BV1gJkHYZEbp/）：
 //   读取视频信息接口的分P列表，展开为逐集 ?p=N 链接，播放时按分P解析真实视频源。
+// - 央视网单集/专辑页（如 https://tv.cctv.com/2026/03/27/VIDE...shtml）：
+//   经 getVideoAlbumInfoByVideoId 找到所属专辑，再解析专辑页 jsonData 分集数组，
+//   展开为全部分集链接；每集播放时由服务端解析腾讯云稳定高清线路。
 // ============================================================
 
 import {
@@ -16,6 +19,8 @@ import {
   extractCollectionEpisodes,
   isBilibiliHost,
   isBilibiliVideoUrl,
+  isCctvCollectionPageUrl,
+  isCctvHost,
   isExpandablePageUrl,
   normalizeBulkUrl,
   parseBulkTitle,
@@ -24,6 +29,7 @@ import {
   type ParsedImportItem,
 } from "@/lib/bulk-import";
 import {
+  cctvApiJson,
   extractMacPageTitle,
   fetchBilibiliView,
   fetchHtmlDocument,
@@ -177,6 +183,195 @@ async function expandBilibiliVideo(inputUrl: string): Promise<ExpandedCollection
   };
 }
 
+// ---------- 央视网单集/专辑合集检索 ----------
+
+const CCTV_WEB_API_BASE = process.env.BABY_CCTV_WEB_API_BASE || "https://api.cntv.cn";
+const CCTV_PAGE_BASE = process.env.BABY_CCTV_PAGE_BASE || "https://tv.cctv.com";
+
+function cctvTestablePage(raw: string): string {
+  if (CCTV_PAGE_BASE === "https://tv.cctv.com") return raw;
+  try {
+    const u = new URL(raw);
+    if (!isCctvHost(u.hostname)) return raw;
+    return `${CCTV_PAGE_BASE}${u.pathname}${u.search}`;
+  } catch {
+    return raw;
+  }
+}
+
+function cctvTestableApi(raw: string): string {
+  if (CCTV_WEB_API_BASE === "https://api.cntv.cn") return raw;
+  try {
+    const u = new URL(raw);
+    if (u.hostname !== "api.cntv.cn") return raw;
+    return `${CCTV_WEB_API_BASE}${u.pathname}${u.search}`;
+  } catch {
+    return raw;
+  }
+}
+
+/** 仅升级央视官方图床的 http 封面；离线 mock 地址保持原样 */
+function cctvHttpsCover(raw: string): string {
+  const s = String(raw || "").trim();
+  if (s.startsWith("//")) return `https:${s}`;
+  return /^http:\/\/[^/]*(?:cctvpic\.com|cntv\.cn|cctv\.com)\//i.test(s)
+    ? s.replace(/^http:\/\//i, "https://")
+    : s;
+}
+
+interface CctvEpisodeEntry {
+  title: string;
+  img: string;
+  url: string;
+}
+
+/** 从央视专辑页的 var jsonData1 / jsonData2 数组中提取分集清单 */
+function parseCctvJsonDataEpisodes(html: string): CctvEpisodeEntry[] {
+  const out: CctvEpisodeEntry[] = [];
+  const seen = new Set<string>();
+  const blocks = html.match(/var\s+jsonData\d*\s*=\s*\[[\s\S]*?\]\s*;/g) || [];
+  for (const block of blocks) {
+    const objs = block.match(/\{[^{}]*['"]title['"][^{}]*\}/g) || [];
+    for (const obj of objs) {
+      const get = (key: string): string => {
+        const m = obj.match(
+          new RegExp(`['"]${key}['"]\\s*:\\s*['"]([^'"]*)['"]`)
+        );
+        return m ? m[1].trim() : "";
+      };
+      const title = get("title");
+      const rawUrl = normalizeBulkUrl(get("url"));
+      if (!title || !rawUrl) continue;
+      let u: URL;
+      try {
+        u = new URL(rawUrl);
+      } catch {
+        continue;
+      }
+      if (!isCctvHost(u.hostname) || !/\/VIDE[A-Za-z0-9]{10,}\.shtml$/i.test(u.pathname)) {
+        continue;
+      }
+      const canonical = `${u.origin}${u.pathname}`;
+      if (seen.has(canonical)) continue;
+      seen.add(canonical);
+      out.push({ title, img: get("img"), url: canonical });
+    }
+  }
+  return out;
+}
+
+function parseCctvEpisodeTitle(
+  raw: string,
+  fallbackNo: number
+): { title: string; fullTitle: string; series: string; no: number } {
+  const fullTitle = String(raw || "").replace(/\s+/g, " ").trim();
+  const series = fullTitle.match(/《([^》]{1,40})》/)?.[1]?.trim() || "";
+  const m = fullTitle.match(/第\s*(\d+)\s*集/);
+  const parsedNo = m ? Number(m[1]) : NaN;
+  const no = Number.isInteger(parsedNo) && parsedNo > 0 ? parsedNo : fallbackNo;
+  const title =
+    fullTitle
+      .replace(/^《[^》]+》/, "")
+      .replace(/第\s*\d+\s*集/, "")
+      .replace(/^[\s\-_:：·.|/]+/, "")
+      .trim() || padNo(no);
+  return { title, fullTitle, series, no };
+}
+
+/** 从央视单集页或专辑页检索同一合集下全部高清分集 */
+async function expandCctvVideo(inputUrl: string): Promise<ExpandedCollectionPage> {
+  const empty: ExpandedCollectionPage = {
+    expanded: false,
+    collectionTitle: "",
+    coverUrl: "",
+    items: [],
+  };
+  const pageUrl = normalizeBulkUrl(inputUrl);
+  if (!pageUrl || !isCctvCollectionPageUrl(pageUrl)) {
+    return { ...empty, reason: "链接不是可识别的央视网视频页" };
+  }
+  let u: URL;
+  try {
+    u = new URL(pageUrl);
+  } catch {
+    return { ...empty, reason: "链接不合法" };
+  }
+  const itemId = u.pathname.match(/\/(VID[A-Z0-9]+)\.shtml$/i)?.[1] || "";
+  if (!itemId) return { ...empty, reason: "未能识别央视视频 ID" };
+
+  let albumUrl = `${u.origin}${u.pathname}`;
+  let albumTitle = "";
+  let coverUrl = "";
+  const entry = await fetchHtmlDocumentDetail(cctvTestablePage(albumUrl));
+  let entries = entry.doc?.html ? parseCctvJsonDataEpisodes(entry.doc.html) : [];
+  let pageHtml = entry.doc?.html || "";
+
+  if (entries.length === 0) {
+    // 单集页：通过央视专辑接口反查所属专辑，再抓专辑页的全部分集清单
+    const api = cctvTestableApi(
+      `https://api.cntv.cn/NewVideoset/getVideoAlbumInfoByVideoId?id=${encodeURIComponent(
+        itemId
+      )}&serviceId=tvcctv`
+    );
+    const info = await cctvApiJson(api);
+    const data = info?.data as Record<string, unknown> | undefined;
+    const rawAlbum = typeof data?.url === "string" ? data.url.trim() : "";
+    albumTitle = typeof data?.title === "string" ? data.title.trim() : "";
+    coverUrl =
+      typeof data?.image === "string" ? cctvHttpsCover(data.image) : "";
+    if (!rawAlbum) {
+      return { ...empty, reason: "该单集未关联合集，请改用逐行链接导入" };
+    }
+    try {
+      const au = new URL(rawAlbum);
+      if (!isCctvHost(au.hostname)) {
+        return { ...empty, reason: "专辑地址不属于央视网" };
+      }
+      albumUrl = `${au.origin}${au.pathname}`;
+    } catch {
+      return { ...empty, reason: "专辑地址不合法" };
+    }
+    const album = await fetchHtmlDocumentDetail(cctvTestablePage(albumUrl));
+    const html = album.doc?.html || "";
+    if (!html) {
+      return {
+        ...empty,
+        reason: `专辑页抓取失败${album.error ? `：${album.error}` : ""}`,
+      };
+    }
+    entries = parseCctvJsonDataEpisodes(html);
+    pageHtml = html;
+  }
+  if (entries.length === 0) {
+    return { ...empty, reason: "央视专辑页未找到可用分集列表" };
+  }
+
+  const items: ParsedImportItem[] = entries
+    .slice(0, BULK_IMPORT_MAX_ITEMS)
+    .map((e, idx) => {
+      const parsed = parseCctvEpisodeTitle(e.title, idx + 1);
+      return {
+        url: e.url,
+        title: parsed.title,
+        fullTitle: parsed.fullTitle,
+        series: parsed.series,
+        no: parsed.no,
+        coverUrl: cctvHttpsCover(e.img) || coverUrl,
+        platform: "cctv",
+      };
+    });
+  items.sort((a, b) => (a.no ?? 0) - (b.no ?? 0));
+  const series = items.find((i) => i.series)?.series || "";
+  const collectionTitle =
+    series || albumTitle || extractMacPageTitle(pageHtml) || "";
+  return {
+    expanded: true,
+    collectionTitle,
+    coverUrl: coverUrl || items.find((i) => i.coverUrl)?.coverUrl || "",
+    items,
+  };
+}
+
 /**
  * 逐行粘贴同一 B 站视频的 ?p=N 链接时，用一次视频信息接口补全每集的
  * 分集标题、原始集号、剧名、首帧封面与时长，避免出现「?p=1」这类裸标题。
@@ -290,6 +485,9 @@ export async function expandCollectionPage(
   }
   if (isBilibiliHost(pageUrl)) {
     return expandBilibiliVideo(pageUrl);
+  }
+  if (isCctvCollectionPageUrl(pageUrl)) {
+    return expandCctvVideo(pageUrl);
   }
   if (!isExpandablePageUrl(pageUrl)) {
     return { ...empty, reason: "链接不是可识别的播放页地址" };
@@ -453,7 +651,10 @@ export async function resolveEpisodeItems(
   let resolved = 0;
   const items = await mapLimit(list, EXPAND_CONCURRENCY, async (item) => {
     const pageUrl =
-      item.pageUrl || (isExpandablePageUrl(item.url) ? item.url : "");
+      item.pageUrl ||
+      (isExpandablePageUrl(item.url) && !isCctvCollectionPageUrl(item.url)
+        ? item.url
+        : "");
     if (!pageUrl) return item;
     const doc = await fetchHtmlDocument(pageUrl, 8000);
     const info = doc

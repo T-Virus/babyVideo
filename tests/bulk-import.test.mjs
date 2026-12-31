@@ -221,6 +221,14 @@ test("单集包装链接生成与可自动展开的单条页面判断", () => {
   assert.equal(isExpandablePageUrl("https://www.iysdq2.com/vodplay/179837-1-1.html"), true);
   assert.equal(isExpandablePageUrl(link), false);
   assert.equal(isExpandablePageUrl("https://tv.cctv.com/2026/03/30/VIDE1.shtml"), false);
+  assert.equal(
+    isExpandablePageUrl("https://tv.cctv.com/2026/03/27/VIDEHGpvqAVbzO23fh3NtJtm260327.shtml?srcfrom=baidualading"),
+    true
+  );
+  assert.equal(
+    isExpandablePageUrl("https://tv.cctv.com/2026/04/01/VIDAA5IVyglVxoCAgLZ7ASVB260401.shtml"),
+    true
+  );
   assert.equal(isExpandablePageUrl("https://cdn.example.com/a/index.m3u8"), false);
 });
 

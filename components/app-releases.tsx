@@ -64,6 +64,7 @@ export function AppReleasePanel() {
   const [notice, setNotice] = useState("");
   const [origin, setOrigin] = useState("");
   const [uploadFor, setUploadFor] = useState<AppPlatform | null>(null);
+  const [editing, setEditing] = useState<AppRelease | null>(null);
   const [deleting, setDeleting] = useState<AppRelease | null>(null);
   const [busyId, setBusyId] = useState("");
   const [platformFilter, setPlatformFilter] = useState<"all" | AppPlatform>("all");
@@ -120,7 +121,12 @@ export function AppReleasePanel() {
 
   const patchRelease = async (
     release: AppRelease,
-    patch: { published?: boolean; forceUpdate?: boolean }
+    patch: {
+      published?: boolean;
+      forceUpdate?: boolean;
+      versionName?: string;
+      versionCode?: number;
+    }
   ) => {
     setBusyId(release.id);
     setErr("");
@@ -353,6 +359,15 @@ export function AppReleasePanel() {
                             <button
                               type="button"
                               disabled={busy}
+                              onClick={() => setEditing(r)}
+                              className="h-7 px-2 rounded-lg bg-violet-50 text-violet-600 text-[11px] font-bold hover:bg-violet-100 disabled:opacity-50"
+                              title="修正版本号（需与安装包内 versionCode 一致）"
+                            >
+                              修正版本
+                            </button>
+                            <button
+                              type="button"
+                              disabled={busy}
                               onClick={() => setDeleting(r)}
                               className="h-7 px-2 rounded-lg bg-red-50 text-red-500 text-[11px] font-bold hover:bg-red-100 disabled:opacity-50"
                             >
@@ -382,6 +397,18 @@ export function AppReleasePanel() {
           onClose={() => setUploadFor(null)}
           onDone={() => {
             flash("新版本已发布，下载链接与在线更新接口已同步生效");
+            void load(true);
+          }}
+        />
+      )}
+
+      {editing && (
+        <EditVersionModal
+          release={editing}
+          releases={releases}
+          onClose={() => setEditing(null)}
+          onDone={() => {
+            flash("版本号已修正，在线更新接口已同步生效");
             void load(true);
           }}
         />
@@ -617,7 +644,13 @@ function UploadReleaseModal({
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState(0);
   const [error, setError] = useState("");
+  const [pkgVersion, setPkgVersion] = useState<{
+    versionCode: number | null;
+    versionName: string | null;
+  } | null>(null);
+  const [inspecting, setInspecting] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
+  const inspectSeq = useRef(0);
 
   const close = () => {
     if (busy) return;
@@ -625,19 +658,24 @@ function UploadReleaseModal({
   };
 
   const pickFile = (f: File | null) => {
+    const seq = ++inspectSeq.current;
+    setPkgVersion(null);
     if (!f) {
       setFile(null);
+      setInspecting(false);
       return;
     }
     const ext = `.${f.name.split(".").pop()?.toLowerCase() || ""}`;
     if (!meta.extensions.includes(ext)) {
       setError(`${meta.label}仅支持 ${meta.extensions.join(" / ")} 安装包`);
       setFile(null);
+      setInspecting(false);
       return;
     }
     if (f.size > 500 * 1024 * 1024) {
       setError("安装包不能超过 500MB");
       setFile(null);
+      setInspecting(false);
       return;
     }
     setError("");
@@ -645,6 +683,29 @@ function UploadReleaseModal({
     if (!versionName.trim()) {
       const m = /(\d+(?:\.\d+){0,3})/.exec(f.name);
       if (m) setVersionName(m[1]);
+    }
+    // 自动读取安装包内真实版本并回填，避免手填 versionCode 与包不一致导致更新失效
+    if (platform === "android") {
+      setInspecting(true);
+      const fd = new FormData();
+      fd.append("platform", platform);
+      fd.append("file", f);
+      apiRequest<{ versionCode: number | null; versionName: string | null; detected: boolean }>(
+        "/api/admin/app-releases/inspect",
+        { method: "POST", body: fd }
+      )
+        .then((res) => {
+          if (inspectSeq.current !== seq) return;
+          setPkgVersion({ versionCode: res.versionCode, versionName: res.versionName });
+          if (res.versionCode !== null) setVersionCode(String(res.versionCode));
+          if (res.versionName) setVersionName(res.versionName);
+        })
+        .catch(() => {
+          /* 读取失败时由服务端上传接口兜底校验 */
+        })
+        .finally(() => {
+          if (inspectSeq.current === seq) setInspecting(false);
+        });
     }
   };
 
@@ -656,7 +717,8 @@ function UploadReleaseModal({
       setError("请填写版本名称（1~32 位字母、数字或 . _ + -，如 1.0.0）");
       return;
     }
-    const code = Number(versionCode);
+    const pkgCode = source === "upload" ? pkgVersion?.versionCode ?? null : null;
+    const code = pkgCode ?? Number(versionCode);
     if (!Number.isInteger(code) || code <= 0 || code > 2_000_000_000) {
       setError("版本号（versionCode）必须为 1~2000000000 的整数，且需大于旧版本");
       return;
@@ -860,9 +922,22 @@ function UploadReleaseModal({
               disabled={busy}
               inputMode="numeric"
               onChange={(e) => setVersionCode(e.target.value.replace(/[^\d]/g, ""))}
-              placeholder={platform === "harmony" ? "如 1000001" : "如 2"}
+              placeholder={platform === "harmony" ? "如 1000001" : "如 24"}
               className="w-full h-10 px-3 rounded-xl border border-slate-200 bg-white text-xs font-mono outline-none focus:border-orange-400"
             />
+            {source === "upload" && platform === "android" ? (
+              <p className="mt-1.5 text-[11px] text-slate-400 leading-relaxed">
+                {inspecting
+                  ? "正在读取安装包内真实版本号…"
+                  : pkgVersion?.versionCode !== null && pkgVersion?.versionCode !== undefined
+                  ? `已读取安装包版本：versionCode ${pkgVersion.versionCode} · v${pkgVersion.versionName || versionName}`
+                  : "上传 APK 会自动读取并校正包内 versionCode，必须与安装包一致，否则客户端无法收到更新"}
+              </p>
+            ) : (
+              <p className="mt-1.5 text-[11px] text-amber-600 leading-relaxed">
+                外链发布无法自动校验，请填写与安装包内一致的 versionCode
+              </p>
+            )}
           </div>
         </div>
 
@@ -918,6 +993,158 @@ function UploadReleaseModal({
             />
             立即发布（取消勾选则仅保存记录，暂不对客户端生效）
           </label>
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
+/** 修正已发布记录的 versionCode / versionName，避免删除重传 */
+function EditVersionModal({
+  release,
+  releases,
+  onClose,
+  onDone,
+}: {
+  release: AppRelease;
+  releases: AppRelease[];
+  onClose: () => void;
+  onDone: () => void;
+}) {
+  const [versionName, setVersionName] = useState(release.versionName);
+  const [versionCode, setVersionCode] = useState(String(release.versionCode));
+  const [inspecting, setInspecting] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const fileRef = useRef<HTMLInputElement>(null);
+
+  const inspectApk = async (f: File | null) => {
+    if (!f) return;
+    setInspecting(true);
+    setError("");
+    try {
+      const fd = new FormData();
+      fd.append("platform", release.platform);
+      fd.append("file", f);
+      const res = await apiRequest<{
+        versionCode: number | null;
+        versionName: string | null;
+        detected: boolean;
+      }>("/api/admin/app-releases/inspect", { method: "POST", body: fd });
+      if (res.detected) {
+        if (res.versionCode !== null) setVersionCode(String(res.versionCode));
+        if (res.versionName) setVersionName(res.versionName);
+      } else {
+        setError("未能从该安装包读取版本号，请确认选择的是对应平台的 APK");
+      }
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "读取安装包版本失败");
+    } finally {
+      setInspecting(false);
+      if (fileRef.current) fileRef.current.value = "";
+    }
+  };
+
+  const submit = async () => {
+    if (busy) return;
+    const name = versionName.trim();
+    if (!name || !/^[0-9A-Za-z][0-9A-Za-z._+-]{0,31}$/.test(name)) {
+      setError("版本名称需为 1~32 位字母、数字或 . _ + -");
+      return;
+    }
+    const code = Number(versionCode.trim());
+    if (!Number.isInteger(code) || code <= 0 || code > 2_000_000_000) {
+      setError("versionCode 必须为 1~2000000000 的整数");
+      return;
+    }
+    if (
+      releases.some(
+        (r) => r.platform === release.platform && r.id !== release.id && r.versionCode === code
+      )
+    ) {
+      setError(`该平台已存在 versionCode 为 ${code} 的发布记录`);
+      return;
+    }
+    setBusy(true);
+    setError("");
+    try {
+      await apiRequest(`/api/admin/app-releases/${release.id}`, {
+        method: "PATCH",
+        body: JSON.stringify({ versionName: name, versionCode: code }),
+      });
+      onDone();
+      onClose();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "修正失败");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Modal
+      size="sm"
+      zIndex={65}
+      backdrop="bg-slate-900/55 backdrop-blur-[2px]"
+      panelClassName="rounded-2xl"
+      title="修正发布版本号"
+      subtitle={`${appPlatformMeta(release.platform).label} · ${release.fileName}`}
+      onClose={() => {
+        if (!busy) onClose();
+      }}
+      showClose={!busy}
+      footer={{
+        label: busy ? "保存中…" : "保存修正",
+        err: error ? `⚠️ ${error}` : undefined,
+        busy,
+        cancelLabel: "取消",
+        submitClassName:
+          "h-10 px-6 rounded-xl bg-violet-500 text-white text-sm font-bold hover:bg-violet-600 transition disabled:opacity-60",
+        onSubmit: () => void submit(),
+      }}
+    >
+      <div className="space-y-3">
+        <div className="rounded-xl bg-amber-50 border border-amber-100 p-3 text-[11px] text-amber-800 leading-relaxed">
+          versionCode 必须与安装包内的真实值一致，否则客户端更新检查会判定「已是最新版本」。
+          当前记录为 versionCode {release.versionCode}，v{release.versionName}。
+        </div>
+        {release.platform === "android" && (
+          <div>
+            <input
+              ref={fileRef}
+              type="file"
+              accept=".apk"
+              className="hidden"
+              onChange={(e) => void inspectApk(e.target.files?.[0] ?? null)}
+            />
+            <button
+              type="button"
+              disabled={busy || inspecting}
+              onClick={() => fileRef.current?.click()}
+              className="h-9 px-3 rounded-xl border border-slate-200 bg-slate-50 text-xs font-bold text-slate-600 hover:bg-slate-100 disabled:opacity-50"
+            >
+              {inspecting ? "正在读取安装包版本…" : "选择对应 APK 自动读取真实版本"}
+            </button>
+          </div>
+        )}
+        <div>
+          <label className="block text-xs font-bold text-slate-600 mb-1.5">版本名称 versionName</label>
+          <input
+            value={versionName}
+            disabled={busy}
+            onChange={(e) => setVersionName(e.target.value)}
+            className="w-full h-10 px-3 rounded-xl border border-slate-200 bg-white text-xs font-mono outline-none focus:border-violet-400"
+          />
+        </div>
+        <div>
+          <label className="block text-xs font-bold text-slate-600 mb-1.5">版本号 versionCode</label>
+          <input
+            value={versionCode}
+            disabled={busy}
+            inputMode="numeric"
+            onChange={(e) => setVersionCode(e.target.value.replace(/[^\d]/g, ""))}
+            className="w-full h-10 px-3 rounded-xl border border-slate-200 bg-white text-xs font-mono outline-none focus:border-violet-400"
+          />
         </div>
       </div>
     </Modal>

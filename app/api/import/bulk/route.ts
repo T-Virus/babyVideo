@@ -19,6 +19,7 @@ import {
   formatExpandFailure,
   inferCollectionTitle,
   isBilibiliHost,
+  isCctvCollectionPageUrl,
   isExpandablePageUrl,
   normalizeBulkItems,
   parseBulkImportText,
@@ -96,7 +97,9 @@ export async function POST(req: Request) {
     if (
       !mode &&
       items.length === 1 &&
-      (isExpandablePageUrl(items[0].url) || isBilibiliHost(items[0].url))
+      (isExpandablePageUrl(items[0].url) ||
+        isBilibiliHost(items[0].url) ||
+        isCctvCollectionPageUrl(items[0].url))
     ) {
       try {
         const expanded = await expandCollectionPage(items[0].url);

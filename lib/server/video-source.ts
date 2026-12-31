@@ -903,7 +903,7 @@ async function youkuTudouInfo(
 
 // ---------- 央视网（tv.cctv.cn / cntv.cn）解析 ----------
 
-async function cctvApiJson(url: string): Promise<Record<string, unknown> | null> {
+export async function cctvApiJson(url: string): Promise<Record<string, unknown> | null> {
   try {
     const res = await fetchWithTimeout(
       url,
@@ -996,6 +996,194 @@ async function bestHlsMaster(
   return fallback;
 }
 
+/**
+ * 识别央视已知花屏坏线路：网宿 enc/enc2/h5e 与 hlsaudio 的部分片源 H.264 码流损坏，
+ * 标准播放器（hls.js / ExoPlayer / AVPlayer）解出垂直彩条或纯灰花屏。
+ * 历史库里如果存了这些线路，播放时必须自动回源纠正为腾讯云 /asp/hls/ 稳定线路。
+ */
+export function isCctvBrokenStream(raw: string): boolean {
+  if (!raw) return false;
+  try {
+    const u = new URL(raw);
+    const host = u.hostname.toLowerCase();
+    const path = u.pathname.toLowerCase();
+    if (!host.endsWith("cntv.cn") && !host.endsWith("cntv.com") && !host.endsWith("cctv.cn")) {
+      return false;
+    }
+    return /\/asp\/(?:enc|enc2|h5e|hlsaudio)\/hls\//.test(path);
+  } catch {
+    return false;
+  }
+}
+
+/** 从 TS 前若干字节的 H.264 SPS 解析编码宏块尺寸（裁剪前），用于区分高码率档是否回落到低清 */
+function h264SpsSize(ts: Buffer): { width: number; height: number } | null {
+  const scan = ts.subarray(0, Math.min(ts.length, 96 * 1024));
+  const i4 = scan.indexOf(Buffer.from([0x00, 0x00, 0x00, 0x01, 0x67]));
+  const i3 = scan.indexOf(Buffer.from([0x00, 0x00, 0x01, 0x67]));
+  const spsStart = i4 >= 0 ? i4 + 4 : i3 >= 0 ? i3 + 3 : -1;
+  if (spsStart < 0 || spsStart + 8 >= scan.length) return null;
+  let next = scan.indexOf(Buffer.from([0x00, 0x00, 0x01]), spsStart);
+  if (next < 0) next = Math.min(scan.length, spsStart + 512);
+  const raw = scan.subarray(spsStart, next);
+  // 去掉 H.264 防竞争字节 00 00 03 后得到 RBSP
+  const sps: number[] = [];
+  for (let i = 0; i < raw.length; i++) {
+    if (i >= 2 && raw[i - 2] === 0 && raw[i - 1] === 0 && raw[i] === 3) continue;
+    sps.push(raw[i]);
+  }
+  const profile = sps[1];
+  let bitPos = 32; // nal header + profile_idc + constraint flags + level_idc
+  const readBit = (): number => {
+    const byte = sps[bitPos >> 3];
+    bitPos += 1;
+    if (byte === undefined) return 0;
+    return (byte >> (7 - ((bitPos - 1) & 7))) & 1;
+  };
+  const readBits = (n: number): number => {
+    let v = 0;
+    for (let i = 0; i < n; i++) v = v * 2 + readBit();
+    return v;
+  };
+  const readUe = (): number => {
+    let zeros = 0;
+    while (readBit() === 0 && zeros < 32) zeros++;
+    return zeros === 0 ? 0 : 2 ** zeros - 1 + readBits(zeros);
+  };
+  try {
+    readUe(); // seq_parameter_set_id
+    if ([100, 110, 122, 244, 44, 83, 86, 118, 128, 138, 139, 134, 135].includes(profile)) {
+      const chroma = readUe();
+      if (chroma === 3) readBit();
+      readUe(); // bit_depth_luma_minus8
+      readUe(); // bit_depth_chroma_minus8
+      readBit(); // qpprime_y_zero_transform_bypass_flag
+      if (readBit()) {
+        for (let i = 0; i < 8; i++) readBit(); // scaling matrix presence
+      }
+    }
+    readUe(); // log2_max_frame_num_minus4
+    const poc = readUe();
+    if (poc === 0) readUe();
+    else if (poc === 1) {
+      readBit();
+      readUe();
+      readUe();
+    }
+    readUe(); // max_num_ref_frames
+    readBit(); // gaps_in_frame_num_value_allowed_flag
+    const widthMbs = readUe();
+    const heightMbs = readUe();
+    const frameOnly = readBit();
+    if (!frameOnly) readBit();
+    if (widthMbs <= 0 || heightMbs <= 0 || widthMbs > 512 || heightMbs > 512) return null;
+    return {
+      width: (widthMbs + 1) * 16,
+      height: (heightMbs + 1) * 16 * (frameOnly ? 1 : 2),
+    };
+  } catch {
+    return null;
+  }
+}
+
+/** 腾讯云 /asp/hls/main/ 单档 master 往往只列 450 档，但同路径下存在更高码率档；
+ *  实测 850 为 640x360、1200/2000 可能回落 450，因此按首片 SPS 真实分辨率择优。 */
+async function bestStableCctvBitrate(
+  primary: string,
+  testable: (v: unknown) => string
+): Promise<{ url: string; best: HlsVariantQuality | null }> {
+  let u: URL;
+  try {
+    u = new URL(primary);
+  } catch {
+    return { url: primary, best: null };
+  }
+  const host = u.hostname.toLowerCase();
+  if (!host.endsWith("qcloudcdn.com") && !host.endsWith("lxdns.com")) {
+    return { url: primary, best: null };
+  }
+  const m = u.pathname.match(/^\/asp\/hls\/main\/(.+)\/main\.m3u8$/i);
+  if (!m) return { url: primary, best: null };
+  const tail = m[1];
+  let best = { url: primary, best: null as HlsVariantQuality | null };
+  const primaryRes = await fetchWithTimeout(
+    primary,
+    { headers: baseHeaders({ Referer: "https://tv.cctv.com/" }) },
+    5000
+  ).catch(() => null);
+  if (primaryRes?.ok) {
+    const text = (await readLimited(primaryRes, MAX_PLAYLIST_BYTES)).toString("utf8");
+    const variants = parseHlsVariantQualities(text);
+    const top = variants.length
+      ? variants.reduce((a, b) => (hlsQualityScore(b) > hlsQualityScore(a) ? b : a))
+      : null;
+    if (top) best = { url: primary, best: top };
+    else {
+      await primaryRes.body?.cancel().catch(() => {});
+    }
+  }
+  for (const br of [2000, 1200, 850]) {
+    const candidate = `${u.origin}/asp/hls/${br}/${tail}/${br}.m3u8`;
+    const testUrl = CCTV_API_BASE === DEFAULT_CCTV_API_BASE ? candidate : testable(candidate);
+    try {
+      const res = await fetchWithTimeout(
+        testUrl,
+        {
+          headers: baseHeaders({
+            Referer: "https://tv.cctv.com/",
+            Accept: "application/vnd.apple.mpegurl, application/x-mpegURL, */*",
+          }),
+        },
+        4500
+      );
+      if (!res.ok) {
+        await res.body?.cancel().catch(() => {});
+        continue;
+      }
+      const text = (await readLimited(res, MAX_PLAYLIST_BYTES)).toString("utf8");
+      const segLine = text
+        .split(/\r?\n/)
+        .map((s) => s.trim())
+        .find((s) => s && !s.startsWith("#") && /\.ts(?:[?#]|$)/i.test(s));
+      if (!segLine) continue;
+      const segUrl = absUrl(segLine, testUrl);
+      const seg = await fetchWithTimeout(
+        segUrl,
+        {
+          headers: baseHeaders({ Referer: "https://tv.cctv.com/", Range: "bytes=0-98303" }),
+        },
+        4500
+      );
+      if (!seg.ok) {
+        await seg.body?.cancel().catch(() => {});
+        continue;
+      }
+      const buf = Buffer.from(await readLimited(seg, 96 * 1024));
+      const size = h264SpsSize(buf);
+      const area = size ? size.width * size.height : 0;
+      const bandwidth = br * 1000;
+      const bestArea = best.best ? best.best.width * best.best.height : 0;
+      const bestBw = best.best ? best.best.bandwidth : 0;
+      if (area > bestArea || (area === bestArea && area > 0 && bandwidth > bestBw)) {
+        best = {
+          url: candidate,
+          best: { width: size?.width || 0, height: size?.height || 0, bandwidth },
+        };
+      }
+    } catch {
+      // 单档探测失败时继续下一个候选
+    }
+  }
+  // 候选档的 SPS 为裁剪前宏块尺寸，仅用于内部面积比较；对外标注用码率，避免显示 640×368 这类非显示尺寸
+  return {
+    url: best.url,
+    best:
+      best.url === primary
+        ? best.best
+        : { width: 0, height: 0, bandwidth: best.best?.bandwidth || 0 },
+  };
+}
+
 async function resolveCctv(
   hint: PlatformHint,
   pageUrl: string
@@ -1071,10 +1259,13 @@ async function resolveCctv(
   let stream = "";
   let chosen: { url: string; best: HlsVariantQuality | null } | null = null;
   if (preferHd) {
-    chosen = await bestHlsMaster(candidates, "https://tv.cctv.cn/");
+    // 即使显式开启高清偏好，也排除码流损坏的 enc/h5e/enc2 线路，避免花屏
+    const safe = candidates.filter((c) => !isCctvBrokenStream(c));
+    chosen = await bestHlsMaster(safe.length ? safe : [primary], "https://tv.cctv.cn/");
     stream = chosen?.url || primary || candidates[0] || "";
   } else {
-    // 先验证 hls_url 可用；不可达时再退回 bestHlsMaster 选路，保证至少可播
+    // 先验证 hls_url（腾讯云 /asp/hls/ 稳定线路）可用，并在同线路下择优可用最高实际码率；
+    // 不可达时再退回 bestHlsMaster 选路，保证至少可播
     if (primary) {
       try {
         const probe = await fetchWithTimeout(
@@ -1084,7 +1275,8 @@ async function resolveCctv(
         );
         if (probe.ok) {
           await probe.body?.cancel().catch(() => {});
-          stream = primary;
+          chosen = await bestStableCctvBitrate(primary, testable);
+          stream = chosen?.url || primary;
         } else {
           await probe.body?.cancel().catch(() => {});
         }
@@ -1093,8 +1285,19 @@ async function resolveCctv(
       }
     }
     if (!stream) {
-      chosen = await bestHlsMaster(candidates, "https://tv.cctv.cn/");
+      chosen = await bestHlsMaster(
+        candidates.filter((c) => !isCctvBrokenStream(c)),
+        "https://tv.cctv.cn/"
+      );
       stream = chosen?.url || candidates[0] || "";
+    }
+    if (stream && !isCctvBrokenStream(stream)) {
+      // 备用稳定线路也可能是只列 450 档的 /asp/hls/main/，同样按真实分辨率择优
+      const refined = await bestStableCctvBitrate(stream, testable);
+      if (refined.url !== stream) {
+        stream = refined.url;
+        chosen = refined.best ? { url: refined.url, best: refined.best } : chosen;
+      }
     }
   }
   if (!stream) return null;
@@ -1114,7 +1317,7 @@ async function resolveCctv(
     coverUrl: absolute(info.image),
     streamUrl: stream,
     note: quality
-      ? `已从央视网视频信息接口解析出 ${quality} 高清 HLS 源，播放时仅输出最高清码率并由服务端代理`
+      ? `已从央视网视频信息接口解析出 ${quality} 稳定 HLS 源，播放时仅输出最高清码率并由服务端代理`
       : "已从央视网视频信息接口解析出稳定兼容的 HLS 源，播放时由服务端代理输出",
   };
 }
@@ -2101,6 +2304,8 @@ function rewritePlaylist(text: string, playlistUrl: string, referer: string): st
 const CCTV_CDN_HOSTS = new Set([
   "newcntv.qcloudcdn.com",
   "hls.cntv.lxdns.com",
+  "dhls.cntv.lxdns.com",
+  "dhlsbd.v.cntv.cn",
   "dhls.cntv.qcloudcdn.com",
   "dhls.cntv.kcdnvip.com",
   "dh5ws01.v.cntv.cn",
@@ -2112,7 +2317,6 @@ const CCTV_CDN_HOSTS = new Set([
 const CCTV_ALT_PREFIXES = [
   "https://hls.cntv.lxdns.com/asp/hls/",
   "https://newcntv.qcloudcdn.com/asp/hls/",
-  "https://dhls.cntv.qcloudcdn.com/asp/hlsaudio/hls/",
 ];
 
 export function cctvAlternateStreams(target: string): string[] {

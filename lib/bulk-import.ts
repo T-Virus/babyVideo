@@ -331,10 +331,34 @@ export function isBilibiliVideoUrl(raw: string): boolean {
   }
 }
 
+export function isCctvHost(host: string): boolean {
+  const h = String(host || "").toLowerCase();
+  return (
+    h === "tv.cctv.com" ||
+    h === "tv.cctv.cn" ||
+    h.endsWith(".tv.cctv.com") ||
+    h.endsWith(".tv.cctv.cn")
+  );
+}
+
+/** 央视单集页 / 专辑页：可通过专辑接口检索同一合集下全部高清分集 */
+export function isCctvCollectionPageUrl(raw: string): boolean {
+  const url = normalizeBulkUrl(raw);
+  if (!url) return false;
+  try {
+    const u = new URL(url);
+    if (!isCctvHost(u.hostname)) return false;
+    return /\/(?:VIDE|VIDAA)[A-Za-z0-9]{10,}\.shtml$/i.test(u.pathname);
+  } catch {
+    return false;
+  }
+}
+
 /**
  * 哪类单条链接可作为「合集/播放页」自动展开成全部分集：
- * http(s) 网页链接、不是包装链接、不是已知平台单页（央视等已有专用解析）、不是媒体直链或静态资源；
- * B 站 BV/av 视频页按分P列表展开（已定位到具体分P ?p=N 的链接不再二次展开）。
+ * http(s) 网页链接、不是包装链接、不是已知平台单页、不是媒体直链或静态资源；
+ * B 站 BV/av 视频页按分P列表展开（已定位到具体分P ?p=N 的链接不再二次展开）；
+ * 央视单集/专辑页按专辑分集清单展开全部分集。
  */
 export function isExpandablePageUrl(raw: string): boolean {
   const url = normalizeBulkUrl(raw);
@@ -347,6 +371,7 @@ export function isExpandablePageUrl(raw: string): boolean {
       return false;
     }
   }
+  if (isCctvCollectionPageUrl(url)) return true;
   if (platformOfUrl(url)) return false;
   let u: URL;
   try {

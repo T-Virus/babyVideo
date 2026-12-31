@@ -42,7 +42,7 @@ const MODES: Array<{ id: BulkImportMode; emoji: string; label: string; desc: str
     id: "collection",
     emoji: "📺",
     label: "合集页链接",
-    desc: "粘贴采集站合集/播放页或 B 站视频链接，自动展开全部分集并逐集解析真实视频源",
+    desc: "粘贴采集站合集/播放页、B 站视频或央视网单集/专辑链接，自动检索并展开全部分集",
   },
   {
     id: "html",
@@ -60,7 +60,7 @@ const MODES: Array<{ id: BulkImportMode; emoji: string; label: string; desc: str
 
 const MODE_HINTS: Record<BulkImportMode, string> = {
   collection:
-    "解析时会实际访问来源站：采集站先抓剧集列表再逐集读取真实视频源；B 站视频链接按分P列表展开为逐集 ?p=N 链接，耗时取决于集数。",
+    "解析时会实际访问来源站：采集站先抓剧集列表再逐集读取真实视频源；B 站视频链接按分P列表展开为逐集 ?p=N 链接；央视网单集/专辑链接自动检索所属合集的全部高清分集，播放时由服务端择优腾讯云稳定线路。",
   html: "从 HTML 中提取剧集列表（只取当前线路，忽略导航/推荐链接）；可另填包装链接模板与站点地址，解析后逐集回源生成每集真实的分析页链接。",
   lines:
     "从每行中提取链接与标题；播放页链接或共用 v 参数的包装链接会逐集回源解析，生成每集自己的真实视频源链接。",
@@ -180,7 +180,7 @@ export function BulkImportModal({
       setSelected(new Set());
       setParseErr(
         m === "collection"
-          ? "请粘贴至少一条合集/播放页或 B 站视频链接（如 https://www.bilibili.com/video/BV1gJkHYZEbp/）"
+          ? "请粘贴至少一条合集/播放页、B 站视频或央视网链接（如 https://tv.cctv.com/2026/03/27/VIDEHGpvqAVbzO23fh3NtJtm260327.shtml）"
           : m === "html"
           ? "请粘贴剧集列表 HTML 源码"
           : "请逐行粘贴视频链接或播放器包装链接"
@@ -679,7 +679,7 @@ export function BulkImportModal({
                   }}
                   rows={5}
                   placeholder={
-                    "https://www.bilibili.com/video/BV1gJkHYZEbp/\nhttps://www.iysdq2.com/vodplay/179837-1-1.html\n每行粘贴一条 B 站视频链接或采集站合集/播放页链接，系统会自动展开全部分集"
+                    "https://tv.cctv.com/2026/03/27/VIDEHGpvqAVbzO23fh3NtJtm260327.shtml\nhttps://www.bilibili.com/video/BV1gJkHYZEbp/\nhttps://www.iysdq2.com/vodplay/179837-1-1.html\n每行粘贴一条央视网/B 站视频或采集站合集链接，系统会自动检索并展开全部分集"
                   }
                   className={`${fieldCls} !mt-1 font-mono text-[11px] resize-y break-all`}
                 />

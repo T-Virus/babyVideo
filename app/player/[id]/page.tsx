@@ -18,18 +18,14 @@ import { CleanEmbed } from "@/components/clean-embed";
 import { SourceVideo } from "@/components/source-video";
 import { Modal } from "@/components/modal";
 import {
-  IconAutoNext,
   IconBack,
-  IconClock,
   IconEpisodes,
-  IconExitFullscreen,
-  IconFullscreen,
+  IconMore,
   IconPause,
   IconPlay,
   IconNext,
   IconPrev,
   IconRetry,
-  IconSettings,
 } from "@/components/PlayerIcons";
 import { playbackPlan } from "@/lib/playback-source";
 import {
@@ -100,6 +96,7 @@ export default function PlayerPage() {
   const [qualityId, setQualityId] = useState("auto");
   const [speed, setSpeed] = useState(1);
   const [showSettings, setShowSettings] = useState(false);
+  const [moreExpanded, setMoreExpanded] = useState<"quality" | "speed" | "">("");
   const [seeking, setSeeking] = useState(false);
   const [resumeHint, setResumeHint] = useState("");
   const containerRef = useRef<HTMLDivElement>(null);
@@ -113,6 +110,8 @@ export default function PlayerPage() {
   const completedRef = useRef(false);
   const lastSaveRef = useRef(0);
   const hintTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const panelsOpenRef = useRef(false);
+  panelsOpenRef.current = showSettings || showEpisodes;
 
   const isFullscreen = nativeFs || cssFs;
   // 与后台管理预览 / Android / HarmonyOS 共用同一套播放源与回退决策
@@ -389,7 +388,9 @@ export default function PlayerPage() {
   const bumpControls = useCallback(() => {
     setControlsVisible(true);
     if (hideTimer.current) clearTimeout(hideTimer.current);
-    hideTimer.current = setTimeout(() => setControlsVisible(false), 3000);
+    hideTimer.current = setTimeout(() => {
+      if (!panelsOpenRef.current) setControlsVisible(false);
+    }, 3000);
   }, []);
 
   const retryVideo = useCallback(() => {
@@ -955,7 +956,8 @@ export default function PlayerPage() {
           )}
         </div>
 
-        <div className="flex items-center justify-between gap-3 mt-1.5">
+        {/* 常用按钮固定 48×48，横竖屏均为「播放控制 | 分集与更多」两组，非常用功能收进「更多」点选列表 */}
+        <div className="flex items-center justify-between gap-2 mt-1.5">
           <div className="flex items-center gap-2.5">
             {prevEp && (
               <button
@@ -973,6 +975,17 @@ export default function PlayerPage() {
             >
               {mediaError ? <IconRetry className="w-5 h-5" /> : playing ? <IconPause className="w-5 h-5" /> : <IconPlay className="w-5 h-5 ml-0.5" />}
             </button>
+            {nextEp && (
+              <button
+                onClick={() => router.push(`/player/${nextEp.id}`)}
+                className="k-icon-48 bg-white/15 hover:bg-white/25 backdrop-blur-sm text-white"
+                aria-label="下一集"
+              >
+                <IconNext className="w-5 h-5" />
+              </button>
+            )}
+          </div>
+          <div className="flex items-center gap-2.5">
             <button
               onClick={() => {
                 setSheetRange(
@@ -985,105 +998,141 @@ export default function PlayerPage() {
             >
               <IconEpisodes className="w-5 h-5" />
             </button>
-          </div>
-          <div className="flex items-center gap-2.5">
-            {nextEp && (
-              <button
-                onClick={() => router.push(`/player/${nextEp.id}`)}
-                className="k-icon-48 bg-white/15 hover:bg-white/25 backdrop-blur-sm text-white"
-                aria-label="下一集"
-              >
-                <IconNext className="w-5 h-5" />
-              </button>
-            )}
             <button
               onClick={() => {
-                const v = !autoNext;
-                setAutoNextState(v);
-                setAutoNext(v);
+                setShowSettings((v) => !v);
+                setMoreExpanded("");
                 bumpControls();
               }}
-              className={`k-icon-48 backdrop-blur-sm text-white transition-colors ${
-                autoNext ? "bg-[#2D8AE8]/45 hover:bg-[#2D8AE8]/60" : "bg-white/15 hover:bg-white/25"
-              }`}
-              aria-pressed={autoNext}
-              aria-label="自动下一集开关"
-            >
-              <IconAutoNext className="w-5 h-5" />
-            </button>
-            <button
-              onClick={() => showResumeHint(`单次还能看 ${Math.ceil(remainOnceSec / 60)} 分钟\n今日剩余 ${Math.ceil(remainDailySec / 60)} 分钟`)}
               className="k-icon-48 bg-white/15 hover:bg-white/25 backdrop-blur-sm text-white"
-              aria-label="查看剩余观看时长"
-            >
-              <IconClock className="w-5 h-5" />
-            </button>
-            <button
-              onClick={() => setShowSettings((v) => !v)}
-              className="k-icon-48 bg-white/15 hover:bg-white/25 backdrop-blur-sm text-white"
-              aria-label="清晰度与倍速"
+              aria-label="更多播放设置"
               aria-expanded={showSettings}
             >
-              <IconSettings className="w-5 h-5" />
-            </button>
-            <button
-              onClick={toggleFullscreen}
-              className="k-icon-48 bg-white/15 hover:bg-white/25 backdrop-blur-sm text-white"
-              aria-label={isFullscreen ? "退出全屏" : "全屏播放"}
-            >
-              {isFullscreen ? <IconExitFullscreen className="w-5 h-5" /> : <IconFullscreen className="w-5 h-5" />}
+              <IconMore className="w-5 h-5" />
             </button>
           </div>
         </div>
       </div>
 
+      {/* 非常用功能合并点选列表：自动连播 / 清晰度 / 播放速度 / 观看时长 / 全屏 */}
       {showSettings && showControls && (
         <div
-          className="absolute right-4 bottom-28 z-30 w-[238px] rounded-[20px] bg-black/80 backdrop-blur-md border border-white/15 p-4 text-white shadow-[0_12px_32px_rgba(0,0,0,0.45)]"
+          className="absolute right-4 bottom-28 z-30 w-[min(300px,calc(100vw-32px))] rounded-[20px] bg-black/85 backdrop-blur-md border border-white/15 p-3 text-white shadow-[0_12px_32px_rgba(0,0,0,0.45)]"
           onClick={(e) => e.stopPropagation()}
         >
-          <div className="text-[13px] font-semibold text-white/60 mb-2">清晰度</div>
-          <div className="flex flex-wrap gap-2 mb-4">
-            {qualities.length > 0 ? (
-              qualities.map((q) => (
-                <button
-                  key={q.id}
-                  onClick={() => chooseQuality(q.id)}
-                  className={`px-3 h-9 rounded-[12px] text-[14px] font-semibold transition-colors ${
-                    qualityId === q.id
-                      ? "bg-[#2D8AE8] text-white"
-                      : "bg-white/15 text-white/85 hover:bg-white/25"
-                  }`}
-                  aria-pressed={qualityId === q.id}
-                >
-                  {q.label}
-                </button>
-              ))
-            ) : (
-              <span className="text-[14px] text-white/70">自动</span>
-            )}
+          <div className="flex items-center justify-between px-2 pb-2">
+            <span className="text-[16px] font-bold">播放设置</span>
+            <button
+              onClick={() => {
+                setShowSettings(false);
+                setMoreExpanded("");
+                bumpControls();
+              }}
+              className="w-8 h-8 rounded-full bg-white/15 hover:bg-white/25 text-[14px] font-bold"
+              aria-label="关闭更多设置"
+            >
+              ✕
+            </button>
           </div>
-          {manifest?.supportsSpeed !== false && (
-            <>
-              <div className="text-[13px] font-semibold text-white/60 mb-2">播放速度</div>
-              <div className="flex flex-wrap gap-2">
-                {PLAYBACK_SPEEDS.map((v) => (
+          <button
+            onClick={() => {
+              const v = !autoNext;
+              setAutoNextState(v);
+              setAutoNext(v);
+              bumpControls();
+            }}
+            className="w-full min-h-[48px] px-3 rounded-[12px] flex items-center justify-between gap-3 text-left hover:bg-white/10"
+            aria-pressed={autoNext}
+          >
+            <span className="text-[15px] font-semibold">自动连播</span>
+            <span className="text-[13px] font-medium text-[#7EC4FF]">
+              {autoNext ? "已开启" : "已关闭"}
+            </span>
+          </button>
+          <button
+            onClick={() => setMoreExpanded((v) => (v === "quality" ? "" : "quality"))}
+            className="w-full min-h-[48px] px-3 rounded-[12px] flex items-center justify-between gap-3 text-left hover:bg-white/10"
+            aria-expanded={moreExpanded === "quality"}
+          >
+            <span className="text-[15px] font-semibold">清晰度</span>
+            <span className="text-[13px] font-medium text-white/60">
+              {qualities.find((q) => q.id === qualityId)?.label ?? "自动"}
+            </span>
+          </button>
+          {moreExpanded === "quality" && (
+            <div className="flex flex-wrap gap-2 px-2 pb-2">
+              {qualities.length > 0 ? (
+                qualities.map((q) => (
                   <button
-                    key={v}
-                    onClick={() => chooseSpeed(v)}
+                    key={q.id}
+                    onClick={() => chooseQuality(q.id)}
                     className={`px-3 h-9 rounded-[12px] text-[14px] font-semibold transition-colors ${
-                      speed === v
+                      qualityId === q.id
                         ? "bg-[#2D8AE8] text-white"
                         : "bg-white/15 text-white/85 hover:bg-white/25"
                     }`}
-                    aria-pressed={speed === v}
+                    aria-pressed={qualityId === q.id}
                   >
-                    {v}x
+                    {q.label}
                   </button>
-                ))}
-              </div>
+                ))
+              ) : (
+                <span className="text-[14px] text-white/70">自动</span>
+              )}
+            </div>
+          )}
+          {manifest?.supportsSpeed !== false && (
+            <>
+              <button
+                onClick={() => setMoreExpanded((v) => (v === "speed" ? "" : "speed"))}
+                className="w-full min-h-[48px] px-3 rounded-[12px] flex items-center justify-between gap-3 text-left hover:bg-white/10"
+                aria-expanded={moreExpanded === "speed"}
+              >
+                <span className="text-[15px] font-semibold">播放速度</span>
+                <span className="text-[13px] font-medium text-white/60">{speed}x</span>
+              </button>
+              {moreExpanded === "speed" && (
+                <div className="flex flex-wrap gap-2 px-2 pb-2">
+                  {PLAYBACK_SPEEDS.map((v) => (
+                    <button
+                      key={v}
+                      onClick={() => chooseSpeed(v)}
+                      className={`px-3 h-9 rounded-[12px] text-[14px] font-semibold transition-colors ${
+                        speed === v
+                          ? "bg-[#2D8AE8] text-white"
+                          : "bg-white/15 text-white/85 hover:bg-white/25"
+                      }`}
+                      aria-pressed={speed === v}
+                    >
+                      {v}x
+                    </button>
+                  ))}
+                </div>
+              )}
             </>
           )}
+          <button
+            onClick={() =>
+              showResumeHint(
+                `单次还能看 ${Math.ceil(remainOnceSec / 60)} 分钟\n今日剩余 ${Math.ceil(remainDailySec / 60)} 分钟`
+              )
+            }
+            className="w-full min-h-[48px] px-3 rounded-[12px] flex items-center justify-between gap-3 text-left hover:bg-white/10"
+          >
+            <span className="text-[15px] font-semibold">观看时长</span>
+            <span className="text-[13px] font-medium text-white/60">
+              单次 {Math.ceil(remainOnceSec / 60)} 分 · 今日 {Math.ceil(remainDailySec / 60)} 分
+            </span>
+          </button>
+          <button
+            onClick={toggleFullscreen}
+            className="w-full min-h-[48px] px-3 rounded-[12px] flex items-center justify-between gap-3 text-left hover:bg-white/10"
+          >
+            <span className="text-[15px] font-semibold">全屏播放</span>
+            <span className="text-[13px] font-medium text-[#7EC4FF]">
+              {isFullscreen ? "退出全屏" : "进入全屏"}
+            </span>
+          </button>
         </div>
       )}
 
