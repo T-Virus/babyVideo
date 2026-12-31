@@ -86,7 +86,7 @@ export function CleanEmbed({
           />
           {!loaded && (
             <span className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-[#141A21]/85 text-white pointer-events-none">
-              <span className="k-spinner" style={{ borderTopColor: "#2D8AE8" }} />
+              <span className="k-spinner" style={{ borderTopColor: "#FFB879" }} />
               <span className="text-[14px] font-semibold text-white/80">
                 正在加载视频源…
               </span>

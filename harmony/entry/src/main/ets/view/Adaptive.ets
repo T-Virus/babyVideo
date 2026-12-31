@@ -56,7 +56,7 @@ export struct CoverTile {
   @Prop @Watch('resetCoverStage') fallbackCover: string = '';
   @Prop emoji: string = '🎬';
   @Prop from: string = '#FFF4D6';
-  @Prop to: string = '#D3E8FF';
+  @Prop to: string = '#FFDFB8';
   @Prop orientation: string = 'landscape';
   @Prop badge: string = '';
   @Prop duration: string = '';
@@ -195,7 +195,7 @@ export struct EmptyStateCard {
       if (this.action.length > 0) {
         Button(this.action)
           .width('72%').height(56).borderRadius(20)
-          .backgroundColor(COLOR_PRIMARY).fontColor(Color.White)
+          .backgroundColor(COLOR_PRIMARY).fontColor(COLOR_INK)
           .fontSize(18).fontWeight(600)
           .margin({ top: 24 })
           .onClick(() => {

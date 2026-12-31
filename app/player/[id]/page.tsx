@@ -636,7 +636,7 @@ export default function PlayerPage() {
   if (serverGate === "checking") {
     return (
       <main className="min-h-[100dvh] bg-[#141A21] text-white flex flex-col items-center justify-center gap-3">
-        <span className="k-spinner" style={{ borderTopColor: "#2D8AE8" }} />
+        <span className="k-spinner" />
         <span className="text-[15px] font-semibold text-white/80">
           正在确认今天能不能看…
         </span>
@@ -648,13 +648,13 @@ export default function PlayerPage() {
 
   if (!episode || !collection) {
     return (
-      <main className="min-h-[100dvh] bg-[#FFF9F0] flex items-center justify-center p-5">
+      <main className="min-h-[100dvh] bg-[#FFFCF6] flex items-center justify-center p-5">
         <div className="kid-card kid-card-lg w-full max-w-sm px-6 py-10 text-center animate-pop">
-          <div className="mx-auto w-20 h-20 rounded-full bg-[#E6F2FF] flex items-center justify-center text-[38px]">
+          <div className="mx-auto w-20 h-20 rounded-full bg-[#FFF1E0] flex items-center justify-center text-[38px]">
             😕
           </div>
-          <p className="mt-4 text-[22px] font-bold text-[#263238]">找不到这一集</p>
-          <p className="mt-2 text-[16px] text-[#52606D]">可能已被删除或链接有误</p>
+          <p className="mt-4 text-[22px] font-bold text-[#51483F]">找不到这一集</p>
+          <p className="mt-2 text-[16px] text-[#6B5E52]">可能已被删除或链接有误</p>
           <Link href="/" className="k-btn k-btn-primary k-btn-block mt-6">
             返回首页
           </Link>
@@ -665,13 +665,13 @@ export default function PlayerPage() {
 
   if (gateResult === "NotVisible") {
     return (
-      <main className="min-h-[100dvh] bg-[#FFF9F0] flex items-center justify-center p-5">
+      <main className="min-h-[100dvh] bg-[#FFFCF6] flex items-center justify-center p-5">
         <div className="kid-card kid-card-lg w-full max-w-sm px-6 py-10 text-center animate-pop">
-          <div className="mx-auto w-20 h-20 rounded-full bg-[#E6F2FF] flex items-center justify-center text-[38px]">
+          <div className="mx-auto w-20 h-20 rounded-full bg-[#FFF1E0] flex items-center justify-center text-[38px]">
             🔒
           </div>
-          <h1 className="mt-4 text-[22px] font-bold text-[#263238]">这一集暂时不能看</h1>
-          <p className="mt-2 text-[16px] text-[#52606D]">换个适合宝宝的动画吧</p>
+          <h1 className="mt-4 text-[22px] font-bold text-[#51483F]">这一集暂时不能看</h1>
+          <p className="mt-2 text-[16px] text-[#6B5E52]">换个适合宝宝的动画吧</p>
           <Link
             href={`/collection/${collection.id}`}
             className="k-btn k-btn-primary k-btn-block mt-6"
@@ -845,7 +845,7 @@ export default function PlayerPage() {
 
           {nativeSource && !mediaError && !mediaReady && playing && (
             <span className="absolute inset-0 flex flex-col items-center justify-center gap-3 text-white pointer-events-none">
-              <span className="k-spinner" style={{ borderTopColor: "#2D8AE8" }} />
+              <span className="k-spinner" />
               <span className="text-[14px] font-semibold text-white/75">
                 视频加载中…
               </span>
@@ -949,7 +949,7 @@ export default function PlayerPage() {
           ) : (
             <div className="h-1 rounded-full bg-white/25 overflow-hidden my-3">
               <div
-                className="h-full bg-[#2D8AE8] rounded-full transition-all"
+                className="h-full bg-[#FFB879] rounded-full transition-all"
                 style={{ width: `${pct}%` }}
               />
             </div>
@@ -970,7 +970,7 @@ export default function PlayerPage() {
             )}
             <button
               onClick={togglePlay}
-              className="k-icon-48 bg-[#2D8AE8] hover:bg-[#1F6CC9] text-white shadow-[0_6px_20px_rgba(45,138,232,0.35)]"
+              className="k-icon-48 bg-[#FFB879] hover:bg-[#F7A455] text-[#51483F] shadow-[0_6px_20px_rgba(255,150,60,0.4)]"
               aria-label={mediaError ? "重试播放" : playing ? "暂停" : "继续播放"}
             >
               {mediaError ? <IconRetry className="w-5 h-5" /> : playing ? <IconPause className="w-5 h-5" /> : <IconPlay className="w-5 h-5 ml-0.5" />}
@@ -1045,7 +1045,7 @@ export default function PlayerPage() {
             aria-pressed={autoNext}
           >
             <span className="text-[15px] font-semibold">自动连播</span>
-            <span className="text-[13px] font-medium text-[#7EC4FF]">
+            <span className="text-[13px] font-medium text-[#FFC990]">
               {autoNext ? "已开启" : "已关闭"}
             </span>
           </button>
@@ -1068,7 +1068,7 @@ export default function PlayerPage() {
                     onClick={() => chooseQuality(q.id)}
                     className={`px-3 h-9 rounded-[12px] text-[14px] font-semibold transition-colors ${
                       qualityId === q.id
-                        ? "bg-[#2D8AE8] text-white"
+                        ? "bg-[#FFB879] text-[#51483F]"
                         : "bg-white/15 text-white/85 hover:bg-white/25"
                     }`}
                     aria-pressed={qualityId === q.id}
@@ -1099,7 +1099,7 @@ export default function PlayerPage() {
                       onClick={() => chooseSpeed(v)}
                       className={`px-3 h-9 rounded-[12px] text-[14px] font-semibold transition-colors ${
                         speed === v
-                          ? "bg-[#2D8AE8] text-white"
+                          ? "bg-[#FFB879] text-[#51483F]"
                           : "bg-white/15 text-white/85 hover:bg-white/25"
                       }`}
                       aria-pressed={speed === v}
@@ -1129,7 +1129,7 @@ export default function PlayerPage() {
             className="w-full min-h-[48px] px-3 rounded-[12px] flex items-center justify-between gap-3 text-left hover:bg-white/10"
           >
             <span className="text-[15px] font-semibold">全屏播放</span>
-            <span className="text-[13px] font-medium text-[#7EC4FF]">
+            <span className="text-[13px] font-medium text-[#FFC990]">
               {isFullscreen ? "退出全屏" : "进入全屏"}
             </span>
           </button>
@@ -1149,8 +1149,8 @@ export default function PlayerPage() {
           align="bottom"
           zIndex={60}
           backdrop="bg-black/65 backdrop-blur-[2px]"
-          textClassName="text-[#263238]"
-          panelClassName="rounded-t-[28px] sm:rounded-[28px] max-h-[85dvh] shadow-[0_16px_40px_rgba(38,50,56,0.16)]"
+          textClassName="text-[#51483F]"
+          panelClassName="rounded-t-[28px] sm:rounded-[28px] max-h-[85dvh] shadow-[0_16px_40px_rgba(90,75,55,0.16)]"
           contentClassName="flex flex-col flex-1 min-h-0 overflow-hidden"
           hideHeader
           ariaLabel="分集"
@@ -1158,26 +1158,26 @@ export default function PlayerPage() {
         >
             {/* 顶部拖动条（窄屏） */}
             <div className="sm:hidden pt-2.5 pb-1 flex justify-center shrink-0">
-              <span className="w-12 h-1.5 rounded-full bg-[#E9E2D6]" />
+              <span className="w-12 h-1.5 rounded-full bg-[#F0E9DF]" />
             </div>
 
             {/* 固定标题栏：分集 + 总集数，关闭按钮统一 48×48 */}
             <div className="shrink-0 px-4 sm:px-6 py-3.5 flex items-center gap-3">
               <div className="flex-1 min-w-0 flex items-baseline justify-between gap-2">
-                <h3 className="text-[20px] font-bold text-[#263238] leading-tight">分集</h3>
-                <span className="text-[14px] text-[#52606D] font-semibold">
+                <h3 className="text-[20px] font-bold text-[#51483F] leading-tight">分集</h3>
+                <span className="text-[14px] text-[#6B5E52] font-semibold">
                   共 {eps.length} 集
                 </span>
               </div>
               <button
                 onClick={() => setShowEpisodes(false)}
-                className="k-icon-48 bg-[#E6F2FF] text-[#52606D] hover:bg-[#E6F2FF] text-lg"
+                className="k-icon-48 bg-[#FFF1E0] text-[#6B5E52] hover:bg-[#FFF1E0] text-lg"
                 aria-label="关闭分集"
               >
                 ✕
               </button>
             </div>
-            <div className="shrink-0 px-4 sm:px-6 pb-2 text-[14px] text-[#647283] font-semibold truncate">
+            <div className="shrink-0 px-4 sm:px-6 pb-2 text-[14px] text-[#7E7163] font-semibold truncate">
               {collection.title}
             </div>
 
@@ -1193,8 +1193,8 @@ export default function PlayerPage() {
                       aria-pressed={idx === sheetRange}
                       className={`kid-ep-tab ${
                         idx === sheetRange
-                          ? "bg-[#2D8AE8] text-white shadow-[0_6px_16px_rgba(45,138,232,0.28)]"
-                          : "bg-white text-[#1F6CC9] border-[#D3E8FF] shadow-[0_2px_10px_rgba(38,50,56,0.06)] hover:bg-[#E6F2FF]"
+                          ? "bg-[#FFB879] text-[#51483F] shadow-[0_6px_16px_rgba(255,150,60,0.35)]"
+                          : "bg-white text-[#A85710] border-[#FFDFB8] shadow-[0_2px_10px_rgba(90,75,55,0.06)] hover:bg-[#FFF1E0]"
                       }`}
                     >
                       {r.label}
@@ -1222,15 +1222,15 @@ export default function PlayerPage() {
                         aria-current={current ? "true" : undefined}
                         className={`kid-ep-cell ${
                           current
-                            ? "bg-[#2D8AE8] text-white border-[#1F6CC9] shadow-[0_6px_16px_rgba(45,138,232,0.35)]"
+                            ? "bg-[#FFB879] text-[#51483F] border-[#F09A4A] shadow-[0_6px_16px_rgba(255,150,60,0.4)]"
                             : canPlay
-                            ? "bg-[#E6F2FF] text-[#1F6CC9] border-[#D3E8FF] hover:bg-[#D3E8FF]"
-                            : "bg-[#E6F2FF] text-[#647283] border-[#E8E4DC] opacity-70 cursor-not-allowed"
+                            ? "bg-[#FFF1E0] text-[#A85710] border-[#FFDFB8] hover:bg-[#FFE3C8]"
+                            : "bg-[#FFF1E0] text-[#7E7163] border-[#EDE4D8] opacity-70 cursor-not-allowed"
                         }`}
                       >
                         <span className="kid-ep-no">{String(e.no).padStart(2, "0")}</span>
                         {current && (
-                          <span className="absolute bottom-1.5 w-1.5 h-1.5 rounded-full bg-white animate-breathe" />
+                          <span className="absolute bottom-1.5 w-1.5 h-1.5 rounded-full bg-[#51483F] animate-breathe" />
                         )}
                         {!canPlay && (
                           <span className="absolute top-1 right-1 text-[10px] leading-none">🔒</span>
@@ -1241,18 +1241,18 @@ export default function PlayerPage() {
                 </div>
               ) : (
                 <div className="text-center py-10">
-                  <div className="mx-auto w-20 h-20 rounded-full bg-[#E6F2FF] flex items-center justify-center text-[36px]">
+                  <div className="mx-auto w-20 h-20 rounded-full bg-[#FFF1E0] flex items-center justify-center text-[36px]">
                     📼
                   </div>
-                  <p className="mt-4 text-[18px] font-semibold text-[#263238]">
+                  <p className="mt-4 text-[18px] font-semibold text-[#51483F]">
                     这个合集还没有分集
                   </p>
-                  <p className="mt-1 text-[15px] text-[#52606D]">
+                  <p className="mt-1 text-[15px] text-[#6B5E52]">
                     请前往管理后台添加分集并绑定本地视频
                   </p>
                 </div>
               )}
-              <p className="text-center text-[14px] text-[#647283] mt-4 font-semibold">
+              <p className="text-center text-[14px] text-[#7E7163] mt-4 font-semibold">
                 点击数字立即切换 · {autoNext ? "播完自动下一集" : "自动下一集已关闭"}
               </p>
             </div>

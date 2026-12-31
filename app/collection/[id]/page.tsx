@@ -181,13 +181,13 @@ export default function CollectionPage() {
 
   if (!collection) {
     return (
-      <main className="min-h-[100dvh] bg-[#FFF9F0] flex items-center justify-center p-5">
+      <main className="min-h-[100dvh] bg-[#FFFCF6] flex items-center justify-center p-5">
         <div className="kid-card kid-card-lg w-full max-w-sm px-6 py-10 text-center animate-pop">
-          <div className="mx-auto w-20 h-20 rounded-full bg-[#E6F2FF] flex items-center justify-center text-[38px]">
+          <div className="mx-auto w-20 h-20 rounded-full bg-[#FFF1E0] flex items-center justify-center text-[38px]">
             😕
           </div>
-          <p className="mt-4 text-[22px] font-bold text-[#263238]">找不到这个合集</p>
-          <p className="mt-2 text-[16px] text-[#52606D]">可能已被删除或链接有误</p>
+          <p className="mt-4 text-[22px] font-bold text-[#51483F]">找不到这个合集</p>
+          <p className="mt-2 text-[16px] text-[#6B5E52]">可能已被删除或链接有误</p>
           <Link href="/" className="k-btn k-btn-primary k-btn-block mt-6">
             返回首页
           </Link>
@@ -198,13 +198,13 @@ export default function CollectionPage() {
 
   if (!visibleCollection(collection, gateCtx)) {
     return (
-      <main className="min-h-[100dvh] bg-[#FFF9F0] flex items-center justify-center p-5">
+      <main className="min-h-[100dvh] bg-[#FFFCF6] flex items-center justify-center p-5">
         <div className="kid-card kid-card-lg w-full max-w-sm px-6 py-10 text-center animate-pop">
-          <div className="mx-auto w-20 h-20 rounded-full bg-[#E6F2FF] flex items-center justify-center text-[38px]">
+          <div className="mx-auto w-20 h-20 rounded-full bg-[#FFF1E0] flex items-center justify-center text-[38px]">
             🔒
           </div>
-          <p className="mt-4 text-[22px] font-bold text-[#263238]">这个合集暂时不能看</p>
-          <p className="mt-2 text-[16px] text-[#52606D]">
+          <p className="mt-4 text-[22px] font-bold text-[#51483F]">这个合集暂时不能看</p>
+          <p className="mt-2 text-[16px] text-[#6B5E52]">
             换个适合宝宝的动画吧
           </p>
           <Link href="/" className="k-btn k-btn-primary k-btn-block mt-6">
@@ -226,14 +226,14 @@ export default function CollectionPage() {
       : 0;
 
   return (
-    <main className="kid-shell bg-[#FFF9F0] text-[#263238]">
+    <main className="kid-shell bg-[#FFFCF6] text-[#51483F]">
       <div className="mx-auto w-full max-w-[1120px] h-full flex flex-col px-4 sm:px-6 lg:px-8 pt-3 sm:pt-4 pb-[max(0.875rem,env(safe-area-inset-bottom))]">
         {/* 顶栏：返回 + 右对齐合集名称 */}
         <header className="shrink-0 flex items-center gap-3">
           <Link href="/" className="k-icon-btn" aria-label="返回首页">
             ←
           </Link>
-          <h1 className="flex-1 min-w-0 text-right text-[18px] sm:text-[21px] font-bold text-[#263238] truncate">
+          <h1 className="flex-1 min-w-0 text-right text-[18px] sm:text-[21px] font-bold text-[#51483F] truncate">
             {collection.title}
           </h1>
           <button
@@ -272,20 +272,20 @@ export default function CollectionPage() {
                 className="absolute inset-0 z-10 pointer-events-auto"
               />
               {lastPlayed && (
-                <span className="absolute bottom-4 left-3 max-w-[calc(100%-88px)] px-2.5 py-1 rounded-[12px] bg-[#263238]/65 text-white text-[12px] font-semibold leading-none backdrop-blur-sm truncate">
+                <span className="absolute bottom-4 left-3 max-w-[calc(100%-88px)] px-2.5 py-1 rounded-[12px] bg-[#51483F]/65 text-white text-[12px] font-semibold leading-none backdrop-blur-sm truncate">
                   上次播放 第 {lastPlayed.no} 集
                   {lastPlayed.posSec > 0 ? ` · ${fmtDuration(lastPlayed.posSec)}` : ""}
                 </span>
               )}
               {resumeEp && (
-                <span className="absolute bottom-4 right-3 w-14 h-14 rounded-full bg-[#2D8AE8] border-[3px] border-white text-white text-[22px] flex items-center justify-center pl-0.5 shadow-[0_6px_18px_rgba(31,108,201,0.42)]">
+                <span className="absolute bottom-4 right-3 w-14 h-14 rounded-full bg-[#FFB879] border-[3px] border-white text-[#51483F] text-[22px] flex items-center justify-center pl-0.5 shadow-[0_6px_18px_rgba(255,150,60,0.45)]">
                   ▶
                 </span>
               )}
               {lastPlayed && lastPct > 0 && (
                 <span className="absolute bottom-0 left-0 right-0 h-[3px] bg-white/45">
                   <span
-                    className="block h-full bg-[#2D8AE8]"
+                    className="block h-full bg-[#FFB879]"
                     style={{ width: `${lastPct}%` }}
                   />
                 </span>
@@ -293,18 +293,18 @@ export default function CollectionPage() {
             </div>
             <div className="px-4 sm:px-5 py-3.5 sm:py-4">
               <div className="flex flex-wrap items-center gap-2 mb-2.5">
-                <span className="k-tag bg-[#FFFDF9] border border-[#E9E2D6] text-[#52606D]">
+                <span className="k-tag bg-[#FFFDF8] border border-[#F0E9DF] text-[#6B5E52]">
                   📺 共 {eps.length} 集
                 </span>
                 {totalSec > 0 && (
-                  <span className="k-tag bg-[#FFFDF9] border border-[#E9E2D6] text-[#52606D]">
+                  <span className="k-tag bg-[#FFFDF8] border border-[#F0E9DF] text-[#6B5E52]">
                     ⏱ {fmtDuration(totalSec)}
                   </span>
                 )}
               </div>
               <p
                 ref={descRef}
-                className={`text-[15px] sm:text-[16px] leading-[1.5] text-[#52606D] whitespace-pre-line ${
+                className={`text-[15px] sm:text-[16px] leading-[1.5] text-[#6B5E52] whitespace-pre-line ${
                   descExpanded ? "" : "line-clamp-2"
                 }`}
               >
@@ -318,7 +318,7 @@ export default function CollectionPage() {
                         e.stopPropagation();
                         setDescExpanded(true);
                       }}
-                      className="pointer-events-auto relative z-20 ml-0.5 inline align-baseline bg-transparent p-0 text-[14px] font-semibold text-[#1F6CC9] hover:underline"
+                      className="pointer-events-auto relative z-20 ml-0.5 inline align-baseline bg-transparent p-0 text-[14px] font-semibold text-[#A85710] hover:underline"
                       aria-expanded={false}
                     >
                       展开
@@ -332,7 +332,7 @@ export default function CollectionPage() {
                       e.stopPropagation();
                       setDescExpanded(false);
                     }}
-                    className="pointer-events-auto relative z-20 ml-1 inline align-baseline bg-transparent p-0 text-[14px] font-semibold text-[#1F6CC9] hover:underline"
+                    className="pointer-events-auto relative z-20 ml-1 inline align-baseline bg-transparent p-0 text-[14px] font-semibold text-[#A85710] hover:underline"
                     aria-expanded={true}
                   >
                     收起
@@ -346,10 +346,10 @@ export default function CollectionPage() {
         {/* 选集：全部（默认）+ 1~10、11~20…… 分段 Tab + 数字方块 */}
         <section className="mt-4 flex-1 min-h-0 flex flex-col">
           <div className="shrink-0 flex items-baseline justify-between gap-2 mb-2.5">
-            <h2 className="text-[18px] sm:text-[20px] font-bold leading-tight text-[#263238]">
+            <h2 className="text-[18px] sm:text-[20px] font-bold leading-tight text-[#51483F]">
               选集
             </h2>
-            <span className="text-[14px] font-semibold text-[#52606D]">
+            <span className="text-[14px] font-semibold text-[#6B5E52]">
               {safeRange > 0
                 ? `第 ${ranges[safeRange - 1].label} 集 · 共 ${eps.length} 集`
                 : `共 ${eps.length} 集`}
@@ -370,8 +370,8 @@ export default function CollectionPage() {
                     aria-pressed={idx === safeRange}
                     className={`kid-ep-tab ${
                       idx === safeRange
-                        ? "bg-[#2D8AE8] text-white shadow-[0_6px_16px_rgba(45,138,232,0.28)]"
-                        : "bg-white text-[#1F6CC9] border-[#D3E8FF] shadow-[0_2px_10px_rgba(38,50,56,0.06)] hover:bg-[#E6F2FF]"
+                        ? "bg-[#FFB879] text-[#51483F] shadow-[0_6px_16px_rgba(255,150,60,0.35)]"
+                        : "bg-white text-[#A85710] border-[#FFDFB8] shadow-[0_2px_10px_rgba(90,75,55,0.06)] hover:bg-[#FFF1E0]"
                     }`}
                   >
                     {label}
@@ -403,19 +403,19 @@ export default function CollectionPage() {
                         aria-label={`第 ${ep.no} 集 · ${ep.title}`}
                         className={`kid-ep-cell ${
                           current
-                            ? "bg-[#2D8AE8] text-white border-[#1F6CC9] shadow-[0_6px_16px_rgba(45,138,232,0.35)]"
+                            ? "bg-[#FFB879] text-[#51483F] border-[#F09A4A] shadow-[0_6px_16px_rgba(255,150,60,0.4)]"
                             : inProgress
-                            ? "bg-[#E6F2FF] text-[#1F6CC9] border-[#2D8AE8]"
+                            ? "bg-[#FFF1E0] text-[#A85710] border-[#FFB879]"
                             : canPlay
-                            ? "bg-[#E6F2FF] text-[#1F6CC9] border-[#D3E8FF] hover:bg-[#D3E8FF]"
-                            : "bg-[#FFFDF9] text-[#647283] border-[#E8E4DC] opacity-70"
+                            ? "bg-[#FFF1E0] text-[#A85710] border-[#FFDFB8] hover:bg-[#FFE3C8]"
+                            : "bg-[#FFFDF8] text-[#7E7163] border-[#EDE4D8] opacity-70"
                         } ${dailyLocked || !canPlay ? "opacity-60" : ""}`}
                       >
                         <span className="kid-ep-no">{String(ep.no).padStart(2, "0")}</span>
                         {inProgress && (
                           <span
                             className={`absolute bottom-1.5 w-1.5 h-1.5 rounded-full ${
-                              current ? "bg-white" : "bg-[#2D8AE8]"
+                              current ? "bg-[#51483F]" : "bg-[#FFB879]"
                             }`}
                           />
                         )}
@@ -438,13 +438,13 @@ export default function CollectionPage() {
           ) : (
             <div className="flex-1 min-h-0 overflow-y-auto no-scrollbar">
               <div className="kid-card kid-card-lg px-6 py-10 sm:py-12 text-center">
-                <div className="mx-auto w-20 h-20 rounded-full bg-[#E6F2FF] flex items-center justify-center text-[38px]">
+                <div className="mx-auto w-20 h-20 rounded-full bg-[#FFF1E0] flex items-center justify-center text-[38px]">
                   📼
                 </div>
-                <p className="mt-4 text-[20px] sm:text-[22px] font-semibold text-[#263238]">
+                <p className="mt-4 text-[20px] sm:text-[22px] font-semibold text-[#51483F]">
                   还没有分集
                 </p>
-                <p className="mt-1.5 text-[15px] sm:text-[16px] text-[#52606D]">
+                <p className="mt-1.5 text-[15px] sm:text-[16px] text-[#6B5E52]">
                   请前往管理后台添加分集并绑定本地视频
                 </p>
                 <Link href="/settings" className="k-btn k-btn-primary mt-6">

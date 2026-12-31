@@ -143,10 +143,10 @@ fun UpdateDialog(vm: BabyViewModel, info: AppUpdateInfo) {
                 if (force) {
                     Spacer(Modifier.height(8.dp))
                     Box(
-                        Modifier.clip(RoundedCornerShape(10.dp)).background(Color(0xFFFFF0F0))
+                        Modifier.clip(RoundedCornerShape(10.dp)).background(Color(0xFFFBEFEA))
                             .padding(horizontal = 10.dp, vertical = 4.dp)
                     ) {
-                        Text("本次为重要更新，需要升级后才能继续使用", fontSize = 12.sp, color = Color(0xFFB83C3C), fontWeight = FontWeight.SemiBold)
+                        Text("本次为重要更新，需要升级后才能继续使用", fontSize = 12.sp, color = Color(0xFFB0483D), fontWeight = FontWeight.SemiBold)
                     }
                 }
                 if (info.notes.isNotBlank()) {
@@ -182,7 +182,7 @@ fun UpdateDialog(vm: BabyViewModel, info: AppUpdateInfo) {
                     Text(
                         "⚠️ $error",
                         fontSize = 13.sp,
-                        color = Color(0xFFB83C3C),
+                        color = Color(0xFFB0483D),
                         fontWeight = FontWeight.SemiBold,
                         textAlign = TextAlign.Center,
                     )
@@ -192,7 +192,7 @@ fun UpdateDialog(vm: BabyViewModel, info: AppUpdateInfo) {
                     Text(
                         "✓ $status",
                         fontSize = 13.sp,
-                        color = Color(0xFF2E7D55),
+                        color = Color(0xFF4F7A2E),
                         fontWeight = FontWeight.SemiBold,
                         textAlign = TextAlign.Center,
                     )

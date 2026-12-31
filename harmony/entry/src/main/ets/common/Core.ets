@@ -238,7 +238,7 @@ export function zoneColor(zone: string): string {
     return '#247A55';
   }
   if (zone === '探索') {
-    return '#1F6CC9';
+    return '#2F7BA8';
   }
   if (zone === '成长') {
     return '#B45309';

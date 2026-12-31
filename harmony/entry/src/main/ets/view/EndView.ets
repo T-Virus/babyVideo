@@ -58,7 +58,7 @@ export struct EndView {
       return '#EFEDFF';
     }
     if (this.endType === 'done') {
-      return '#E8F7EE';
+      return '#EEF6E3';
     }
     return '#FFF4D6';
   }
@@ -78,11 +78,11 @@ export struct EndView {
             ceilMinutes(this.remainDailySec).toString() + ' 分钟')
             .fontSize(14).fontWeight(600).fontColor(COLOR_SUB)
         }
-        .backgroundColor('#FFFDF9').borderRadius(14)
+        .backgroundColor('#FFFDF8').borderRadius(14)
         .padding({ left: 14, right: 14, top: 8, bottom: 8 }).margin({ top: 16 })
         Button(this.btn())
           .width('100%').height(60).borderRadius(20).margin({ top: 26 })
-          .backgroundColor(COLOR_PRIMARY).fontColor(Color.White)
+          .backgroundColor(COLOR_PRIMARY).fontColor(COLOR_INK)
           .fontSize(18).fontWeight(600)
           .onClick(() => {
             this.onHome();

@@ -6,49 +6,50 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 
 // ============================================================
-// 3～5 岁婴幼儿视频 APP 统一设计规范（Android 端令牌）
-// 暖奶油护眼底色 #FFF9F0 · 晴空蓝主色 #2D8AE8 · 墨蓝灰主文字 #263238
-// 正文/弱化文字、主按钮白字、功能色浅底文字均满足 WCAG AA 对比度
+// 2～5 岁婴幼儿视频 APP 统一设计规范 V2.0（Android 端令牌）
+// Premium Kids Entertainment：暖奶油底 #FFFCF6 · 蜜橙主色 #FFB879 · 暖棕文字 #51483F
+// 正文/弱化文字 ≥4.5:1，主按钮墨棕字 5.27:1，深橙底白字 3.90:1（UI 组件 ≥3:1）
 // 与 Web app/globals.css、Harmony common/Theme.ets 一一对应
 // ============================================================
 
 // 中性底色
-val BgColor = Color(0xFFFFF9F0)
+val BgColor = Color(0xFFFFFCF6)
 val CardColor = Color(0xFFFFFFFF)
-val FieldBg = Color(0xFFFFFDF9)
-val LineColor = Color(0xFFE9E2D6)
-val InkColor = Color(0xFF263238)      // on BgColor 12.57:1
-val SubColor = Color(0xFF52606D)      // on BgColor 6.17:1
-val MutedColor = Color(0xFF647283)    // on BgColor 4.69:1
+val FieldBg = Color(0xFFFFFDF8)
+val LineColor = Color(0xFFF0E9DF)
+val InkColor = Color(0xFF51483F)      // on BgColor 8.73:1
+val SubColor = Color(0xFF6B5E52)      // on BgColor 6.12:1
+val MutedColor = Color(0xFF7E7163)    // on BgColor 4.63:1（规范 #968B80 仅装饰用）
 
-// 主色：晴空蓝，白字 3.55:1（UI 组件 ≥3:1）；深主色白字 5.19:1（正文 AA）
-val BrandBlue = Color(0xFF2D8AE8)
-val BrandBlueDeep = Color(0xFF1F6CC9)
-val BrandBlueSoft = Color(0xFFE6F2FF)
+// 主色：蜜橙。浅橙底配墨棕字 5.27:1；深橙底配白字 3.90:1（UI 组件 ≥3:1）
+val BrandBlue = Color(0xFFFFB879)      // 历史命名保留，语义 = 主橙
+val BrandBlueDeep = Color(0xFFA85710)  // 深橙文字/图标：on bg 5.08:1、on soft 4.69:1
+val BrandBlueSoft = Color(0xFFFFF1E0)
+val BrandOrangeStrong = Color(0xFFC9660F) // 深橙填充 + 白字 3.90:1
 
 // 装饰辅助色（仅作进度/图形，不承载小字白字）
 val SunYellow = Color(0xFFFFC93C)
 val GrassGreen = Color(0xFF58C98B)
 val CoralColor = Color(0xFFFF8A65)
-val PurpleColor = Color(0xFF9B8CFF)
+val PurpleColor = Color(0xFFC9A6EE)
 
 // 语义状态色：文字与浅底配对均 ≥4.5:1
-val SuccessColor = Color(0xFF2E7D55)
-val SuccessSoft = Color(0xFFE8F7EE)
+val SuccessColor = Color(0xFF4F7A2E)
+val SuccessSoft = Color(0xFFEEF6E3)
 val WarnColor = Color(0xFF9A5B00)
 val WarnSoft = Color(0xFFFFF4E0)
-val ErrorColor = Color(0xFFB83C3C)
-val ErrorSoft = Color(0xFFFFF0F0)
+val ErrorColor = Color(0xFFB0483D)
+val ErrorSoft = Color(0xFFFBEFEA)
 
 // 图标圆浅底（婴幼儿柔和马卡龙色）
-val IconBlueSoft = Color(0xFFE6F2FF)
+val IconBlueSoft = Color(0xFFFFF1E0)
 val IconCreamSoft = Color(0xFFFFF4D6)
-val IconMintSoft = Color(0xFFE8F7EE)
+val IconMintSoft = Color(0xFFEEF6E3)
 val IconPeachSoft = Color(0xFFFFF0E9)
 val IconLockSoft = Color(0xFFFFF4E5)
 
 val DarkStage = Color(0xFF141A21)
-val DisabledBg = Color(0xFFE8E4DC)
+val DisabledBg = Color(0xFFEDE4D8)
 
 // 旧命名兼容（避免残留引用编译失败）
 val SoftOrange = BrandBlueSoft
@@ -59,7 +60,7 @@ val GreenMain = GrassGreen
 
 fun zoneColor(zone: String): Color = when (zone) {
     "启蒙" -> Color(0xFF247A55)
-    "探索" -> BrandBlueDeep
+    "探索" -> Color(0xFF2F7BA8)
     "成长" -> Color(0xFFB45309)
     else -> Color(0xFF5B4BC4)
 }
@@ -78,7 +79,7 @@ fun BabyTheme(content: @Composable () -> Unit) {
     MaterialTheme(
         colorScheme = lightColorScheme(
             primary = BrandBlue,
-            onPrimary = Color.White,
+            onPrimary = InkColor,
             background = BgColor,
             onBackground = InkColor,
             surface = CardColor,

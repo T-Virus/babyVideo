@@ -307,7 +307,7 @@ export struct SettingsView {
   PrimaryButton(text: string, enabled: boolean, onTap: () => void) {
     Button(text)
       .width('100%').height(56).borderRadius(20).margin({ top: 10 })
-      .backgroundColor(COLOR_PRIMARY).fontColor(Color.White)
+      .backgroundColor(COLOR_PRIMARY).fontColor(COLOR_INK)
       .fontSize(18).fontWeight(600)
       .enabled(enabled).opacity(enabled ? 1 : 0.5)
       .onClick(() => {
@@ -359,7 +359,7 @@ export struct SettingsView {
         .width(28).height(28).borderRadius(14).backgroundColor(Color.White)
       }
       .width(58).height(34).borderRadius(17).padding(3)
-      .backgroundColor(checked ? COLOR_PRIMARY : '#E8E4DC')
+      .backgroundColor(checked ? COLOR_PRIMARY : '#EDE4D8')
       .justifyContent(checked ? FlexAlign.End : FlexAlign.Start)
       .alignItems(VerticalAlign.Center)
     }
@@ -630,7 +630,7 @@ export struct SettingsView {
 
             // 只看慢节奏
             Row() {
-              this.IconRow('🐢', '#E8F7EE', '只看慢节奏', this.settings.paceOnly ? '已开启' : '已关闭')
+              this.IconRow('🐢', '#EEF6E3', '只看慢节奏', this.settings.paceOnly ? '已开启' : '已关闭')
               this.SettingSwitch(this.settings.paceOnly, !this.busy, () => {
                 const p: SettingsPatch = { paceOnly: !this.settings.paceOnly };
                 this.patch(p, !this.settings.paceOnly ? '已开启只看慢节奏' : '已关闭只看慢节奏');

@@ -221,7 +221,7 @@ fun EmbedStage(
         } else {
             // 未起播/暂停：显示封面与播放按钮（与 Web CleanEmbed 一致）
             val fromColor = parseColorSafe(from, Color(0xFFFFF4D6))
-            val toColor = parseColorSafe(to, Color(0xFFD3E8FF))
+            val toColor = parseColorSafe(to, Color(0xFFFFDFB8))
             Box(Modifier.matchParentSize().background(Brush.linearGradient(listOf(fromColor, toColor))))
             if (activePoster.isNotEmpty()) {
                 AsyncImage(

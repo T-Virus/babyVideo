@@ -32,13 +32,13 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-/** 主按钮：高度 56、圆角 20、主蓝底白字，禁用态灰底灰字 */
+/** 主按钮：高度 56、圆角 20、主橙底墨棕字（白字对比度不足），禁用态灰底灰字 */
 @Composable
 fun PillButton(
     text: String,
     modifier: Modifier = Modifier,
     background: Color = BrandBlue,
-    contentColor: Color = Color.White,
+    contentColor: Color = InkColor,
     enabled: Boolean = true,
     height: Dp = 56.dp,
     onClick: () -> Unit,
@@ -66,9 +66,9 @@ fun PillButton(
 fun KidProgress(
     progress: Float,
     modifier: Modifier = Modifier,
-    track: Color = Color(0xFFE9E2D6),
-    start: Color = SunYellow,
-    end: Color = WarnColor,
+    track: Color = Color(0xFFF0E9DF),
+    start: Color = BrandBlue,
+    end: Color = Color(0xFFF59E53),
     height: Dp = 12.dp,
 ) {
     val p = progress.coerceIn(0f, 1f)

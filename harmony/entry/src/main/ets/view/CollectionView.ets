@@ -38,7 +38,7 @@ export struct CollectionView {
   @Prop serverBase: string = '';
   @Watch('onCollectionChanged') @Prop collection: CollectionItem = {
     id: '', title: '', desc: '', cat: [], zones: [], minAge: 0, maxAge: 0, pace: '慢',
-    orientation: 'landscape', cover: '', emoji: '🎬', from: '#FFF4D6', to: '#D3E8FF', source: '', playable: false
+    orientation: 'landscape', cover: '', emoji: '🎬', from: '#FFF4D6', to: '#FFDFB8', source: '', playable: false
   };
   @Prop allEpisodes: EpisodeItem[] = [];
   @Prop settings: SettingsProfile = emptySettings();
@@ -274,7 +274,7 @@ export struct CollectionView {
 
         if (this.resumeEpisode() !== null) {
           Row() {
-            Text('▶').fontSize(22).fontWeight(FontWeight.Bold).fontColor(Color.White)
+            Text('▶').fontSize(22).fontWeight(FontWeight.Bold).fontColor(COLOR_INK)
           }
           .width(56).height(56).borderRadius(28)
           .justifyContent(FlexAlign.Center)
@@ -320,7 +320,7 @@ export struct CollectionView {
             ? this.descText()
             : this.descText().slice(0, this.descCut).trimEnd())
             .fontSize(this.cls() === ScreenClass.Compact ? 14 : 15)
-            .fontColor('#52606D')
+            .fontColor('#6B5E52')
           if (!this.descExpanded && this.descCut >= 0 && this.descCut < this.descText().length) {
             Span('…')
               .fontSize(this.cls() === ScreenClass.Compact ? 14 : 15)
@@ -341,7 +341,7 @@ export struct CollectionView {
           }
         }
         .fontSize(this.cls() === ScreenClass.Compact ? 14 : 15)
-        .fontColor('#52606D')
+        .fontColor('#6B5E52')
         .maxLines(this.descExpanded ? 200 : 2)
         .textOverflow({ overflow: TextOverflow.Ellipsis })
         .width('100%').margin({ top: 8 })
@@ -368,7 +368,7 @@ export struct CollectionView {
           Row() {
             Text(label)
               .fontSize(16).fontWeight(800)
-              .fontColor(idx === this.safeRange() ? Color.White : COLOR_PRIMARY_DEEP)
+              .fontColor(idx === this.safeRange() ? COLOR_INK : COLOR_PRIMARY_DEEP)
           }
           .height(48).padding({ left: 18, right: 18 })
           .justifyContent(FlexAlign.Center)
@@ -376,7 +376,7 @@ export struct CollectionView {
           .borderRadius(16)
           .border({
             width: 2,
-            color: idx === this.safeRange() ? COLOR_PRIMARY : '#D3E8FF'
+            color: idx === this.safeRange() ? COLOR_PRIMARY : '#FFDFB8'
           })
           .onClick(() => {
             this.onSelectRange(idx);
@@ -415,7 +415,7 @@ export struct CollectionView {
       if (this.isInProgress(ep)) {
         Row() {}
           .width(6).height(6).borderRadius(3)
-          .backgroundColor(this.isResumeCurrent(ep) ? Color.White : COLOR_PRIMARY)
+          .backgroundColor(this.isResumeCurrent(ep) ? COLOR_INK : COLOR_PRIMARY)
           .align(Alignment.Bottom).margin({ bottom: 6 })
       }
       if (this.isDone(ep)) {
@@ -432,7 +432,7 @@ export struct CollectionView {
     .border({
       width: 2,
       color: this.isResumeCurrent(ep) ? COLOR_PRIMARY_DEEP :
-        (this.isInProgress(ep) ? COLOR_PRIMARY : (this.episodePlayable(ep) ? '#D3E8FF' : COLOR_LINE))
+        (this.isInProgress(ep) ? COLOR_PRIMARY : (this.episodePlayable(ep) ? '#FFDFB8' : COLOR_LINE))
     })
     .opacity(this.episodePlayable(ep) || this.isResumeCurrent(ep) ? 1 : 0.6)
     .margin({ right: 12, bottom: 12 })
@@ -496,7 +496,7 @@ export struct CollectionView {
                 .fontSize(16).fontColor(COLOR_SUB).margin({ top: 8 })
               Button('返回首页')
                 .width(200).height(56).borderRadius(20)
-                .backgroundColor(COLOR_PRIMARY).fontColor(Color.White)
+                .backgroundColor(COLOR_PRIMARY).fontColor(COLOR_INK)
                 .fontSize(18).fontWeight(600).margin({ top: 24 })
                 .onClick(() => {
                   this.onBack();

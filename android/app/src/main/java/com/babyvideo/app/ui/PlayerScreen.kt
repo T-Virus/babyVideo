@@ -817,7 +817,7 @@ private fun PlaybackMoreSheet(
                 Text("播放设置", fontSize = 20.sp, color = InkColor, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.weight(1f))
                 Box(
-                    Modifier.size(40.dp).clip(CircleShape).background(Color(0xFFE6F2FF))
+                    Modifier.size(40.dp).clip(CircleShape).background(Color(0xFFFFF1E0))
                         .clickable { onClose() },
                     contentAlignment = Alignment.Center
                 ) {
@@ -840,14 +840,14 @@ private fun PlaybackMoreSheet(
                             Box(
                                 Modifier.defaultMinSize(minWidth = 76.dp, minHeight = 48.dp)
                                     .clip(RoundedCornerShape(14.dp))
-                                    .background(if (selected) BrandBlue else Color(0xFFE6F2FF))
+                                    .background(if (selected) BrandBlue else Color(0xFFFFF1E0))
                                     .clickable { onQuality(q.id) }
                                     .padding(horizontal = 14.dp),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Text(
                                     q.label, fontSize = 16.sp, fontWeight = FontWeight.Bold,
-                                    color = if (selected) Color.White else BrandBlueDeep
+                                    color = if (selected) InkColor else BrandBlueDeep
                                 )
                             }
                         }
@@ -867,14 +867,14 @@ private fun PlaybackMoreSheet(
                             Box(
                                 Modifier.defaultMinSize(minWidth = 62.dp, minHeight = 48.dp)
                                     .clip(RoundedCornerShape(14.dp))
-                                    .background(if (selected) BrandBlue else Color(0xFFE6F2FF))
+                                    .background(if (selected) BrandBlue else Color(0xFFFFF1E0))
                                     .clickable { onSpeed(v.toFloat()) }
                                     .padding(horizontal = 12.dp),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Text(
                                     "${v}x", fontSize = 16.sp, fontWeight = FontWeight.Bold,
-                                    color = if (selected) Color.White else BrandBlueDeep
+                                    color = if (selected) InkColor else BrandBlueDeep
                                 )
                             }
                         }
@@ -965,7 +965,7 @@ private fun EpisodeSheet(
                     )
                 }
                 Box(
-                    Modifier.size(48.dp).clip(CircleShape).background(Color(0xFFE6F2FF)).clickable { onClose() },
+                    Modifier.size(48.dp).clip(CircleShape).background(Color(0xFFFFF1E0)).clickable { onClose() },
                     contentAlignment = Alignment.Center
                 ) { Text("✕", color = SubColor, fontSize = 18.sp, fontWeight = FontWeight.Bold) }
             }
@@ -985,7 +985,7 @@ private fun EpisodeSheet(
                                 .defaultMinSize(minWidth = 84.dp, minHeight = 48.dp)
                                 .clip(RoundedCornerShape(16.dp))
                                 .background(if (selected) BrandBlue else Color.White)
-                                .border(2.dp, if (selected) BrandBlue else Color(0xFFD3E8FF), RoundedCornerShape(16.dp))
+                                .border(2.dp, if (selected) BrandBlue else Color(0xFFFFDFB8), RoundedCornerShape(16.dp))
                                 .clickable { activeRange = idx }
                                 .padding(horizontal = 18.dp),
                             contentAlignment = Alignment.Center
@@ -994,7 +994,7 @@ private fun EpisodeSheet(
                                 r.label,
                                 fontSize = 16.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = if (selected) Color.White else BrandBlueDeep
+                                color = if (selected) InkColor else BrandBlueDeep
                             )
                         }
                     }
@@ -1018,14 +1018,14 @@ private fun EpisodeSheet(
                                     when {
                                         current -> BrandBlue
                                         canPlay -> BrandBlueSoft
-                                        else -> Color(0xFFE6F2FF)
+                                        else -> Color(0xFFFFF1E0)
                                     }
                                 )
                                 .border(
                                     2.dp,
                                     when {
                                         current -> BrandBlueDeep
-                                        canPlay -> Color(0xFFD3E8FF)
+                                        canPlay -> Color(0xFFFFDFB8)
                                         else -> LineColor
                                     },
                                     RoundedCornerShape(20.dp)
@@ -1035,7 +1035,7 @@ private fun EpisodeSheet(
                         ) {
                             Text(
                                 "%02d".format(e.no),
-                                color = if (current) Color.White else if (canPlay) BrandBlueDeep else MutedColor,
+                                color = if (current) InkColor else if (canPlay) BrandBlueDeep else MutedColor,
                                 fontSize = 26.sp,
                                 fontWeight = FontWeight.ExtraBold
                             )
@@ -1181,7 +1181,7 @@ private fun SimStage(
     onToggle: () -> Unit,
 ) {
     val from = parseColorSafe(pick(episode.from, collection.from), Color(0xFFFFF4D6))
-    val to = parseColorSafe(pick(episode.to, collection.to), Color(0xFFD3E8FF))
+    val to = parseColorSafe(pick(episode.to, collection.to), Color(0xFFFFDFB8))
     val emoji = pick(episode.emoji, collection.emoji)
 
     Box(

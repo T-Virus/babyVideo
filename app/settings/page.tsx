@@ -57,33 +57,33 @@ export default function SettingsPage() {
 
   return (
     <ParentPinGate>
-    <main className="min-h-[100dvh] bg-[#FFF9F0] text-[#263238]">
+    <main className="min-h-[100dvh] bg-[#FFFCF6] text-[#51483F]">
       <div className="mx-auto w-full max-w-3xl lg:max-w-4xl px-5 sm:px-6 lg:px-8 pt-4 sm:pt-6 pb-[max(2rem,env(safe-area-inset-bottom))]">
         <header className="flex items-center gap-3">
           <Link href="/" className="k-icon-btn" aria-label="返回首页">
             ←
           </Link>
           <div className="min-w-0">
-            <h1 className="text-[26px] sm:text-[30px] font-bold leading-[1.2] text-[#263238]">
+            <h1 className="text-[26px] sm:text-[30px] font-bold leading-[1.2] text-[#51483F]">
               家长中心
             </h1>
-            <p className="mt-1 text-[14px] font-semibold text-[#647283]">
+            <p className="mt-1 text-[14px] font-semibold text-[#7E7163]">
               家长设置 · 请勿让孩子单独操作
             </p>
           </div>
         </header>
 
         {settingsError && (
-          <div className="mt-4 rounded-[20px] bg-[#FFF0F0] border border-[#F5C6C6] px-4 py-3 flex items-center gap-3">
+          <div className="mt-4 rounded-[20px] bg-[#FBEFEA] border border-[#F5C6C6] px-4 py-3 flex items-center gap-3">
             <span className="text-[20px] shrink-0" aria-hidden>
               ⚠️
             </span>
-            <span className="flex-1 text-[15px] font-semibold text-[#B83C3C]">
+            <span className="flex-1 text-[15px] font-semibold text-[#B0483D]">
               {settingsError}
             </span>
             <button
               onClick={clearSettingsError}
-              className="k-icon-48 -mr-2 text-[#B83C3C] hover:bg-white/60 text-lg"
+              className="k-icon-48 -mr-2 text-[#B0483D] hover:bg-white/60 text-lg"
               aria-label="关闭错误提示"
             >
               ✕
@@ -93,14 +93,14 @@ export default function SettingsPage() {
 
         {/* 后台授权入口 */}
         <section className="kid-card mt-4 p-4 sm:p-5 flex items-center gap-3">
-          <span className="w-12 h-12 rounded-full bg-[#E6F2FF] flex items-center justify-center text-[22px] shrink-0">
+          <span className="w-12 h-12 rounded-full bg-[#FFF1E0] flex items-center justify-center text-[22px] shrink-0">
             🔒
           </span>
           <div className="flex-1 min-w-0">
-            <h2 className="text-[18px] sm:text-[20px] font-semibold text-[#263238]">
+            <h2 className="text-[18px] sm:text-[20px] font-semibold text-[#51483F]">
               后台管理
             </h2>
-            <p className="mt-0.5 text-[14px] text-[#52606D]">
+            <p className="mt-0.5 text-[14px] text-[#6B5E52]">
               需后台授权密钥
             </p>
           </div>
@@ -118,10 +118,10 @@ export default function SettingsPage() {
             🎂
           </span>
           <div className="flex-1 min-w-0">
-            <h2 className="text-[18px] sm:text-[20px] font-semibold text-[#263238]">
+            <h2 className="text-[18px] sm:text-[20px] font-semibold text-[#51483F]">
               宝宝生日
             </h2>
-            <p className="mt-0.5 text-[14px] sm:text-[15px] text-[#52606D] truncate">
+            <p className="mt-0.5 text-[14px] sm:text-[15px] text-[#6B5E52] truncate">
               {birthday} · {age.years}岁{age.months}个月 · {zone}档
             </p>
           </div>
@@ -136,18 +136,18 @@ export default function SettingsPage() {
         {/* 每日时长 */}
         <section className="kid-card mt-3 sm:mt-4 p-4 sm:p-5">
           <div className="flex items-center gap-3">
-            <span className="w-12 h-12 rounded-full bg-[#E6F2FF] flex items-center justify-center text-[22px] shrink-0">
+            <span className="w-12 h-12 rounded-full bg-[#FFF1E0] flex items-center justify-center text-[22px] shrink-0">
               📅
             </span>
             <div className="flex-1 min-w-0">
-              <h2 className="text-[18px] sm:text-[20px] font-semibold text-[#263238]">
+              <h2 className="text-[18px] sm:text-[20px] font-semibold text-[#51483F]">
                 每日观看时长
               </h2>
-              <p className="mt-0.5 text-[14px] sm:text-[15px] text-[#52606D]">
+              <p className="mt-0.5 text-[14px] sm:text-[15px] text-[#6B5E52]">
                 今天已看 {Math.floor(dailyUsedSec / 60)} 分钟
               </p>
             </div>
-            <span className="k-tag shrink-0" style={{ background: "#E6F2FF", color: "#1F6CC9" }}>
+            <span className="k-tag shrink-0" style={{ background: "#FFF1E0", color: "#A85710" }}>
               {dailyMin} 分钟
             </span>
           </div>
@@ -161,8 +161,8 @@ export default function SettingsPage() {
                   aria-pressed={on}
                   className={`h-[52px] rounded-[16px] border text-[16px] font-semibold transition-all active:scale-95 ${
                     on
-                      ? "bg-[#2D8AE8] text-white border-transparent shadow-[0_6px_16px_rgba(45,138,232,0.26)]"
-                      : "bg-[#FFFDF9] text-[#52606D] border-[#E9E2D6] hover:bg-[#E6F2FF]"
+                      ? "bg-[#FFB879] text-[#51483F] border-transparent shadow-[0_6px_16px_rgba(255,150,60,0.3)]"
+                      : "bg-[#FFFDF8] text-[#6B5E52] border-[#F0E9DF] hover:bg-[#FFF1E0]"
                   }`}
                 >
                   {m}分
@@ -175,18 +175,18 @@ export default function SettingsPage() {
         {/* 单次时长 */}
         <section className="kid-card mt-3 sm:mt-4 p-4 sm:p-5">
           <div className="flex items-center gap-3">
-            <span className="w-12 h-12 rounded-full bg-[#E6F2FF] flex items-center justify-center text-[22px] shrink-0">
+            <span className="w-12 h-12 rounded-full bg-[#FFF1E0] flex items-center justify-center text-[22px] shrink-0">
               ⏱
             </span>
             <div className="flex-1 min-w-0">
-              <h2 className="text-[18px] sm:text-[20px] font-semibold text-[#263238]">
+              <h2 className="text-[18px] sm:text-[20px] font-semibold text-[#51483F]">
                 单次观看时长
               </h2>
-              <p className="mt-0.5 text-[14px] sm:text-[15px] text-[#52606D]">
+              <p className="mt-0.5 text-[14px] sm:text-[15px] text-[#6B5E52]">
                 {zone}档默认 {rule.onceSec / 60} 分钟
               </p>
             </div>
-            <span className="k-tag shrink-0" style={{ background: "#E6F2FF", color: "#1F6CC9" }}>
+            <span className="k-tag shrink-0" style={{ background: "#FFF1E0", color: "#A85710" }}>
               {onceMin} 分钟
             </span>
           </div>
@@ -200,8 +200,8 @@ export default function SettingsPage() {
                   aria-pressed={on}
                   className={`h-[52px] rounded-[16px] border text-[16px] font-semibold transition-all active:scale-95 ${
                     on
-                      ? "bg-[#2D8AE8] text-white border-transparent shadow-[0_6px_16px_rgba(45,138,232,0.26)]"
-                      : "bg-[#FFFDF9] text-[#52606D] border-[#E9E2D6] hover:bg-[#E6F2FF]"
+                      ? "bg-[#FFB879] text-[#51483F] border-transparent shadow-[0_6px_16px_rgba(255,150,60,0.3)]"
+                      : "bg-[#FFFDF8] text-[#6B5E52] border-[#F0E9DF] hover:bg-[#FFF1E0]"
                   }`}
                 >
                   {m}分
@@ -213,14 +213,14 @@ export default function SettingsPage() {
 
         {/* 慢节奏 */}
         <section className="kid-card mt-3 sm:mt-4 p-4 sm:p-5 flex items-center gap-3">
-          <span className="w-12 h-12 rounded-full bg-[#E8F7EE] flex items-center justify-center text-[22px] shrink-0">
+          <span className="w-12 h-12 rounded-full bg-[#EEF6E3] flex items-center justify-center text-[22px] shrink-0">
             🐢
           </span>
           <div className="flex-1 min-w-0">
-            <h2 className="text-[18px] sm:text-[20px] font-semibold text-[#263238]">
+            <h2 className="text-[18px] sm:text-[20px] font-semibold text-[#51483F]">
               只看慢节奏
             </h2>
-            <p className="mt-0.5 text-[14px] sm:text-[15px] text-[#52606D]">
+            <p className="mt-0.5 text-[14px] sm:text-[15px] text-[#6B5E52]">
               {paceOnly ? "已开启" : "已关闭"}
             </p>
           </div>
@@ -233,7 +233,7 @@ export default function SettingsPage() {
           >
             <span
               className={`w-[60px] h-[36px] rounded-full p-1 flex items-center transition-colors ${
-                paceOnly ? "bg-[#2D8AE8]" : "bg-[#E8E4DC]"
+                paceOnly ? "bg-[#FFB879]" : "bg-[#EDE4D8]"
               }`}
             >
               <span
@@ -251,10 +251,10 @@ export default function SettingsPage() {
             🔗
           </span>
           <div className="flex-1 min-w-0">
-            <h2 className="text-[18px] sm:text-[20px] font-semibold text-[#263238]">
+            <h2 className="text-[18px] sm:text-[20px] font-semibold text-[#51483F]">
               限制外部链接
             </h2>
-            <p className="mt-0.5 text-[14px] sm:text-[15px] text-[#52606D]">
+            <p className="mt-0.5 text-[14px] sm:text-[15px] text-[#6B5E52]">
               {blockExternalLinks ? "已开启：仅播放已解析的原生视频" : "已关闭"}
             </p>
           </div>
@@ -267,7 +267,7 @@ export default function SettingsPage() {
           >
             <span
               className={`w-[60px] h-[36px] rounded-full p-1 flex items-center transition-colors ${
-                blockExternalLinks ? "bg-[#2D8AE8]" : "bg-[#E8E4DC]"
+                blockExternalLinks ? "bg-[#FFB879]" : "bg-[#EDE4D8]"
               }`}
             >
               <span
@@ -293,14 +293,14 @@ export default function SettingsPage() {
           aria-label="关于并检查更新"
           className="kid-card mt-3 sm:mt-4 p-4 sm:p-5 flex items-center gap-3 cursor-pointer select-none"
         >
-          <span className="w-12 h-12 rounded-full bg-[#E6F2FF] flex items-center justify-center text-[22px] shrink-0">
+          <span className="w-12 h-12 rounded-full bg-[#FFF1E0] flex items-center justify-center text-[22px] shrink-0">
             ℹ️
           </span>
           <div className="flex-1 min-w-0">
-            <h2 className="text-[18px] sm:text-[20px] font-semibold text-[#263238]">
+            <h2 className="text-[18px] sm:text-[20px] font-semibold text-[#51483F]">
               关于
             </h2>
-            <p className="mt-0.5 text-[14px] sm:text-[15px] text-[#52606D] truncate">
+            <p className="mt-0.5 text-[14px] sm:text-[15px] text-[#6B5E52] truncate">
               {aboutText}
             </p>
           </div>
@@ -314,7 +314,7 @@ export default function SettingsPage() {
           </Link>
         )}
 
-        <p className="mt-5 px-4 text-center text-[14px] leading-relaxed text-[#647283]">
+        <p className="mt-5 px-4 text-center text-[14px] leading-relaxed text-[#7E7163]">
           时长调小后不会补回，也不会退回已看时长；每天 0 点自动重新开始。
         </p>
       </div>

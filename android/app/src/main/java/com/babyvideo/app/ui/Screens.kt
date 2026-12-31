@@ -152,7 +152,7 @@ fun SetupScreen(
 
             if (offline != null) {
                 Spacer(Modifier.height(16.dp))
-                Banner("⚠️ 连接服务端失败：$offline", Color(0xFFFFF0F0), Color(0xFFB83C3C))
+                Banner("⚠️ 连接服务端失败：$offline", Color(0xFFFBEFEA), Color(0xFFB0483D))
                 Spacer(Modifier.height(16.dp))
                 PillButton("↻ 重试连接", modifier = Modifier.fillMaxWidth(), onClick = onRetry)
             } else {
@@ -170,7 +170,7 @@ fun SetupScreen(
                 }
                 if (err != null) {
                     Spacer(Modifier.height(14.dp))
-                    Banner("⚠️ $err", Color(0xFFFFF0F0), Color(0xFFB83C3C))
+                    Banner("⚠️ $err", Color(0xFFFBEFEA), Color(0xFFB0483D))
                 }
                 Spacer(Modifier.height(24.dp))
                 PillButton(
@@ -256,12 +256,12 @@ fun HomeScreen(
                 Spacer(Modifier.height(8.dp))
                 Row(
                     Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp))
-                        .background(Color(0xFFE8F7EE)).padding(horizontal = 16.dp, vertical = 10.dp),
+                        .background(Color(0xFFEEF6E3)).padding(horizontal = 16.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text("🌙", fontSize = 18.sp)
                     Spacer(Modifier.width(8.dp))
-                    Text("今天的动画时间用完啦，明天再来吧", color = Color(0xFF2E7D55), fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                    Text("今天的动画时间用完啦，明天再来吧", color = Color(0xFF4F7A2E), fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                 }
             }
 
@@ -353,7 +353,7 @@ fun HomeScreen(
                                         Brush.linearGradient(
                                             listOf(
                                                 parseColorSafe(col?.from ?: "#FFF4D6", Color(0xFFFFF4D6)),
-                                                parseColorSafe(col?.to ?: "#D3E8FF", Color(0xFFD3E8FF)),
+                                                parseColorSafe(col?.to ?: "#FFDFB8", Color(0xFFFFDFB8)),
                                             )
                                         )
                                     ),
@@ -377,7 +377,7 @@ fun HomeScreen(
                                     Spacer(Modifier.height(6.dp))
                                     KidProgress(
                                         progress = pctDone, modifier = Modifier.fillMaxWidth(),
-                                        track = Color(0xFFE6F2FF), start = BrandBlue, end = BrandBlue, height = 4.dp
+                                        track = Color(0xFFFFF1E0), start = BrandBlue, end = BrandBlue, height = 4.dp
                                     )
                                 }
                             }
@@ -398,7 +398,7 @@ fun HomeScreen(
                             ) {
                                 Box(
                                     Modifier.fillMaxWidth().height(78.dp).background(
-                                        Brush.linearGradient(listOf(parseColorSafe(c.from, Color(0xFFFFF4D6)), parseColorSafe(c.to, Color(0xFFD3E8FF))))
+                                        Brush.linearGradient(listOf(parseColorSafe(c.from, Color(0xFFFFF4D6)), parseColorSafe(c.to, Color(0xFFFFDFB8))))
                                     ),
                                     contentAlignment = Alignment.Center
                                 ) { Text(c.emoji, fontSize = 30.sp) }
@@ -789,7 +789,7 @@ fun CollectionScreen(
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Text(
-                                        "▶", color = Color.White, fontSize = 22.sp,
+                                        "▶", color = InkColor, fontSize = 22.sp,
                                         fontWeight = FontWeight.Bold, textAlign = TextAlign.Center,
                                         modifier = Modifier.padding(start = 2.dp)
                                     )
@@ -839,7 +839,7 @@ fun CollectionScreen(
                                 text = annotated,
                                 style = TextStyle(
                                     fontSize = descSize,
-                                    color = Color(0xFF52606D),
+                                    color = Color(0xFF6B5E52),
                                     lineHeight = descSize * 1.5f
                                 ),
                                 maxLines = if (descExpanded) Int.MAX_VALUE else 2,
@@ -890,7 +890,7 @@ fun CollectionScreen(
                                         .defaultMinSize(minWidth = 84.dp, minHeight = 48.dp)
                                         .clip(RoundedCornerShape(16.dp))
                                         .background(if (selected) BrandBlue else CardColor)
-                                        .border(2.dp, if (selected) BrandBlue else Color(0xFFD3E8FF), RoundedCornerShape(16.dp))
+                                        .border(2.dp, if (selected) BrandBlue else Color(0xFFFFDFB8), RoundedCornerShape(16.dp))
                                         .clickable {
                                             activeRange = idx
                                             vm.selectRange(c.id, idx)
@@ -946,9 +946,9 @@ private fun EpisodeCell(
             .background(
                 when {
                     current -> BrandBlue
-                    inProgress -> Color(0xFFE6F2FF)
+                    inProgress -> Color(0xFFFFF1E0)
                     playable -> BrandBlueSoft
-                    else -> Color(0xFFFFFDF9)
+                    else -> Color(0xFFFFFDF8)
                 }
             )
             .border(
@@ -956,7 +956,7 @@ private fun EpisodeCell(
                 when {
                     current -> BrandBlueDeep
                     inProgress -> BrandBlue
-                    playable -> Color(0xFFD3E8FF)
+                    playable -> Color(0xFFFFDFB8)
                     else -> LineColor
                 },
                 RoundedCornerShape(20.dp)
@@ -1063,11 +1063,11 @@ fun SettingsScreen(vm: BabyViewModel, onBack: () -> Unit) {
                     .padding(horizontal = 16.dp)
             ) settingsScroll@ {
                 if (errMsg != null) {
-                    Banner("⚠️ ${errMsg ?: ""}", Color(0xFFFFF0F0), Color(0xFFB83C3C))
+                    Banner("⚠️ ${errMsg ?: ""}", Color(0xFFFBEFEA), Color(0xFFB0483D))
                     Spacer(Modifier.height(8.dp))
                 }
                 if (okMsg != null) {
-                    Banner("✓ ${okMsg ?: ""}", Color(0xFFE8F7EE), Color(0xFF2E7D55))
+                    Banner("✓ ${okMsg ?: ""}", Color(0xFFEEF6E3), Color(0xFF4F7A2E))
                     Spacer(Modifier.height(8.dp))
                 }
 
@@ -1183,7 +1183,7 @@ fun SettingsScreen(vm: BabyViewModel, onBack: () -> Unit) {
                         Box(Modifier.fillMaxWidth().height(1.dp).background(LineColor))
                         Spacer(Modifier.height(12.dp))
                         if (vm.hasAdminToken) {
-                            Text("已授权，可修改生日与观看时长", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF2E7D55))
+                            Text("已授权，可修改生日与观看时长", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF4F7A2E))
                             Spacer(Modifier.height(10.dp))
                         } else {
                             KidField(keyInput, { keyInput = it }, "粘贴 data/admin-key.txt 中的密钥", keyboardType = KeyboardType.Password)
@@ -1317,7 +1317,7 @@ fun SettingsScreen(vm: BabyViewModel, onBack: () -> Unit) {
                 SectionCard {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Box(
-                            Modifier.size(48.dp).clip(CircleShape).background(Color(0xFFE8F7EE)),
+                            Modifier.size(48.dp).clip(CircleShape).background(Color(0xFFEEF6E3)),
                             contentAlignment = Alignment.Center
                         ) { Text("🐢", fontSize = 20.sp) }
                         Spacer(Modifier.width(10.dp))
@@ -1542,7 +1542,7 @@ private fun SettingsSwitch(checked: Boolean, enabled: Boolean, onToggle: () -> U
                 .width(58.dp)
                 .height(34.dp)
                 .clip(RoundedCornerShape(17.dp))
-                .background(if (checked) BrandBlue else Color(0xFFE8E4DC))
+                .background(if (checked) BrandBlue else Color(0xFFEDE4D8))
                 .padding(3.dp),
             contentAlignment = if (checked) Alignment.CenterEnd else Alignment.CenterStart
         ) {
@@ -1579,7 +1579,7 @@ fun EndScreen(vm: BabyViewModel, type: String, onHome: () -> Unit) {
         )
         "done" -> EndContent(
             "🎉", "看完啦！", "真棒！这个动画片看完啦", "回首页",
-            Color(0xFFE8F7EE)
+            Color(0xFFEEF6E3)
         )
         else -> EndContent(
             "😌", "休息一下吧", "单次观看时间到啦，让眼睛放松一下，看看远处吧", "休息好了",
@@ -1615,7 +1615,7 @@ fun EndScreen(vm: BabyViewModel, type: String, onHome: () -> Unit) {
             Text(c.desc, fontSize = 17.sp, color = SubColor, textAlign = TextAlign.Center, lineHeight = 26.sp)
             Spacer(Modifier.height(16.dp))
             Row(
-                Modifier.clip(RoundedCornerShape(14.dp)).background(Color(0xFFFFFDF9))
+                Modifier.clip(RoundedCornerShape(14.dp)).background(Color(0xFFFFFDF8))
                     .padding(horizontal = 14.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {

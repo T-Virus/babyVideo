@@ -56,8 +56,8 @@ export struct SetupView {
   @Builder
   Banner(text: string) {
     Text(text)
-      .fontSize(15).fontWeight(600).fontColor('#B83C3C').lineHeight(22)
-      .width('100%').padding(14).backgroundColor('#FFF0F0').borderRadius(18).margin({ top: 14 })
+      .fontSize(15).fontWeight(600).fontColor('#B0483D').lineHeight(22)
+      .width('100%').padding(14).backgroundColor('#FBEFEA').borderRadius(18).margin({ top: 14 })
   }
 
   @Builder
@@ -93,7 +93,7 @@ export struct SetupView {
           this.Banner('⚠️ 连接服务端失败：' + this.offline)
           Button('↻ 重试连接')
             .width('100%').height(60).borderRadius(20).margin({ top: 24 })
-            .backgroundColor(COLOR_PRIMARY).fontColor(Color.White)
+            .backgroundColor(COLOR_PRIMARY).fontColor(COLOR_INK)
             .fontSize(18).fontWeight(600)
             .onClick(() => {
               this.onRetry();
@@ -123,7 +123,7 @@ export struct SetupView {
 
           Button(this.busy ? '正在保存…' : '确定，开始看动画')
             .width('100%').height(60).borderRadius(20).margin({ top: 24 })
-            .backgroundColor(COLOR_PRIMARY).fontColor(Color.White)
+            .backgroundColor(COLOR_PRIMARY).fontColor(COLOR_INK)
             .fontSize(18).fontWeight(600)
             .enabled(!this.busy).opacity(this.busy ? 0.5 : 1)
             .onClick(() => {

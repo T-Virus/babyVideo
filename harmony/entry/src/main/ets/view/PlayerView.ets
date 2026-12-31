@@ -61,7 +61,7 @@ export struct PlayerView {
   };
   @Prop collection: CollectionItem = {
     id: '', title: '', desc: '', cat: [], zones: [], minAge: 0, maxAge: 0, pace: '慢',
-    orientation: 'landscape', cover: '', emoji: '🎬', from: '#FFF4D6', to: '#D3E8FF', source: '', playable: false
+    orientation: 'landscape', cover: '', emoji: '🎬', from: '#FFF4D6', to: '#FFDFB8', source: '', playable: false
   };
   @Prop allEpisodes: EpisodeItem[] = [];
   @Prop settings: SettingsProfile = emptySettings();
@@ -791,7 +791,7 @@ export struct PlayerView {
         Row({ space: 12 }) {
           Button('重试')
             .width(120).height(56).borderRadius(20)
-            .backgroundColor(COLOR_PRIMARY).fontColor(Color.White)
+            .backgroundColor(COLOR_PRIMARY).fontColor(COLOR_INK)
             .fontSize(18).fontWeight(600)
             .onClick(() => {
               this.evaluate();
@@ -813,7 +813,7 @@ export struct PlayerView {
         Text('可能不在宝宝的年龄分区或节奏范围里')
           .fontSize(15).fontColor('#B3FFFFFF').textAlign(TextAlign.Center).margin({ top: 8 })
         Button('返回')
-          .width(144).height(56).borderRadius(20).backgroundColor(COLOR_PRIMARY).fontColor(Color.White)
+          .width(144).height(56).borderRadius(20).backgroundColor(COLOR_PRIMARY).fontColor(COLOR_INK)
           .fontSize(18).fontWeight(600).margin({ top: 22 })
           .onClick(() => {
             this.onBack();
@@ -830,7 +830,7 @@ export struct PlayerView {
       Text('视频加载失败').fontSize(18).fontWeight(FontWeight.Bold).fontColor(Color.White).margin({ top: 12 })
       Text('可检查网络或稍后重试').fontSize(14).fontColor('#B3FFFFFF').margin({ top: 4 })
       Button('↻ 重试')
-        .width(144).height(56).borderRadius(20).backgroundColor(COLOR_PRIMARY).fontColor(Color.White)
+        .width(144).height(56).borderRadius(20).backgroundColor(COLOR_PRIMARY).fontColor(COLOR_INK)
         .fontSize(18).fontWeight(600).margin({ top: 18 })
         .onClick(() => {
           this.toggle();
@@ -1104,7 +1104,7 @@ export struct PlayerView {
           .borderRadius(16)
           .border({
             width: 2,
-            color: idx === this.safeSheetRange() ? COLOR_PRIMARY : '#D3E8FF'
+            color: idx === this.safeSheetRange() ? COLOR_PRIMARY : '#FFDFB8'
           })
           .onClick(() => {
             this.sheetRange = idx;
@@ -1139,7 +1139,7 @@ export struct PlayerView {
             Text('✕').fontSize(18).fontWeight(FontWeight.Bold).fontColor(COLOR_SUB)
           }
           .width(48).height(48).justifyContent(FlexAlign.Center)
-          .backgroundColor('#E6F2FF').borderRadius(24)
+          .backgroundColor('#FFF1E0').borderRadius(24)
           .onClick(() => {
             this.showEpisodes = false;
           })
@@ -1176,11 +1176,11 @@ export struct PlayerView {
                 }
                 .width(78).height(78).borderRadius(20)
                 .backgroundColor(e.id === this.episode.id ? COLOR_PRIMARY :
-                  (this.sheetCanPlay(e) ? COLOR_PRIMARY_SOFT : '#E6F2FF'))
+                  (this.sheetCanPlay(e) ? COLOR_PRIMARY_SOFT : '#FFF1E0'))
                 .border({
                   width: 2,
                   color: e.id === this.episode.id ? COLOR_PRIMARY_DEEP :
-                    (this.sheetCanPlay(e) ? '#D3E8FF' : COLOR_LINE)
+                    (this.sheetCanPlay(e) ? '#FFDFB8' : COLOR_LINE)
                 })
                 .opacity(this.sheetCanPlay(e) || e.id === this.episode.id ? 1 : 0.7)
                 .margin({ right: 12, bottom: 12 })
@@ -1447,7 +1447,7 @@ export struct PlayerView {
           Text('内容不存在或已被删除')
             .fontSize(16).fontWeight(FontWeight.Bold).fontColor(Color.White).margin({ top: 12 })
           Button('返回')
-            .width(160).height(56).borderRadius(20).backgroundColor(COLOR_PRIMARY).fontColor(Color.White)
+            .width(160).height(56).borderRadius(20).backgroundColor(COLOR_PRIMARY).fontColor(COLOR_INK)
             .fontSize(18).fontWeight(600).margin({ top: 18 })
             .onClick(() => {
               this.onBack();

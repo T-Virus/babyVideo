@@ -1,52 +1,76 @@
 @import "tailwindcss";
 
 /* ============================================================
-   3～5 岁婴幼儿视频 APP 统一设计规范（Web 端令牌）
-   暖奶油护眼底色 #FFF9F0 · 晴空蓝主色 #2D8AE8 · 墨蓝灰主文字 #263238
-   正文/弱化文字、主按钮白字、功能色浅底文字均满足 WCAG AA 对比度
+   2～5 岁婴幼儿视频 APP 统一设计规范 V2.0（Web 端令牌）
+   Premium Kids Entertainment：暖奶油底 #FFFCF6 · 蜜橙主色 #FFB879 · 暖棕文字 #51483F
+   正文/弱化文字 ≥4.5:1，主按钮墨棕字 5.27:1，深橙底白字 3.90:1（UI 组件 ≥3:1）
    与 Android ui/Theme.kt、Harmony common/Theme.ets 一一对应
    ============================================================ */
 :root {
-  /* 中性底色：暖奶油护眼，低蓝光刺激 */
-  --bg: #fff9f0;
-  --card: #ffffff;
-  --field: #fffdf9;
-  --line: #e9e2d6;
-  --ink: #263238;        /* on --bg 12.57:1 */
-  --sub: #52606d;        /* on --bg 6.17:1  */
-  --muted: #647283;      /* on --bg 4.69:1  */
+  /* ---- V2.0 规范 Token（BabyVideo 宝宝端设计与开发标准 V2.0 §7.1） ---- */
+  --baby-bg: #fffcf6;
+  --baby-surface: #ffffff;
+  --baby-primary: #ffb879;
+  --baby-blue: #a9ddf7;      /* Secondary：辅助区域、分类装饰 */
+  --baby-green: #bfe3a1;     /* Success：成功反馈浅底 */
+  --baby-purple: #dcc5f4;    /* Accent：装饰和辅助强调 */
+  --baby-text: #51483f;
+  --baby-text-muted: #968b80; /* 仅装饰性辅助信息（3.25:1），正文弱化用 --muted */
+  --baby-border: #f0e9df;
+  --baby-radius-card: 22px;
+  --baby-radius-panel: 28px;
+  --baby-radius-button: 20px;
+  --baby-shadow: 0 6px 24px rgba(90, 75, 55, 0.06);
 
-  /* 主色：晴空蓝，白字 3.55:1（UI 组件 ≥3:1）；深主色白字 5.19:1（正文 AA） */
-  --primary: #2d8ae8;
-  --primary-deep: #1f6cc9;
-  --primary-soft: #e6f2ff;
+  /* 中性底色：暖奶油护眼（规范 Background / Border） */
+  --bg: #fffcf6;
+  --card: #ffffff;
+  --field: #fffdf8;
+  --line: #f0e9df;
+  --ink: #51483f;        /* on --bg 8.73:1 */
+  --sub: #6b5e52;        /* on --bg 6.12:1 */
+  --muted: #7e7163;      /* on --bg 4.63:1（规范 #968B80 仅装饰用） */
+
+  /* 主色：蜜橙。浅橙底配墨棕字 5.27:1；深橙底配白字 3.90:1（UI 组件 ≥3:1） */
+  --primary: #ffb879;
+  --primary-deep: #a85710;   /* 深橙文字/图标：on bg 5.08:1、on soft 4.69:1 */
+  --primary-strong: #c9660f; /* 深橙填充 + 白字 3.90:1 */
+  --primary-soft: #fff1e0;
+  --primary-border: #ffdfb8;
 
   /* 装饰辅助色（仅作进度/图形，不承载小字白字） */
   --yellow: #ffc93c;
   --green: #58c98b;
   --coral: #ff8a65;
-  --purple: #9b8cff;
+  --purple: #c9a6ee;
 
-  /* 语义状态色：文字与浅底配对均 ≥4.5:1 */
-  --success: #2e7d55;
-  --success-soft: #e8f7ee;
+  /* 语义状态色：文字与浅底配对均 ≥4.5:1（对应规范 Success/Error 的深浅配对） */
+  --success: #4f7a2e;
+  --success-soft: #eef6e3;
   --warning: #9a5b00;
   --warning-soft: #fff4e0;
-  --error: #b83c3c;
-  --error-soft: #fff0f0;
+  --error: #b0483d;
+  --error-soft: #fbefea;
 
-  /* 年龄分区色 */
+  /* 年龄分区色（语义色，不随主题） */
   --zone-enlighten: #247a55;
-  --zone-explore: #1f6cc9;
+  --zone-explore: #2f7ba8;
   --zone-advance: #5b4bc4;
 
   /* 视频舞台（行业标准暗底，降低眩光） */
   --stage: #141a21;
-  --disabled-bg: #e8e4dc;
+  --disabled-bg: #ede4d8;
 
-  --shadow-card: 0 8px 24px rgba(38, 50, 56, 0.08);
-  --shadow-btn: 0 6px 16px rgba(45, 138, 232, 0.26);
-  --shadow-modal: 0 16px 40px rgba(38, 50, 56, 0.16);
+  --shadow-card: 0 8px 24px rgba(90, 75, 55, 0.07);
+  --shadow-btn: 0 6px 16px rgba(255, 150, 60, 0.3);
+  --shadow-modal: 0 16px 40px rgba(90, 75, 55, 0.18);
+}
+
+/* 键盘焦点可见性（V2.0 Web 端验收项）：深橙描边 on 奶油底 ≥3:1 */
+:where(a, button, input, select, textarea, [tabindex]):focus-visible {
+  outline: 3px solid var(--primary-deep);
+  outline-offset: 2px;
+  border-radius: 8px;
 }
 
 * {
@@ -179,18 +203,18 @@ body {
 }
 .k-btn-primary {
   background: var(--primary);
-  color: #fff;
+  color: var(--ink);
   box-shadow: var(--shadow-btn);
 }
 .k-btn-primary:hover:not(:disabled) {
-  background: var(--primary-deep);
+  background: #f7a455;
 }
 .k-btn-secondary {
   background: var(--primary-soft);
   color: var(--primary-deep);
 }
 .k-btn-secondary:hover:not(:disabled) {
-  background: #d3e8ff;
+  background: #ffe3c8;
 }
 .k-btn-outline {
   background: var(--card);
@@ -215,14 +239,14 @@ body {
   width: 100%;
 }
 
-/* ---------- 三端统一图标按钮规格：全部 48×48（全尺寸适配，不随断点跳变） ---------- */
+/* ---------- 三端统一图标按钮规格：56×56（V2.0 普通点击区域 ≥56 标准，不随断点跳变） ---------- */
 .k-icon-48 {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 48px;
-  height: 48px;
-  flex-basis: 48px;
+  width: 56px;
+  height: 56px;
+  flex-basis: 56px;
   border-radius: 999px;
   flex-shrink: 0;
   cursor: pointer;
@@ -244,7 +268,7 @@ body {
 .kid-ep-tab {
   flex: 0 0 auto;
   min-width: 84px;
-  height: 48px;
+  height: 56px;
   padding: 0 18px;
   border-radius: 16px;
   display: inline-flex;
@@ -290,10 +314,10 @@ body {
   transform: scale(0.94);
 }
 
-/* 图标按钮：点击区域不小于 48×48 */
+/* 图标按钮：点击区域不小于 56×56（V2.0 触控标准） */
 .k-icon-btn {
-  width: 48px;
-  height: 48px;
+  width: 56px;
+  height: 56px;
   flex-shrink: 0;
   display: inline-flex;
   align-items: center;
@@ -340,7 +364,7 @@ body {
   display: block;
   height: 100%;
   border-radius: 999px;
-  background: linear-gradient(90deg, var(--yellow), #f5a623);
+  background: linear-gradient(90deg, var(--primary), #f59e53);
   transition: width 0.4s ease;
 }
 .k-progress-primary > i {
@@ -364,7 +388,7 @@ body {
 }
 .k-field:focus {
   border-color: var(--primary);
-  box-shadow: 0 0 0 4px rgba(45, 138, 232, 0.16);
+  box-shadow: 0 0 0 4px rgba(255, 150, 60, 0.22);
 }
 .k-field::placeholder {
   color: var(--muted);
@@ -471,7 +495,7 @@ body {
   width: 44px;
   height: 44px;
   border-radius: 50%;
-  border: 4px solid rgba(45, 138, 232, 0.2);
+  border: 4px solid rgba(255, 150, 60, 0.25);
   border-top-color: var(--primary);
   animation: spin-soft 0.9s linear infinite;
 }
@@ -486,6 +510,66 @@ body {
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
   }
+}
+
+/* 鼠标平台：卡片轻悬浮反馈（触摸设备不受影响） */
+@media (hover: hover) {
+  .kid-card.k-press:hover {
+    transform: translateY(-3px);
+    box-shadow: 0 12px 28px rgba(90, 75, 55, 0.12);
+  }
+}
+
+/* ---------- 首屏骨架屏：轻量占位，避免整页闪烁 ---------- */
+.k-skeleton {
+  position: relative;
+  overflow: hidden;
+  background: #f3ece1;
+}
+.k-skeleton::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  transform: translateX(-100%);
+  background: linear-gradient(
+    90deg,
+    transparent,
+    rgba(255, 255, 255, 0.65),
+    transparent
+  );
+  animation: shimmer 1.4s ease-in-out infinite;
+}
+@keyframes shimmer {
+  100% {
+    transform: translateX(100%);
+  }
+}
+
+/* 首页角落柔和装饰：Secondary/Accent 低透明度，不干扰内容 */
+.kid-deco {
+  isolation: isolate;
+}
+.kid-deco::before,
+.kid-deco::after {
+  content: "";
+  position: fixed;
+  z-index: -1;
+  border-radius: 999px;
+  pointer-events: none;
+}
+.kid-deco::before {
+  top: -120px;
+  right: -100px;
+  width: 320px;
+  height: 320px;
+  background: radial-gradient(circle, rgba(169, 221, 247, 0.35), transparent 70%);
+}
+.kid-deco::after {
+  bottom: -140px;
+  left: -110px;
+  width: 360px;
+  height: 360px;
+  background: radial-gradient(circle, rgba(220, 197, 244, 0.3), transparent 70%);
 }
 
 /* 手机端卡片圆角略收紧 */

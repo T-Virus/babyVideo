@@ -98,7 +98,7 @@ fun CoverImage(
     var failed by remember(cover, fallbackCover) { mutableStateOf(0) }
     val activeCover = covers.getOrNull(failed).orEmpty()
     val cFrom = parseColorSafe(from, Color(0xFFFFF4D6))
-    val cTo = parseColorSafe(to, Color(0xFFD3E8FF))
+    val cTo = parseColorSafe(to, Color(0xFFFFDFB8))
     val sized = when {
         fillHeight -> modifier.fillMaxSize()
         fixedHeight != null -> modifier.height(fixedHeight)
@@ -191,7 +191,7 @@ fun EmptyStateCard(
                     Box(
                         Modifier
                             .clip(RoundedCornerShape(12.dp))
-                            .background(Color(0xFFFFFDF9))
+                            .background(Color(0xFFFFFDF8))
                             .padding(horizontal = 12.dp, vertical = 6.dp)
                     ) {
                         Text(s, fontSize = 14.sp, color = SubColor, fontWeight = FontWeight.SemiBold)

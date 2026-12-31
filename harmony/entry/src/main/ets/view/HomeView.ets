@@ -263,7 +263,7 @@ export struct HomeView {
         total: this.settings.dailyLimitSec > 0 ? this.settings.dailyLimitSec : 1,
         type: ProgressType.Linear
       })
-        .width('100%').height(12).color(COLOR_YELLOW).backgroundColor('#E9E2D6').margin({ top: 8 })
+        .width('100%').height(12).color(COLOR_YELLOW).backgroundColor('#F0E9DF').margin({ top: 8 })
     }
     .width('100%').padding(16).backgroundColor(COLOR_CARD).borderRadius(24)
     .shadow({ radius: 16, color: '#14263238', offsetX: 0, offsetY: 6 })
@@ -275,10 +275,10 @@ export struct HomeView {
       Row({ space: 8 }) {
         Text('🌙').fontSize(20)
         Text('今天的动画时间用完啦，明天再来吧')
-          .fontSize(15).fontWeight(600).fontColor('#2E7D55')
+          .fontSize(15).fontWeight(600).fontColor('#4F7A2E')
       }
       .width('100%').padding({ left: 16, right: 16, top: 12, bottom: 12 })
-      .backgroundColor('#E8F7EE').borderRadius(20).margin({ top: 12 })
+      .backgroundColor('#EEF6E3').borderRadius(20).margin({ top: 12 })
       .alignItems(VerticalAlign.Center)
     }
   }
@@ -375,7 +375,7 @@ export struct HomeView {
                   .width('100%')
                 Stack({ alignContent: Alignment.Start }) {
                   Row()
-                    .width('100%').height(6).borderRadius(3).backgroundColor('#E6F2FF')
+                    .width('100%').height(6).borderRadius(3).backgroundColor('#FFF1E0')
                   Row()
                     .width((item.entry.durationSec > 0
                       ? Math.min(100, Math.round(item.entry.posSec * 100 / item.entry.durationSec)) : 0) + '%')
