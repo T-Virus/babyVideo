@@ -107,7 +107,9 @@ export async function handleEpisodeVideo(req: Request, id: string): Promise<Resp
 
   // 历史坏流自愈：网宿 enc/enc2/h5e 等线路部分片源 H.264 码流损坏，标准播放器解出彩条花屏。
   // 命中时无条件回源重解析为腾讯云 /asp/hls/ 稳定线路并回写，避免每次播放都花屏。
-  const brokenCctv = platform === "cctv" && isCctvBrokenStream(ep.videoStream || "");
+  const brokenCctv =
+    platform === "cctv" &&
+    (isCctvBrokenStream(ep.videoStream || "") || isCctvBrokenStream(ep.videoUrl || ""));
   // 仅显式开启 BABY_CCTV_PREFER_HD=1 时才尝试把历史低清升级到更高码率档；
   // 默认保持原稳定线路，避免把可正常解码的腾讯云流升级到会花屏的网宿高清流
   const lowCctv =
@@ -134,7 +136,22 @@ export async function handleEpisodeVideo(req: Request, id: string): Promise<Resp
         return proxyRemote(fresh, req, refererFor(fresh));
       }
     }
-    return proxyRemote(stream, req, refererFor(stream));
+    const res = await proxyRemote(stream, req, refererFor(stream));
+    // 历史央视流即使未被判为坏线路，也可能因 CDN 拒绝云主机出口而 403/502
+    // （如 dhls2.cntv.cdn20.com）。此时回源重解析为稳定线路并回写，播放即自愈。
+    if (res.status === 502 && platform === "cctv") {
+      let fresh = "";
+      try {
+        fresh = await resolvePlaybackStream(ep.videoUrl, true);
+      } catch {
+        fresh = "";
+      }
+      if (fresh && fresh !== stream && !isCctvBrokenStream(fresh)) {
+        updateEpisode(ep.id, { videoStream: fresh });
+        return proxyRemote(fresh, req, refererFor(fresh));
+      }
+    }
+    return res;
   }
 
   // page / B 站 embed：优先使用已保存的视频源，避免每次播放都回源抓页面

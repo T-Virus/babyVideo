@@ -3091,3 +3091,40 @@ test("央视历史花屏坏线路自动回源纠正为腾讯云稳定线路并�
   const detail = await req(`/api/episodes/${ep.json.data.id}`);
   assert.equal(detail.json.data.videoStream, `${cctvMockBase}/hls/ep/main.m3u8`);
 });
+
+test("央视 cdn20.com 域名的 enc2 坏流同样自动自愈（第一集 403/花屏修复）", async () => {
+  const GUID = "a7fe00a8a54f492a8f0598c020fa7f7f";
+  const col = await req("/api/collections", {
+    method: "POST",
+    headers: adminHeaders(),
+    body: { title: "央视 cdn20 坏流修复合集", minAge: 0, maxAge: 144, zones: ["启蒙", "探索", "进阶"] },
+  });
+  assert.equal(col.status, 201);
+  const broken =
+    `https://dhls2.cntv.cdn20.com/asp/enc2/hls/main/0303000a/3/default/${GUID}/main.m3u8` +
+    `?maxbr=2048&contentid=161251027175538`;
+  const ep = await req("/api/episodes", {
+    method: "POST",
+    headers: adminHeaders(),
+    body: {
+      collectionId: col.json.data.id,
+      title: "第一集 cdn20 enc2 坏流分集",
+      duration: 380,
+      playable: true,
+      videoUrl: `https://tv.cctv.cn/2026/03/27/VIDEHGpvqAVbzO23fh3NtJtm260327.shtml?guid=${GUID}`,
+      videoKind: "hls",
+      videoPlatform: "cctv",
+      videoStream: broken,
+    },
+  });
+  assert.equal(ep.status, 201);
+
+  const play = await fetch(`${base}/api/video/${ep.json.data.id}`);
+  assert.equal(play.status, 200, await play.clone().text());
+  const text = await play.text();
+  assert.match(text, /RESOLUTION=480x270/);
+  assert.doesNotMatch(text, /RESOLUTION=1280x720/);
+
+  const detail = await req(`/api/episodes/${ep.json.data.id}`);
+  assert.equal(detail.json.data.videoStream, `${cctvMockBase}/hls/ep/main.m3u8`);
+});

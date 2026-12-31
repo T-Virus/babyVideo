@@ -1001,13 +1001,25 @@ async function bestHlsMaster(
  * 标准播放器（hls.js / ExoPlayer / AVPlayer）解出垂直彩条或纯灰花屏。
  * 历史库里如果存了这些线路，播放时必须自动回源纠正为腾讯云 /asp/hls/ 稳定线路。
  */
+const CCTV_STREAM_HOST_SUFFIXES = [
+  "cntv.cn",
+  "cntv.com",
+  "cctv.cn",
+  "cdn20.com",
+  "lxdns.com",
+  "qcloudcdn.com",
+  "kcdnvip.com",
+];
+
 export function isCctvBrokenStream(raw: string): boolean {
   if (!raw) return false;
   try {
     const u = new URL(raw);
     const host = u.hostname.toLowerCase();
     const path = u.pathname.toLowerCase();
-    if (!host.endsWith("cntv.cn") && !host.endsWith("cntv.com") && !host.endsWith("cctv.cn")) {
+    // 央视 CDN 包含 dhls2.cntv.cdn20.com 等以 cdn20.com 结尾的域名，
+    // 不能只按 cntv.cn / cntv.com 后缀判断，否则 enc2 坏流会漏网
+    if (!CCTV_STREAM_HOST_SUFFIXES.some((s) => host === s || host.endsWith(`.${s}`))) {
       return false;
     }
     return /\/asp\/(?:enc|enc2|h5e|hlsaudio)\/hls\//.test(path);

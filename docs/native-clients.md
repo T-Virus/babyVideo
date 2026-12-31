@@ -465,3 +465,10 @@ node <...>/@ohos/hvigor/bin/hvigor.js --no-daemon --mode module -p product=defau
   - `PATCH/POST /api/admin/app-releases/[id]` 支持直接修正 `versionCode` / `versionName`（含正整数与同平台重复校验），已发布记录无需删除重传即可修正。
 - 后台 UI：`components/app-releases.tsx` 选择 APK 后自动读取并回填版本、显示包内版本提示；发布记录操作列新增「修正版本」弹窗，可选择对应 APK 一键读取真实 versionCode 后保存。外链发布无法自动校验，表单提示需手工保持一致。
 - 验证：`npx tsc --noEmit`、生产构建、全量 **91/91 通过**（新增真实 APK 版本自动校正、inspect 接口、versionCode 修正与重复拦截用例）。
+
+### 2026-12-31 央视 cdn20.com enc2 坏流自愈（布鲁伊第一集播放失败）
+- 现象：线上《布鲁伊》（第一季）第 1 集 `ep-myayoj9z-a90v`（`https://tv.cctv.com/2026/03/27/VIDEHGpvqAVbzO23fh3NtJtm260327.shtml`）后台预览与三端播放均报「视频加载失败」，`/api/video/ep-myayoj9z-a90v` 返回 `502 Upstream error 403`。库中 `videoStream` 为 `https://dhls2.cntv.cdn20.com/asp/enc2/hls/main/0303000a/3/default/d1c381eff616491ba690eff2f6548ac6/main.m3u8?maxbr=2048&contentid=161251027175538`。
+- 根因：`isCctvBrokenStream` 旧版只按 `cntv.cn / cntv.com / cctv.cn` 后缀匹配，漏掉以 `cdn20.com` 结尾的 `dhls2.cntv.cdn20.com`，因此这条 `enc2` 坏流没有触发回源重解析；该 CDN 对云主机出口返回 403。
+- 修复：`CCTV_STREAM_HOST_SUFFIXES` 扩展覆盖 `cdn20.com / lxdns.com / qcloudcdn.com / kcdnvip.com`；`brokenCctv` 同时检查 `videoStream` 与 `videoUrl`；`direct / hls` 分支代理返回 502 时也回源重解析并回写稳定线路。
+- 真实链接实测：`resolvePlaybackStream` 输出 `https://newcntv.qcloudcdn.com/asp/hls/850/0303000a/3/default/d1c381eff616491ba690eff2f6548ac6/850.m3u8`（850kbps / 640×360）。部署最新服务端代码后，播放第一集即自动回写该稳定流，无需手工修改数据库。
+- 验证：`npx tsc --noEmit`、生产构建、全量 **92/92 通过**（新增 cdn20 enc2 坏流自愈用例）。
