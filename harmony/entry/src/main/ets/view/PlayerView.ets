@@ -20,21 +20,9 @@ import {
 import {
   getPlayerQuality, setPlayerQuality, getPlayerSpeed
 } from '../common/Prefs';
-import { VEmptyState, VEpisodeSheet, VSmallButton } from './KidUi';
-import { KidState } from './KidV3';
-import {
-  COLOR_BG,
-  COLOR_CARD,
-  COLOR_DARK_STAGE,
-  COLOR_INK,
-  COLOR_LINE,
-  COLOR_MUTED,
-  COLOR_ON_PRIMARY,
-  COLOR_PRIMARY,
-  COLOR_PRIMARY_DEEP,
-  COLOR_PRIMARY_SOFT,
-  COLOR_SUB
-} from '../common/Theme';
+import { KpCover, KpIcon, KpRoot, KpStateCard, KpSubSky, KpSubTop, kpFmtDur } from './KpUi';
+import { kidCatOfCollection } from './KidV3';
+import { KP_INK_MUTED, KP_INK_SOFT, KP_INK_STRONG } from '../common/Theme';
 
 // ============================================================
 // 播放页：
@@ -58,6 +46,8 @@ const EMBED_DESKTOP_UA: string =
 
 @Component
 export struct PlayerView {
+  @StorageProp('winWidth') winWidth: number = 360;
+  @StorageProp('winHeight') winHeight: number = 640;
   @Prop @Watch('onEpisodeIdChanged') episodeId: string = '';
   @Prop episode: EpisodeItem = {
     id: '', collectionId: '', no: 1, title: '', duration: 0, pace: '慢', file: '', source: '', playable: false
@@ -96,6 +86,7 @@ export struct PlayerView {
   @State mediaDurationSec: number = 0;
   @State controlsVisible: boolean = true;
   @State embedPosterStage: number = 0;
+  @State buffering: boolean = false;
   @State manifest: PlaybackManifest | null = null;
   @State qualityId: string = 'auto';
   @State speed: number = 1;
@@ -130,6 +121,7 @@ export struct PlayerView {
     this.lastPos = this.pendingResumeSec;
     this.resumed = false;
     this.seeking = false;
+    this.buffering = false;
     this.lastSave = 0;
     // 内嵌播放器需用户点击起播（与 Web 端一致）
     this.playing = !this.isEmbed();
@@ -711,280 +703,6 @@ export struct PlayerView {
     this.mediaError = '视频加载失败';
   }
 
-  // ---------- 界面 ----------
-
-  @Builder
-  GateOverlay() {
-    if (this.gate === 'checking' || this.gate === 'blocked') {
-      Column() {
-        LoadingProgress().width(40).height(40).color('#FFB184')
-        Text(this.gate === 'blocked'
-          ? (this.gateReason === 'daily' ? '今天的时间用完啦' : '这一集的时间到啦')
-          : '正在确认今天能不能看…')
-          .fontSize(20).fontWeight(600).fontColor(Color.White)
-          .textAlign(TextAlign.Center).margin({ top: 18 })
-      }
-      .width('100%').height('100%').padding(24).justifyContent(FlexAlign.Center)
-    } else if (this.gate === 'failed') {
-      Column() {
-        KidState({
-          art: 'moon',
-          title: '暂时无法连接服务端',
-          desc: this.gateError,
-          actionLabel: '重新试试',
-          onAction: (): void => {
-            this.evaluate();
-          },
-          ghostLabel: '返回',
-          onGhost: (): void => {
-            this.onBack();
-          }
-        })
-      }
-      .width('100%').height('100%').justifyContent(FlexAlign.Center)
-      .alignItems(HorizontalAlign.Center)
-      .linearGradient({ angle: 180, colors: [['#B8E7FC', 0.0], ['#DDF4FF', 0.34], ['#FFF4E2', 1.0]] })
-    } else if (this.gate === 'invisible') {
-      Column() {
-        KidState({
-          art: 'moon',
-          title: '这一集暂时不能看',
-          desc: '换个适合宝宝的动画吧。',
-          actionLabel: '返回合集',
-          onAction: (): void => {
-            this.onBack();
-          }
-        })
-      }
-      .width('100%').height('100%').justifyContent(FlexAlign.Center)
-      .linearGradient({ angle: 180, colors: [['#B8E7FC', 0.0], ['#DDF4FF', 0.34], ['#FFF4E2', 1.0]] })
-    }
-  }
-
-  @Builder
-  MediaErrorOverlay() {
-    Column() {
-      Row() {
-        Text('↻').fontSize(24).fontWeight(FontWeight.Bold).fontColor('#FFB184')
-        Column() {
-          Text('视频加载失败').fontSize(15).fontWeight(FontWeight.Bold).fontColor(Color.White)
-          Text('点这里再试一次').fontSize(12).fontWeight(600).fontColor('#ADFFFFFF').margin({ top: 2 })
-        }
-        .alignItems(HorizontalAlign.Start).margin({ left: 12 })
-      }
-      .padding({ left: 18, right: 18, top: 14, bottom: 14 })
-      .backgroundColor('#EB0F151C').borderRadius(20)
-      .onClick(() => {
-        this.toggle();
-      })
-    }
-    .width('100%').height('100%').justifyContent(FlexAlign.Center).backgroundColor('#AD000000')
-  }
-
-  @Builder
-  SimStage() {
-    Stack({ alignContent: Alignment.Center }) {
-      Row() {
-      }
-      .width(120).height(120).borderRadius(60).backgroundColor('#38FFFFFF').align(Alignment.BottomStart)
-      Row() {
-      }
-      .width(92).height(92).borderRadius(46).backgroundColor('#2EFFFFFF').align(Alignment.TopEnd)
-
-      Text(this.stageEmoji()).fontSize(96).opacity(this.playing ? 1 : 0.55)
-      if (this.playing) {
-        Text('✨').fontSize(26).opacity(0.65).align(Alignment.TopStart).margin({ left: 26, top: 22 })
-        Text('⭐').fontSize(24).opacity(0.65).align(Alignment.BottomEnd).margin({ right: 28, bottom: 26 })
-      } else {
-        Column() {
-          Row() {
-            Text('▶').fontSize(20).fontWeight(FontWeight.Bold).fontColor(Color.White)
-          }
-          .width(48).height(48).justifyContent(FlexAlign.Center)
-          .backgroundColor('#73000000').borderRadius(24)
-        }
-        .width('100%').height('100%').justifyContent(FlexAlign.Center)
-        .backgroundColor('#40000000')
-      }
-    }
-    .width('100%')
-    .height('100%')
-    .linearGradient({ angle: 135, colors: [[this.stageFrom(), 0.0], [this.stageTo(), 1.0]] })
-    .onClick(() => {
-      this.toggleControls();
-    })
-  }
-
-  private embedPoster(): string {
-    const epCover: string = this.episode.cover ?? '';
-    const colCover: string = this.collection.cover ?? '';
-    const chain: string[] = [];
-    if (epCover.length > 0) {
-      chain.push(epCover);
-    }
-    if (colCover.length > 0 && colCover !== epCover) {
-      chain.push(colCover);
-    }
-    const raw: string = chain[this.embedPosterStage] ?? '';
-    if (raw.length === 0) {
-      return '';
-    }
-    if (raw.startsWith('http://') || raw.startsWith('https://')) {
-      return raw;
-    }
-    return this.serverBase.replace(/\/+$/, '') + (raw.startsWith('/') ? raw : '/' + raw);
-  }
-
-  @Builder
-  EmbedStage() {
-    Stack({ alignContent: Alignment.Center }) {
-      if (this.playing && this.gate === 'allow') {
-        Web({
-          src: this.embedUrl(),
-          controller: this.webController
-        })
-          .javaScriptAccess(true)
-          .domStorageAccess(true)
-          .fileAccess(false)
-          .zoomAccess(false)
-          .geolocationAccess(false)
-          .allowWindowOpenMethod(false)
-          .onControllerAttached(() => {
-            this.webController.setCustomUserAgent(EMBED_DESKTOP_UA);
-          })
-          .onLoadIntercept((event: OnLoadInterceptEvent) => {
-            return !this.sameSite(this.embedUrl(), event.data.getRequestUrl());
-          })
-          .width('100%')
-          .height('100%')
-
-        // 上下渐变遮罩覆盖平台标题与底栏（与 Web strictMask 一致）
-        Column() {}
-          .width('100%').height(44)
-          .align(Alignment.Top)
-          .linearGradient({ angle: 180, colors: [['#E6000000', 1], ['#00000000', 0]] })
-        Column() {}
-          .width('100%').height(56)
-          .align(Alignment.Bottom)
-          .linearGradient({ angle: 180, colors: [['#00000000', 0], ['#E6000000', 1]] })
-
-        // 透明点击层：禁止操作平台 UI，点击画面仅切换暂停/继续
-        Column() {}
-          .width('100%').height('100%')
-          .onClick(() => {
-            this.toggle();
-          })
-      } else {
-        if (this.embedPoster().length > 0) {
-          Image(this.embedPoster())
-            .width('100%').height('100%').objectFit(ImageFit.Cover)
-            .onError(() => {
-              this.embedPosterStage += 1;
-            })
-        } else {
-          Column() {}
-            .width('100%').height('100%')
-            .linearGradient({ angle: 135, colors: [[this.stageFrom(), 0.0], [this.stageTo(), 1.0]] })
-          Text(this.stageEmoji()).fontSize(72).fontColor(Color.White)
-        }
-        Column() {
-          Row() {
-            Text('▶').fontSize(20).fontWeight(FontWeight.Bold).fontColor(Color.White)
-          }
-          .width(48).height(48).justifyContent(FlexAlign.Center)
-          .backgroundColor('#73000000').borderRadius(24)
-        }
-        .width('100%').height('100%').justifyContent(FlexAlign.Center)
-        .backgroundColor('#40000000')
-      }
-    }
-    .width('100%')
-    .height('100%')
-    .onClick(() => {
-      this.toggleControls();
-    })
-  }
-
-  @Builder
-  Stage() {
-    Stack({ alignContent: Alignment.Center }) {
-      if (this.gate === 'allow') {
-        if (this.isEmbed()) {
-          this.EmbedStage()
-        } else if (this.isReal()) {
-          Column() {
-            Video({
-              src: this.videoSrc,
-              currentProgressRate: this.speed,
-              controller: this.videoController
-            })
-              .width('100%')
-              .height('100%')
-              .autoPlay(true)
-              .controls(false)
-              .loop(false)
-              .objectFit(ImageFit.Contain)
-              .onPrepared((event?: PreparedTimeEvent) => {
-                this.mediaReady = true;
-                if (event !== undefined && event.duration > 0) {
-                  this.mediaDurationSec = event.duration / 1000;
-                }
-                // 元数据就绪后跳到本机上次观看位置（仅一次）
-                if (!this.resumed) {
-                  this.resumed = true;
-                  if (this.pendingResumeSec > 0 && this.durationSec() > 0) {
-                    const targetMs: number = Math.round(
-                      Math.min(this.pendingResumeSec, Math.max(0, this.durationSec() - 2)) * 1000
-                    );
-                    if (targetMs > 0) {
-                      this.videoController.setCurrentTime(targetMs, SeekMode.Accurate);
-                      this.progressSec = targetMs / 1000;
-                      this.lastPos = targetMs / 1000;
-                      this.showResumeHint('已从上次位置 ' + fmtClock(this.pendingResumeSec) + ' 继续');
-                    }
-                  }
-                }
-              })
-              .onSeeking(() => {
-                this.seeking = true;
-              })
-              .onSeeked(() => {
-                this.seeking = false;
-                this.lastPos = this.progressSec;
-                this.saveProgress(false);
-              })
-              .onUpdate((event?: VideoTimeEvent) => {
-                if (event !== undefined && !this.seeking) {
-                  this.progressSec = event.time;
-                }
-              })
-              .onFinish(() => {
-                this.finish('done');
-              })
-              .onError(() => {
-                this.handleVideoError();
-              })
-              .onClick(() => {
-                this.toggleControls();
-              })
-          }
-          .width('100%').height('100%')
-
-          if (this.mediaError.length > 0) {
-            this.MediaErrorOverlay()
-          } else if (this.playing && !this.mediaReady) {
-            LoadingProgress().width(38).height(38).color('#FFB184')
-          }
-        } else {
-          this.SimStage()
-        }
-      } else if (this.gate !== 'allow') {
-        this.GateOverlay()
-      }
-    }
-    .width('100%').height('100%')
-  }
-
   private prevEpisode(): EpisodeItem | null {
     return prevPlayableEpisode(this.collectionEpisodes(), this.episode.id);
   }
@@ -1012,12 +730,9 @@ export struct PlayerView {
     return out;
   }
 
-  private sheetRangesCurrent(): EpisodeRange<EpisodeItem>[] {
-    return episodeRanges<EpisodeItem>(this.collectionEpisodes(), (e: EpisodeItem) => e.no);
-  }
-
   private initialSheetRange(): number {
-    const rs: EpisodeRange<EpisodeItem>[] = this.sheetRangesCurrent();
+    const rs: EpisodeRange<EpisodeItem>[] = episodeRanges<EpisodeItem>(
+      this.collectionEpisodes(), (e: EpisodeItem) => e.no);
     if (rs.length === 0) {
       return 0;
     }
@@ -1037,213 +752,1245 @@ export struct PlayerView {
     return p > 100 ? 100 : p;
   }
 
+  // ---------- 界面 ----------
+
+  private isCompact(): boolean {
+    return this.winWidth < 600 && this.winHeight > this.winWidth;
+  }
+
+  private coverUrl(): string {
+    const c: string = this.episode.cover ?? '';
+    return c.length > 0 ? c : this.collection.cover;
+  }
+
+  private fallbackArt(): string {
+    return kidCatOfCollection(this.collection.cat).art;
+  }
+
+  private subTitle(): string {
+    if (this.episode.id.length === 0) {
+      return '找不到这一集';
+    }
+    if (this.gate === 'failed') {
+      return '暂时无法连接服务端';
+    }
+    return '这一集暂时不能看';
+  }
+
+  private subDesc(): string {
+    if (this.episode.id.length === 0) {
+      return '可能已被删除或链接有误，回去挑别的故事吧。';
+    }
+    if (this.gate === 'failed') {
+      return this.gateError;
+    }
+    return '换个适合宝宝的动画吧。';
+  }
+
+  private subPrimary(): string {
+    if (this.episode.id.length === 0) {
+      return '返回';
+    }
+    if (this.gate === 'failed') {
+      return '重新试试';
+    }
+    return '返回合集';
+  }
+
+  private subGhost(): string {
+    if (this.episode.id.length === 0) {
+      return '';
+    }
+    if (this.gate === 'failed') {
+      return '返回';
+    }
+    return '返回首页';
+  }
+
+  private onSubPrimary(): void {
+    if (this.episode.id.length > 0 && this.gate === 'failed') {
+      this.evaluate();
+      return;
+    }
+    this.onBack();
+  }
+
+  // ---------- 状态子页（找不到这一集 / 无法连接服务端 / 暂时不能看） ----------
+
+  @Builder SubBody(compact: boolean) {
+    Stack({ alignContent: Alignment.TopStart }) {
+      KpSubSky({ compact: compact })
+      Column() {
+        KpSubTop({
+          compact: compact,
+          eyebrow: '播放',
+          title: this.subTitle(),
+          showParent: false,
+          onBack: () => {
+            this.onBack();
+          }
+        })
+        Column() {
+          Stack({ alignContent: Alignment.Center }) {
+            KpStateCard({
+              compact: compact,
+              artKey: 'moon',
+              artKind: 'error',
+              title: this.subTitle(),
+              desc: this.subDesc(),
+              primaryLabel: this.subPrimary(),
+              ghostLabel: this.subGhost(),
+              onPrimary: () => {
+                this.onSubPrimary();
+              },
+              onGhost: () => {
+                this.onBack();
+              }
+            })
+          }
+          .width('100%')
+          .layoutWeight(1)
+          .padding({
+            left: compact ? 24 : 40,
+            right: compact ? 24 : 40,
+            top: compact ? 24 : 40,
+            bottom: compact ? 24 : 40
+          })
+        }
+        .width('100%')
+        .layoutWeight(1)
+        .borderRadius({ topLeft: compact ? 28 : 48, topRight: compact ? 28 : 48 })
+        .clip(true)
+        .linearGradient({ angle: 180, colors: [['#FFFCF5', 0.0], ['#FFF9F0', 1.0]] })
+      }
+      .width('100%')
+      .height('100%')
+    }
+    .width('100%')
+    .height('100%')
+  }
+
+  // ---------- 画面内反馈层 ----------
+
+  @Builder FeedbackError(compact: boolean) {
+    Column() {
+      KpIcon({ kind: 'retry', iconColor: '#D1FFFFFF', iconSize: compact ? 38 : 54 })
+      Text('视频加载失败')
+        .fontSize(compact ? 18 : 28)
+        .fontWeight(900)
+        .fontColor('#FFFFFF')
+        .margin({ top: compact ? 10 : 16 })
+      Text('点击画面重试')
+        .fontSize(compact ? 12.5 : 18)
+        .fontWeight(600)
+        .fontColor('#BFFFFFFF')
+        .margin({ top: compact ? 4 : 8 })
+    }
+    .width('100%')
+    .height('100%')
+    .justifyContent(FlexAlign.Center)
+    .alignItems(HorizontalAlign.Center)
+    .backgroundColor('#940C0907')
+    .onClick(() => {
+      this.toggle();
+    })
+  }
+
+  @Builder FeedbackLoading(compact: boolean) {
+    Column() {
+      LoadingProgress()
+        .width(compact ? 26 : 36)
+        .height(compact ? 26 : 36)
+        .color('#FFB688')
+      Text('视频加载中…')
+        .fontSize(compact ? 18 : 28)
+        .fontWeight(900)
+        .fontColor('#FFFFFF')
+        .margin({ top: compact ? 10 : 16 })
+    }
+    .width('100%')
+    .height('100%')
+    .justifyContent(FlexAlign.Center)
+    .alignItems(HorizontalAlign.Center)
+    .backgroundColor('#940C0907')
+  }
+
+  @Builder FeedbackBuffer(compact: boolean) {
+    Stack({ alignContent: Alignment.Center }) {
+      Row() {
+        LoadingProgress()
+          .width(compact ? 16 : 24)
+          .height(compact ? 16 : 24)
+          .color('#FFB688')
+        Text('缓冲中…')
+          .fontSize(compact ? 13.5 : 20)
+          .fontWeight(800)
+          .fontColor('#FFFFFF')
+          .margin({ left: compact ? 8 : 12 })
+      }
+      .height(compact ? 40 : 56)
+      .padding({ left: compact ? 16 : 26, right: compact ? 16 : 26 })
+      .borderRadius(999)
+      .backgroundColor('#B8120D0A')
+      .alignItems(VerticalAlign.Center)
+    }
+    .width('100%')
+    .height('100%')
+  }
+
+  @Builder PausedBadge(compact: boolean) {
+    Stack() {
+      Stack({ alignContent: Alignment.Center }) {
+        KpIcon({ kind: 'play', iconColor: '#FFFFFF', iconSize: compact ? 30 : 46 })
+      }
+      .width(compact ? 74 : 112)
+      .height(compact ? 74 : 112)
+      .borderRadius(999)
+      .backgroundColor('#7A140E0A')
+      .border({ width: compact ? 1 : 2, color: '#47FFFFFF' })
+      .offset({ x: compact ? 2 : 3 })
+    }
+    .width('100%')
+    .height('100%')
+  }
+
+  @Builder GateChecking(compact: boolean) {
+    Column() {
+      LoadingProgress()
+        .width(compact ? 30 : 40)
+        .height(compact ? 30 : 40)
+        .color('#FFB688')
+      Text('正在确认今天能不能看…')
+        .fontSize(compact ? 15 : 22)
+        .fontWeight(800)
+        .fontColor('#FFFFFF')
+        .textAlign(TextAlign.Center)
+        .margin({ top: 14 })
+    }
+    .width('100%')
+    .height('100%')
+    .justifyContent(FlexAlign.Center)
+    .alignItems(HorizontalAlign.Center)
+    .backgroundColor('#0F0C0A')
+  }
+
+  @Builder GateBlocked(compact: boolean) {
+    Column() {
+      Text(this.gateReason === 'daily' ? '今天的时间用完啦' : '这一集的时间到啦')
+        .fontSize(compact ? 15 : 22)
+        .fontWeight(800)
+        .fontColor('#FFFFFF')
+        .textAlign(TextAlign.Center)
+    }
+    .width('100%')
+    .height('100%')
+    .justifyContent(FlexAlign.Center)
+    .alignItems(HorizontalAlign.Center)
+    .backgroundColor('#0F0C0A')
+  }
+
+  // ---------- 模拟舞台 ----------
+
+  @Builder SimStage(compact: boolean) {
+    Stack({ alignContent: Alignment.TopStart }) {
+      Stack()
+        .width(120)
+        .height(120)
+        .borderRadius(999)
+        .backgroundColor('#38FFFFFF')
+        .align(Alignment.BottomStart)
+        .offset({ x: -28, y: 36 })
+      Stack()
+        .width(92)
+        .height(92)
+        .borderRadius(999)
+        .backgroundColor('#2EFFFFFF')
+        .align(Alignment.TopEnd)
+        .offset({ x: 22, y: -18 })
+      if (this.playing) {
+        Text('✨')
+          .fontSize(26)
+          .opacity(0.65)
+          .margin({ left: 26, top: 22 })
+        Text('⭐')
+          .fontSize(24)
+          .opacity(0.65)
+          .align(Alignment.BottomEnd)
+          .margin({ right: 28, bottom: 26 })
+        Text('☁️')
+          .fontSize(22)
+          .opacity(0.6)
+          .align(Alignment.TopEnd)
+          .margin({ right: 64, top: 26 })
+      }
+      Text(this.stageEmoji())
+        .fontSize(96)
+        .opacity(this.playing ? 1 : 0.55)
+        .align(Alignment.Center)
+    }
+    .width('100%')
+    .height('100%')
+    .linearGradient({ angle: 90, colors: [[this.stageFrom(), 0.0], [this.stageTo(), 1.0]] })
+    .onClick(() => {
+      this.toggleControls();
+    })
+  }
+
+  private embedPoster(): string {
+    const epCover: string = this.episode.cover ?? '';
+    const colCover: string = this.collection.cover ?? '';
+    const chain: string[] = [];
+    if (epCover.length > 0) {
+      chain.push(epCover);
+    }
+    if (colCover.length > 0 && colCover !== epCover) {
+      chain.push(colCover);
+    }
+    const raw: string = chain[this.embedPosterStage] ?? '';
+    if (raw.length === 0) {
+      return '';
+    }
+    if (raw.startsWith('http://') || raw.startsWith('https://')) {
+      return raw;
+    }
+    return this.serverBase.replace(/\/+$/, '') + (raw.startsWith('/') ? raw : '/' + raw);
+  }
+
+  // ---------- 内嵌舞台 ----------
+
+  @Builder EmbedStage(compact: boolean) {
+    Stack({ alignContent: Alignment.Center }) {
+      if (this.playing && this.gate === 'allow') {
+        Web({
+          src: this.embedUrl(),
+          controller: this.webController
+        })
+          .javaScriptAccess(true)
+          .domStorageAccess(true)
+          .fileAccess(false)
+          .zoomAccess(false)
+          .geolocationAccess(false)
+          .allowWindowOpenMethod(false)
+          .onControllerAttached(() => {
+            this.webController.setCustomUserAgent(EMBED_DESKTOP_UA);
+          })
+          .onLoadIntercept((event: OnLoadInterceptEvent) => {
+            return !this.sameSite(this.embedUrl(), event.data.getRequestUrl());
+          })
+          .width('100%')
+          .height('100%')
+
+        // 上下渐变遮罩覆盖平台标题与底栏（与 Web strictMask 一致）
+        Stack()
+          .width('100%')
+          .height(44)
+          .align(Alignment.Top)
+          .linearGradient({ angle: 180, colors: [['#E6000000', 1], ['#00000000', 0]] })
+        Stack()
+          .width('100%')
+          .height(56)
+          .align(Alignment.Bottom)
+          .linearGradient({ angle: 180, colors: [['#00000000', 0], ['#E6000000', 1]] })
+
+        // 透明点击层：禁止操作平台 UI，点击画面仅切换暂停/继续
+        Stack()
+          .width('100%')
+          .height('100%')
+          .onClick(() => {
+            this.toggle();
+          })
+      } else {
+        if (this.embedPoster().length > 0) {
+          Image(this.embedPoster())
+            .width('100%')
+            .height('100%')
+            .objectFit(ImageFit.Cover)
+            .onError(() => {
+              this.embedPosterStage += 1;
+            })
+        } else {
+          Stack()
+            .width('100%')
+            .height('100%')
+            .linearGradient({ angle: 90, colors: [[this.stageFrom(), 0.0], [this.stageTo(), 1.0]] })
+          Text(this.stageEmoji())
+            .fontSize(72)
+            .fontColor('#FFFFFF')
+        }
+        Column() {
+          Row() {
+            Text('▶')
+              .fontSize(20)
+              .fontWeight(FontWeight.Bold)
+              .fontColor('#FFFFFF')
+          }
+          .width(48)
+          .height(48)
+          .justifyContent(FlexAlign.Center)
+          .backgroundColor('#73000000')
+          .borderRadius(24)
+        }
+        .width('100%')
+        .height('100%')
+        .justifyContent(FlexAlign.Center)
+        .backgroundColor('#40000000')
+        .onClick(() => {
+          this.toggle();
+        })
+      }
+    }
+    .width('100%')
+    .height('100%')
+  }
+
+  // ---------- 真实视频 ----------
+
+  @Builder RealStage(compact: boolean) {
+    Stack({ alignContent: Alignment.Center }) {
+      Video({
+        src: this.videoSrc,
+        currentProgressRate: this.speed,
+        controller: this.videoController
+      })
+        .width('100%')
+        .height('100%')
+        .autoPlay(true)
+        .controls(false)
+        .loop(false)
+        .objectFit(ImageFit.Contain)
+        .onPrepared((event?: PreparedTimeEvent) => {
+          this.mediaReady = true;
+          this.buffering = false;
+          if (event !== undefined && event.duration > 0) {
+            this.mediaDurationSec = event.duration / 1000;
+          }
+          // 元数据就绪后跳到本机上次观看位置（仅一次）
+          if (!this.resumed) {
+            this.resumed = true;
+            if (this.pendingResumeSec > 0 && this.durationSec() > 0) {
+              const targetMs: number = Math.round(
+                Math.min(this.pendingResumeSec, Math.max(0, this.durationSec() - 2)) * 1000
+              );
+              if (targetMs > 0) {
+                this.videoController.setCurrentTime(targetMs, SeekMode.Accurate);
+                this.progressSec = targetMs / 1000;
+                this.lastPos = targetMs / 1000;
+                this.showResumeHint('已从上次位置 ' + fmtClock(this.pendingResumeSec) + ' 继续');
+              }
+            }
+          }
+        })
+        .onSeeking(() => {
+          this.seeking = true;
+          this.buffering = true;
+        })
+        .onSeeked(() => {
+          this.seeking = false;
+          this.buffering = false;
+          this.lastPos = this.progressSec;
+          this.saveProgress(false);
+        })
+        .onUpdate((event?: VideoTimeEvent) => {
+          if (event !== undefined && !this.seeking) {
+            this.progressSec = event.time;
+            this.buffering = false;
+          }
+        })
+        .onFinish(() => {
+          this.buffering = false;
+          this.finish('done');
+        })
+        .onError(() => {
+          this.buffering = false;
+          this.handleVideoError();
+        })
+        .onClick(() => {
+          this.toggleControls();
+        })
+    }
+    .width('100%')
+    .height('100%')
+    .backgroundColor('#000000')
+  }
+
+  @Builder StageSurface(compact: boolean) {
+    Stack({ alignContent: Alignment.Center }) {
+      if (this.gate === 'allow') {
+        if (this.isEmbed()) {
+          this.EmbedStage(compact)
+        } else if (this.isReal()) {
+          this.RealStage(compact)
+        } else {
+          this.SimStage(compact)
+        }
+        // 反馈层：失败 / 加载中 / 缓冲 / 暂停
+        if (this.isReal() && this.mediaError.length > 0) {
+          this.FeedbackError(compact)
+        } else if (this.isReal() && this.mediaError.length === 0 && !this.mediaReady && this.playing) {
+          this.FeedbackLoading(compact)
+        } else if (this.isReal() && this.mediaError.length === 0 && this.mediaReady && this.buffering &&
+          this.playing) {
+          this.FeedbackBuffer(compact)
+        }
+        if (this.mediaError.length === 0 && !this.playing) {
+          this.PausedBadge(compact)
+        }
+      }
+      if (this.gate === 'checking') {
+        this.GateChecking(compact)
+      } else if (this.gate === 'blocked') {
+        this.GateBlocked(compact)
+      }
+    }
+    .width('100%')
+    .height('100%')
+  }
+
+  // ---------- 顶部控制层 ----------
+
   private remainLabel(): string {
     const r: number = this.dailyLimitSec - this.localDailyUsed;
-    if (this.dailyLimitSec > 0 && r <= 0) {
-      return '今日时间用完';
+    if (this.settings.dailyLocked === true || (this.dailyLimitSec > 0 && r <= 0)) {
+      return '今日时间已用完';
     }
     const mins: number = r > 0 ? Math.ceil(r / 60) : 0;
     return '今日还剩 ' + Math.max(1, mins).toString() + ' 分钟';
   }
 
-  @Builder
-  TopBar() {
+  @Builder TopBar(compact: boolean) {
     Row() {
-      Row() {
-        Image($r('app.media.player_ic_back')).width(19).height(19)
+      Stack({ alignContent: Alignment.Center }) {
+        KpIcon({ kind: 'back', iconColor: '#FFFFFF', iconSize: compact ? 22 : 32 })
       }
-      .width(44).height(44).justifyContent(FlexAlign.Center)
-      .backgroundColor('#2BFFFFFF').borderRadius(22)
+      .width(compact ? 44 : 66)
+      .height(compact ? 44 : 66)
+      .borderRadius(999)
+      .backgroundColor('#24FFFFFF')
+      .border({ width: 1, color: '#33FFFFFF' })
       .onClick(() => {
         this.onBack();
       })
 
       Column() {
         Text(this.collection.title)
-          .fontSize(11.5).fontWeight(600).fontColor('#B3FFFFFF')
-          .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+          .fontSize(compact ? 11.5 : 17)
+          .fontWeight(700)
+          .fontColor('#B8FFFFFF')
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
         Text('第 ' + this.episode.no.toString() + ' 集 · ' + this.episode.title)
-          .fontSize(15).fontWeight(FontWeight.Bold).fontColor(Color.White)
-          .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
-          .margin({ top: 1 })
+          .fontSize(compact ? 15 : 25)
+          .fontWeight(900)
+          .fontColor('#FFFFFF')
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+          .margin({ top: compact ? 2 : 4 })
       }
-      .alignItems(HorizontalAlign.Start).layoutWeight(1).margin({ left: 10, right: 8 })
+      .alignItems(compact ? HorizontalAlign.Start : HorizontalAlign.Center)
+      .layoutWeight(1)
+      .padding({ top: compact ? 2 : 4, left: compact ? 10 : 0 })
 
-      Text(this.remainLabel())
-        .fontSize(11).fontWeight(FontWeight.Bold).fontColor(Color.White)
-        .maxLines(1).padding({ left: 11, right: 11, top: 7, bottom: 7 })
-        .backgroundColor('#73000000').borderRadius(999)
+      Row() {
+        Text(this.remainLabel())
+          .fontSize(compact ? 11 : 17)
+          .fontWeight(800)
+          .fontColor('#FFF4E2')
+          .maxLines(1)
+      }
+      .height(compact ? 30 : 46)
+      .padding({ left: compact ? 10 : 18, right: compact ? 10 : 18 })
+      .borderRadius(999)
+      .backgroundColor('#7A18110C')
+      .border({ width: 1, color: '#2EFFFFFF' })
+      .margin({ left: compact ? 8 : 16, top: compact ? 4 : 8 })
+      .justifyContent(FlexAlign.Center)
+      .alignItems(VerticalAlign.Center)
     }
-    .width('100%').padding({ left: 14, right: 14, top: 10, bottom: 10 })
-    .linearGradient({ angle: 180, colors: [['#CC0B0F14', 1], ['#00000000', 0]] })
-    .alignItems(VerticalAlign.Center)
+    .width('100%')
+    .padding(compact
+      ? { left: 12, right: 12, top: 12, bottom: 10 }
+      : { left: 34, right: 34, top: 26, bottom: 0 })
+    .alignItems(VerticalAlign.Top)
+    .linearGradient({ angle: 180, colors: [['#B80A0806', 0.0], ['#000A0806', 1.0]] })
   }
 
-  @Builder
-  Controls() {
+  // ---------- 底部控制层 ----------
+
+  private barW(compact: boolean): number {
+    return compact ? this.winWidth - 32 : 1116;
+  }
+
+  private knobX(compact: boolean): number {
+    const knob: number = compact ? 18 : 24;
+    const total: number = this.durationSec();
+    let pct: number = total > 0 ? this.progressSec / total : 0;
+    if (pct < 0) {
+      pct = 0;
+    }
+    if (pct > 1) {
+      pct = 1;
+    }
+    const x: number = (this.barW(compact) - knob) * pct;
+    return x < 0 ? 0 : x;
+  }
+
+  private fillWidth(): string {
+    const p: number = this.progressPct();
+    const v: number = p < 0.5 ? 0.5 : p;
+    return v.toString() + '%';
+  }
+
+  private mainIcon(): string {
+    if (this.isReal() && this.mediaError.length > 0) {
+      return 'retry';
+    }
+    return this.playing ? 'pause' : 'play';
+  }
+
+  @Builder Controls(compact: boolean) {
     Column() {
-      // 宝宝只看到：上一集 · 播放/暂停（最大）· 下一集
+      // 上一集 · 播放/暂停（最大）· 下一集
       Row() {
-        if (this.prevEpisode() !== null) {
-          Row() {
-            Image($r('app.media.player_ic_prev')).width(24).height(24)
-          }
-          .width(56).height(56).justifyContent(FlexAlign.Center)
-          .backgroundColor('#26FFFFFF').borderRadius(28)
-          .onClick(() => {
+        Stack({ alignContent: Alignment.Center }) {
+          KpIcon({ kind: 'prev', iconColor: '#FFFFFF', iconSize: compact ? 22 : 32 })
+        }
+        .width(compact ? 48 : 76)
+        .height(compact ? 48 : 76)
+        .borderRadius(999)
+        .backgroundColor('#24FFFFFF')
+        .border({ width: 1, color: '#33FFFFFF' })
+        .opacity(this.prevEpisode() !== null ? 1 : 0.32)
+        .onClick(() => {
+          const p: EpisodeItem | null = this.prevEpisode();
+          if (p !== null) {
             this.showControls();
-            const p: EpisodeItem = this.prevEpisode() as EpisodeItem;
             this.switchToEpisode(p.id);
-          })
-          Row() {
           }
-          .width(24)
-        }
+        })
 
-        Column() {
-          Row() {
-            Image(this.isReal() && this.mediaError.length > 0
-              ? $r('app.media.player_ic_retry')
-              : (this.playing ? $r('app.media.player_ic_pause') : $r('app.media.player_ic_play')))
-              .width(34).height(34)
+        Stack({ alignContent: Alignment.Center }) {
+          Stack({ alignContent: Alignment.Center }) {
+            KpIcon({
+              kind: this.mainIcon(),
+              iconColor: '#42200F',
+              iconSize: compact ? 28 : 40
+            })
           }
-          .width('100%').height('100%').justifyContent(FlexAlign.Center).alignItems(VerticalAlign.Center)
-          .linearGradient({ angle: 180, colors: [['#FFB184', 0.0], ['#FF9166', 1.0]] })
-          .borderRadius(28)
-          .onClick(() => {
-            this.showControls();
-            this.toggle();
-          })
+          .offset({ x: this.mainIcon() === 'play' ? (compact ? 2 : 3) : 0, y: 0 })
         }
-        .width(78).height(78).margin({ bottom: 6 })
-        .borderRadius(28).backgroundColor('#D66642')
-        .alignItems(HorizontalAlign.Center)
+        .width(compact ? 64 : 92)
+        .height(compact ? 64 : 92)
+        .borderRadius(999)
+        .linearGradient({ angle: 180, colors: [['#FFB184', 0.0], ['#FF8C60', 1.0]] })
+        .shadow({
+          radius: compact ? 12 : 16,
+          color: '#FFD66642',
+          offsetX: 0,
+          offsetY: compact ? 6 : 8
+        })
+        .margin({ left: compact ? 24 : 38, right: compact ? 24 : 38 })
+        .onClick(() => {
+          this.showControls();
+          this.toggle();
+        })
 
-        if (this.nextEpisode() !== null) {
-          Row() {
-          }
-          .width(24)
-          Row() {
-            Image($r('app.media.player_ic_next')).width(24).height(24)
-          }
-          .width(56).height(56).justifyContent(FlexAlign.Center)
-          .backgroundColor('#26FFFFFF').borderRadius(28)
-          .onClick(() => {
+        Stack({ alignContent: Alignment.Center }) {
+          KpIcon({ kind: 'next', iconColor: '#FFFFFF', iconSize: compact ? 22 : 32 })
+        }
+        .width(compact ? 48 : 76)
+        .height(compact ? 48 : 76)
+        .borderRadius(999)
+        .backgroundColor('#24FFFFFF')
+        .border({ width: 1, color: '#33FFFFFF' })
+        .opacity(this.nextEpisode() !== null ? 1 : 0.32)
+        .onClick(() => {
+          const n: EpisodeItem | null = this.nextEpisode();
+          if (n !== null) {
             this.showControls();
-            const n: EpisodeItem = this.nextEpisode() as EpisodeItem;
             this.switchToEpisode(n.id);
-          })
-        }
+          }
+        })
       }
-      .width('100%').justifyContent(FlexAlign.Center).alignItems(VerticalAlign.Center)
+      .width('100%')
+      .justifyContent(FlexAlign.Center)
+      .alignItems(VerticalAlign.Center)
 
       // 进度条：纯展示，不可拖动
       Stack({ alignContent: Alignment.Start }) {
-        Row() {
-        }
-        .width('100%').height(6).borderRadius(3).backgroundColor('#42FFFFFF')
-        Row() {
-        }
-        .width(this.progressPct().toString() + '%').height(6).borderRadius(3)
-        .backgroundColor('#FF9166')
+        Stack()
+          .width('100%')
+          .height(compact ? 7 : 10)
+          .borderRadius(99)
+          .backgroundColor('#3DFFFFFF')
+          .align(Alignment.Start)
+        Stack()
+          .width(this.fillWidth())
+          .height(compact ? 7 : 10)
+          .borderRadius(99)
+          .linearGradient({ angle: 90, colors: [['#FFD47E', 0.0], ['#FF9366', 1.0]] })
+          .align(Alignment.Start)
+        Stack()
+          .width(compact ? 18 : 24)
+          .height(compact ? 18 : 24)
+          .borderRadius(999)
+          .backgroundColor('#FFF9EF')
+          .shadow({ radius: 10, color: '#59000000', offsetX: 0, offsetY: 3 })
+          .align(Alignment.Start)
+          .offset({ x: this.knobX(compact), y: 0 })
       }
-      .width('100%').height(6).margin({ top: 16 })
+      .width('100%')
+      .height(compact ? 24 : 28)
+      .margin({ top: compact ? 10 : 16 })
 
       Row() {
-        Text(fmtClock(this.progressSec)).fontSize(12).fontWeight(FontWeight.Bold).fontColor('#C7FFFFFF')
+        Text(fmtClock(Math.round(this.progressSec)))
+          .fontSize(compact ? 12 : 17)
+          .fontWeight(800)
+          .fontColor('#C7FFFFFF')
         Blank()
-        Text(fmtClock(this.durationSec())).fontSize(12).fontWeight(FontWeight.Bold).fontColor('#C7FFFFFF')
+        Text(fmtClock(Math.round(this.durationSec())))
+          .fontSize(compact ? 12 : 17)
+          .fontWeight(800)
+          .fontColor('#C7FFFFFF')
       }
-      .width('100%').margin({ top: 7 })
+      .width('100%')
+      .margin({ top: 2 })
 
       // 选故事胶囊
       Row() {
-        Image($r('app.media.player_ic_episodes')).width(18).height(18)
-        Text('选故事').fontSize(15).fontWeight(FontWeight.Bold).fontColor(Color.White).margin({ left: 8 })
+        KpIcon({ kind: 'episodes', iconColor: '#FFF9EF', iconSize: compact ? 18 : 24 })
+        Text('选故事')
+          .fontSize(compact ? 14 : 20)
+          .fontWeight(900)
+          .fontColor('#FFF9EF')
+          .margin({ left: compact ? 7 : 10 })
       }
-      .height(48).padding({ left: 22, right: 22 }).justifyContent(FlexAlign.Center)
-      .backgroundColor('#1FFFFFFF').borderRadius(999)
-      .border({ width: 1, color: '#4DFFFFFF' })
-      .margin({ top: 12 })
+      .height(compact ? 42 : 56)
+      .padding({ left: compact ? 20 : 30, right: compact ? 20 : 30 })
+      .justifyContent(FlexAlign.Center)
+      .alignItems(VerticalAlign.Center)
+      .borderRadius(999)
+      .backgroundColor('#1FFFFFFF')
+      .border({ width: 1, color: '#3DFFFFFF' })
+      .margin({ top: compact ? 8 : 12 })
       .onClick(() => {
         this.showControls();
         this.showEpisodes = true;
       })
     }
     .width('100%')
-    .linearGradient({ angle: 180, colors: [['#00000000', 0], ['#E6000000', 1]] })
-    .padding({ left: 22, right: 22, top: 54, bottom: 20 })
+    .padding(compact
+      ? { left: 16, right: 16, top: 46, bottom: 16 }
+      : { left: 210, right: 210, top: 70, bottom: 24 })
     .alignItems(HorizontalAlign.Center)
+    .linearGradient({
+      angle: 180,
+      colors: [['#00090705', 0.0], ['#B8090705', 0.5], ['#ED090705', 1.0]]
+    })
+  }
+
+  // ---------- 整页 ----------
+
+  @Builder PlayerBody(compact: boolean) {
+    Stack({ alignContent: Alignment.Center }) {
+      Stack()
+        .width('100%')
+        .height('100%')
+        .backgroundColor('#0F0C0A')
+      if (this.coverUrl().length > 0) {
+        Stack() {
+          KpCover({
+            serverBase: this.serverBase,
+            cover: this.coverUrl(),
+            artKey: this.fallbackArt(),
+            radius: 0
+          })
+        }
+        .width('100%')
+        .height('100%')
+        .opacity(0.22)
+      }
+      Stack()
+        .width('100%')
+        .height('100%')
+        .linearGradient({
+          angle: 180,
+          colors: [
+            ['#990F0C0A', 0.0],
+            ['#220F0C0A', 0.33],
+            ['#660F0C0A', 0.66],
+            ['#D90F0C0A', 1.0]
+          ]
+        })
+
+      if (compact) {
+        Stack() {
+          this.StageSurface(true)
+        }
+        .width('100%')
+        .height('100%')
+      } else {
+        Stack() {
+          this.StageSurface(false)
+        }
+        .width(1240)
+        .height(698)
+        .borderRadius(34)
+        .clip(true)
+        .backgroundColor('#191411')
+        .border({ width: 1, color: '#14FFFFFF' })
+        .shadow({ radius: 26, color: '#8C000000', offsetX: 0, offsetY: 10 })
+        .offset({ x: 0, y: -12 })
+      }
+
+      if (this.controlsVisible) {
+        Stack() {
+          this.TopBar(compact)
+        }
+        .width('100%')
+        .align(Alignment.Top)
+
+        Stack() {
+          this.Controls(compact)
+        }
+        .width('100%')
+        .align(Alignment.Bottom)
+      } else {
+        Row() {
+          Text('轻点画面显示控制栏')
+            .fontSize(compact ? 11.5 : 15)
+            .fontWeight(700)
+            .fontColor('#9EFFFFFF')
+            .textAlign(TextAlign.Center)
+        }
+        .width('100%')
+        .justifyContent(FlexAlign.Center)
+        .align(Alignment.Bottom)
+        .margin({ bottom: compact ? 10 : 22 })
+      }
+
+      if (this.resumeHint.length > 0) {
+        Row() {
+          Text(this.resumeHint)
+            .fontSize(compact ? 12.5 : 19)
+            .fontWeight(800)
+            .fontColor('#FFF9EF')
+            .maxLines(1)
+        }
+        .height(compact ? 36 : 52)
+        .padding({ left: compact ? 14 : 24, right: compact ? 14 : 24 })
+        .justifyContent(FlexAlign.Center)
+        .alignItems(VerticalAlign.Center)
+        .borderRadius(999)
+        .backgroundColor('#C7140E0A')
+        .align(Alignment.Top)
+        .margin({ top: compact ? 64 : 26 })
+      }
+
+      if (this.showEpisodes) {
+        PlayerEpisodeSheet({
+          compact: compact,
+          serverBase: this.serverBase,
+          collection: this.collection,
+          episodes: this.collectionEpisodes(),
+          currentEpisodeId: this.episode.id,
+          initialRange: this.initialSheetRange(),
+          mode: 'player',
+          onClose: () => {
+            this.showEpisodes = false;
+            this.showControls();
+          },
+          onPick: (ep: EpisodeItem): void => {
+            this.showEpisodes = false;
+            this.switchToEpisode(ep.id);
+          }
+        })
+      }
+    }
+    .width('100%')
+    .height('100%')
+    .backgroundColor('#0F0C0A')
   }
 
   build() {
-    Stack() {
-      if (this.episode.id.length === 0) {
-        Column() {
-          KidState({
-            art: 'moon',
-            title: '找不到这一集',
-            desc: '可能已被删除或链接有误，回去挑别的故事吧。',
-            actionLabel: '返回',
-            onAction: (): void => {
-              this.onBack();
-            }
-          })
+    if (this.episode.id.length === 0 || this.gate === 'failed' || this.gate === 'invisible') {
+      KpRoot() {
+        if (this.isCompact()) {
+          this.SubBody(true)
+        } else {
+          this.SubBody(false)
         }
-        .width('100%').height('100%').justifyContent(FlexAlign.Center)
-        .alignItems(HorizontalAlign.Center)
-        .linearGradient({ angle: 180, colors: [['#B8E7FC', 0.0], ['#DDF4FF', 0.34], ['#FFF4E2', 1.0]] })
-      } else {
-        Stack() {
-          Column() {
-            this.Stage()
-          }
-          .width('100%').height('100%')
-
-          // 顶部与底部渐变悬浮控制层，3 秒后自动隐藏，轻点画面唤出；方向随手持方向自动感知
-          if (this.controlsVisible) {
-            Column() {
-              this.TopBar()
-            }
-            .align(Alignment.Top).width('100%')
-
-            Column() {
-              this.Controls()
-            }
-            .align(Alignment.Bottom).width('100%')
-          }
-
-          if (this.resumeHint.length > 0) {
-            Text(this.resumeHint)
-              .fontSize(15).fontWeight(600).fontColor(Color.White)
-              .textAlign(TextAlign.Center).lineHeight(22)
-              .backgroundColor('#E65B3720').borderRadius(999)
-              .padding({ left: 20, right: 20, top: 12, bottom: 12 })
-          }
-          if (this.showEpisodes) {
-            VEpisodeSheet({
-              serverBase: this.serverBase,
-              collection: this.collection,
-              allEpisodes: this.allEpisodes,
-              settings: this.settings,
-              currentEpisodeId: this.episode.id,
-              initialRange: this.initialSheetRange(),
-              onRangeChange: (idx: number): void => {
-              },
-              onClose: (): void => {
-                this.showEpisodes = false;
-                this.showControls();
-              },
-              onPick: (ep: EpisodeItem): void => {
-                this.showEpisodes = false;
-                this.switchToEpisode(ep.id);
-              }
-            })
-          }
+      }
+    } else {
+      KpRoot() {
+        if (this.isCompact()) {
+          this.PlayerBody(true)
+        } else {
+          this.PlayerBody(false)
         }
-        .width('100%').height('100%')
       }
     }
-    .width('100%').height('100%').backgroundColor(COLOR_DARK_STAGE)
+  }
+}
+
+// ============================================================
+// 播放器选集抽屉（对齐 Web components/kid-proto/ui.tsx EpisodeSheet
+// 与 Android ui/KidEpisodeSheet.kt）：拖动条 +「挑一个小故事 / 共 N 集」+
+// 全集/区间 Tab + 分集卡网格（宽屏 4 列 / 手机 1 列）+「关　闭」。
+// ============================================================
+
+@Component
+struct PlayerEpisodeSheet {
+  @StorageProp('winHeight') winHeight: number = 640;
+  @Prop compact: boolean = false;
+  @Prop serverBase: string = '';
+  @Prop collection: CollectionItem = {
+    id: '', title: '', desc: '', cat: [], zones: [], minAge: 0, maxAge: 0, pace: '慢',
+    orientation: 'landscape', cover: '', emoji: '🎬', from: '#FFEFB9', to: '#F6CFBB', source: '', playable: false
+  };
+  @Prop episodes: EpisodeItem[] = [];
+  @Prop currentEpisodeId: string = '';
+  @Prop initialRange: number = 0;
+  @Prop mode: string = 'player';
+  @Prop progressRevision: number = 0;
+  @State tab: number = 0;
+  onClose: () => void = () => {};
+  onPick: (ep: EpisodeItem) => void = () => {};
+
+  aboutToAppear(): void {
+    const rs: EpisodeRange<EpisodeItem>[] = this.ranges();
+    let init: number = 0;
+    if (this.initialRange > 0) {
+      init = this.initialRange;
+    } else if (this.currentEpisodeId.length > 0) {
+      for (let i: number = 0; i < this.episodes.length; i++) {
+        if (this.episodes[i].id === this.currentEpisodeId) {
+          const idx: number = episodeRangeIndex(rs, this.episodes[i].no);
+          init = idx >= 0 ? idx + 1 : 0;
+          break;
+        }
+      }
+    }
+    if (init < 0) {
+      init = 0;
+    }
+    if (init > rs.length) {
+      init = rs.length;
+    }
+    this.tab = init;
+  }
+
+  private ranges(): EpisodeRange<EpisodeItem>[] {
+    return episodeRanges<EpisodeItem>(this.episodes, (e: EpisodeItem) => e.no);
+  }
+
+  private tabLabels(): string[] {
+    const rs: EpisodeRange<EpisodeItem>[] = this.ranges();
+    const out: string[] = ['全部'];
+    for (let i: number = 0; i < rs.length; i++) {
+      out.push(rs[i].label);
+    }
+    return out;
+  }
+
+  private listEps(): EpisodeItem[] {
+    if (this.tab === 0) {
+      return this.episodes;
+    }
+    const rs: EpisodeRange<EpisodeItem>[] = this.ranges();
+    if (this.tab - 1 < rs.length && this.tab - 1 >= 0) {
+      return rs[this.tab - 1].items;
+    }
+    return this.episodes;
+  }
+
+  private rows(): EpisodeItem[][] {
+    const src: EpisodeItem[] = this.listEps();
+    const size: number = this.compact ? 1 : 4;
+    const out: EpisodeItem[][] = [];
+    for (let i: number = 0; i < src.length; i += size) {
+      const row: EpisodeItem[] = [];
+      for (let j: number = i; j < i + size && j < src.length; j++) {
+        row.push(src[j]);
+      }
+      out.push(row);
+    }
+    return out;
+  }
+
+  private fillers(n: number): number[] {
+    const out: number[] = [];
+    for (let i: number = n; i < 4; i++) {
+      out.push(i);
+    }
+    return out;
+  }
+
+  private metaArt(): string {
+    return kidCatOfCollection(this.collection.cat).art;
+  }
+
+  private epCover(ep: EpisodeItem): string {
+    const c: string = ep.cover ?? '';
+    return c.length > 0 ? c : this.collection.cover;
+  }
+
+  private flagOf(ep: EpisodeItem): string {
+    const cur: boolean = this.currentEpisodeId === ep.id;
+    if (cur) {
+      return this.mode === 'player' ? '正在看' : '上次看到';
+    }
+    const p = getWatchProgress(ep.id);
+    if (isProgressCompleted(p)) {
+      return '已看完';
+    }
+    if (p !== null && p.posSec >= RESUME_MIN_SEC) {
+      const dur: number = p.durationSec > 0 ? p.durationSec : ep.duration;
+      if (dur > 0) {
+        let pct: number = Math.round(p.posSec * 100 / dur);
+        if (pct < 1) {
+          pct = 1;
+        }
+        if (pct > 99) {
+          pct = 99;
+        }
+        return '看到 ' + pct.toString() + '%';
+      }
+    }
+    return '';
+  }
+
+  private panelH(): number {
+    if (!this.compact) {
+      return 820;
+    }
+    const h: number = this.winHeight * 0.78;
+    return h > 660 ? 660 : h;
+  }
+
+  @Builder TabPill(label: string, i: number, compact: boolean) {
+    Row() {
+      Text(label)
+        .fontSize(compact ? 13.5 : 20)
+        .fontWeight(900)
+        .fontColor(i === this.tab ? '#42210F' : KP_INK_SOFT)
+        .maxLines(1)
+    }
+    .height(compact ? 38 : 56)
+    .constraintSize({ minWidth: compact ? 62 : 92 })
+    .padding({ left: compact ? 13 : 22, right: compact ? 13 : 22 })
+    .justifyContent(FlexAlign.Center)
+    .alignItems(VerticalAlign.Center)
+    .borderRadius(compact ? 13 : 18)
+    .clip(true)
+    .linearGradient({
+      angle: 180,
+      colors: i === this.tab
+        ? [['#FFB688', 0.0], ['#FF9369', 1.0]]
+        : [['#FFFDF8', 0.0], ['#FFFDF8', 1.0]]
+    })
+    .shadow({
+      radius: compact ? 4 : 5,
+      color: i === this.tab ? '#38DA6C47' : '#1A785028',
+      offsetX: 0,
+      offsetY: compact ? 4 : 5
+    })
+    .onClick(() => {
+      this.tab = i;
+    })
+  }
+
+  @Builder EpItem(ep: EpisodeItem, compact: boolean) {
+    Row() {
+      Stack({ alignContent: Alignment.Center }) {
+        KpCover({
+          serverBase: this.serverBase,
+          cover: this.epCover(ep),
+          artKey: this.metaArt(),
+          radius: 0
+        })
+      }
+      .width(compact ? 70 : 92)
+      .height(compact ? 52 : 68)
+      .borderRadius(compact ? 12 : 16)
+      .clip(true)
+      .backgroundColor('#EEF6E7')
+
+      Column({ space: compact ? 2 : 5 }) {
+        Text(ep.title)
+          .fontSize(compact ? 13.5 : 18)
+          .fontWeight(900)
+          .fontColor(KP_INK_STRONG)
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+        Text('第 ' + ep.no.toString() + ' 集 · ' + kpFmtDur(ep.duration))
+          .fontSize(compact ? 11 : 14)
+          .fontWeight(700)
+          .fontColor(KP_INK_MUTED)
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+        if (this.flagOf(ep).length > 0) {
+          Row() {
+            Text(this.flagOf(ep))
+              .fontSize(compact ? 10 : 12)
+              .fontWeight(900)
+              .fontColor(this.currentEpisodeId === ep.id ? '#42210F' : '#46664B')
+              .maxLines(1)
+          }
+          .height(compact ? 18 : 24)
+          .padding({ left: compact ? 7 : 9, right: compact ? 7 : 9 })
+          .borderRadius(999)
+          .backgroundColor(this.currentEpisodeId === ep.id ? '#FF9166' : '#E8F2E2')
+          .justifyContent(FlexAlign.Center)
+          .alignItems(VerticalAlign.Center)
+        }
+      }
+      .alignItems(HorizontalAlign.Start)
+      .layoutWeight(1)
+      .margin({ left: compact ? 9 : 12 })
+    }
+    .width('100%')
+    .height(compact ? 66 : 88)
+    .padding(compact
+      ? { left: 7, right: 9, top: 7, bottom: 7 }
+      : { left: 9, right: 12, top: 9, bottom: 9 })
+    .borderRadius(compact ? 17 : 22)
+    .backgroundColor(this.currentEpisodeId === ep.id ? '#FFF1E4' : '#FFFDF8')
+    .border({
+      width: this.currentEpisodeId === ep.id ? (compact ? 2 : 3) : 0,
+      color: '#FFB283'
+    })
+    .alignItems(VerticalAlign.Center)
+    .onClick(() => {
+      this.onPick(ep);
+    })
+  }
+
+  build() {
+    Stack({ alignContent: Alignment.Bottom }) {
+      Stack()
+        .width('100%')
+        .height('100%')
+        .backgroundColor('#94261A10')
+        .onClick(() => {
+          this.onClose();
+        })
+
+      Column() {
+        // 拖动条
+        Stack()
+          .width(this.compact ? 42 : 64)
+          .height(this.compact ? 5 : 7)
+          .borderRadius(99)
+          .backgroundColor('#D8C7B0')
+
+        // 标题行
+        Row() {
+          Text('挑一个小故事')
+            .fontSize(this.compact ? 20 : 34)
+            .fontWeight(900)
+            .fontColor(KP_INK_STRONG)
+            .layoutWeight(1)
+          Text('共 ' + this.episodes.length.toString() + ' 集')
+            .fontSize(this.compact ? 12.5 : 19)
+            .fontWeight(800)
+            .fontColor(KP_INK_MUTED)
+        }
+        .width('100%')
+        .padding({
+          left: this.compact ? 2 : 4,
+          right: this.compact ? 2 : 4,
+          bottom: this.compact ? 10 : 12
+        })
+        .margin({ top: this.compact ? 9 : 12 })
+        .alignItems(VerticalAlign.Bottom)
+
+        // 分段 Tab
+        Scroll() {
+          Row({ space: this.compact ? 7 : 10 }) {
+            ForEach(this.tabLabels(), (label: string, i: number) => {
+              this.TabPill(label, i, this.compact)
+            }, (label: string, i: number) => i.toString() + label)
+          }
+          .padding({
+            left: this.compact ? 1 : 2,
+            right: this.compact ? 1 : 2,
+            bottom: this.compact ? 10 : 14
+          })
+        }
+        .width('100%')
+        .scrollable(ScrollDirection.Horizontal)
+        .scrollBar(BarState.Off)
+        .edgeEffect(EdgeEffect.None)
+
+        // 分集列表
+        Scroll() {
+          Column({ space: this.compact ? 8 : 12 }) {
+            ForEach(this.rows(), (row: EpisodeItem[], ri: number) => {
+              Row({ space: this.compact ? 8 : 12 }) {
+                ForEach(row, (ep: EpisodeItem) => {
+                  Stack() {
+                    this.EpItem(ep, this.compact)
+                  }
+                  .layoutWeight(1)
+                }, (ep: EpisodeItem) => ep.id)
+                if (!this.compact && row.length < 4) {
+                  ForEach(this.fillers(row.length), (f: number) => {
+                    Stack()
+                      .layoutWeight(1)
+                      .height(1)
+                  }, (f: number) => f.toString())
+                }
+              }
+              .width('100%')
+              .alignItems(VerticalAlign.Top)
+            }, (row: EpisodeItem[], ri: number) => ri.toString())
+          }
+          .width('100%')
+          .padding({
+            left: this.compact ? 1 : 2,
+            right: this.compact ? 1 : 2,
+            top: this.compact ? 1 : 2,
+            bottom: this.compact ? 8 : 12
+          })
+        }
+        .width('100%')
+        .layoutWeight(1)
+        .align(Alignment.Top)
+        .scrollBar(BarState.Off)
+        .edgeEffect(EdgeEffect.None)
+
+        // 关闭
+        Row() {
+          Text('关　闭')
+            .fontSize(this.compact ? 16 : 23)
+            .fontWeight(900)
+            .fontColor('#3F5F47')
+        }
+        .width('100%')
+        .height(this.compact ? 46 : 64)
+        .margin({ left: this.compact ? 2 : 4, right: this.compact ? 2 : 4, top: this.compact ? 8 : 12 })
+        .justifyContent(FlexAlign.Center)
+        .alignItems(VerticalAlign.Center)
+        .borderRadius(this.compact ? 16 : 22)
+        .linearGradient({ angle: 180, colors: [['#EAF3E4', 0.0], ['#DDECD4', 1.0]] })
+        .onClick(() => {
+          this.onClose();
+        })
+      }
+      .width('100%')
+      .height(this.panelH())
+      .padding({
+        left: this.compact ? 14 : 38,
+        right: this.compact ? 14 : 38,
+        top: this.compact ? 12 : 16,
+        bottom: this.compact ? 14 : 24
+      })
+      .borderRadius({ topLeft: this.compact ? 28 : 46, topRight: this.compact ? 28 : 46 })
+      .clip(true)
+      .linearGradient({ angle: 180, colors: [['#FFF9EF', 0.0], ['#FFF6E8', 1.0]] })
+    }
+    .width('100%')
+    .height('100%')
   }
 }

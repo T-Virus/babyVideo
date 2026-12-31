@@ -84,3 +84,27 @@ export const K3_CREAM_LINE: string = '#E7D6BE';
 export const K3_SUN: string = '#FFD54A';
 export const K3_EDGE_WARM: string = '#26825A2D';
 export const K3_EDGE_SOFT: string = '#1F8A6034';
+
+// ============================================================
+// 宝宝端原型主题（严格对齐 Web app/kid-proto.css、Android ui/KpUi.kt）
+// 天空蓝 + 奶油纸面 + 深棕墨色 + 暖阳黄 + 珊瑚橙，仅宝宝端页面使用
+// ============================================================
+export const KP_SKY_TOP: string = '#B8E7FC';
+export const KP_SKY_MID: string = '#DDF4FF';
+export const KP_SKY_LOW: string = '#FFF4E2';
+export const KP_PAPER: string = '#FFFCF5';
+export const KP_PAPER_WARM: string = '#FFF8EC';
+export const KP_CREAM: string = '#FFF9EE';
+export const KP_INK: string = '#5B3720';
+export const KP_INK_STRONG: string = '#472812';
+export const KP_INK_SOFT: string = '#7B5B45';
+export const KP_INK_MUTED: string = '#9A7E69';
+export const KP_SUN: string = '#FFD54A';
+export const KP_SUN_DEEP: string = '#F3B01F';
+export const KP_SUN_SOFT: string = '#FFF1B8';
+export const KP_CORAL: string = '#FF9166';
+export const KP_CORAL_DEEP: string = '#E96F49';
+export const KP_CORAL_SOFT: string = '#FFE0CF';
+export const KP_LEAF: string = '#7CC96A';
+export const KP_BLUE: string = '#8FD3FF';
+export const KP_BLUE_SOFT: string = '#DDF1FF';

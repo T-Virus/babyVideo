@@ -2,26 +2,30 @@ package com.babyvideo.app.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -33,21 +37,30 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.babyvideo.app.BabyViewModel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
- * 家长 PIN 数字键盘门禁（V3 原型主题）：
- * 6 位数字自动验证 · 可切换键盘输入 · 忘记密码用后台授权密钥重设 · 验证通过后进入家长中心（KidSettings）。
+ * 家长门禁（严格对齐 Web app/parent/page.tsx）：
+ * 无外框排版：天空渐变 + 云朵 + 右上太阳光晕；居中 PIN 区（锁图标 / 标题 / 说明 / 提示胶囊 /
+ * 6 位圆点 / 3×4 数字键盘或键盘输入 / 链接）；支持后台授权密钥重设与验证通过态。
  */
 @Composable
 fun ParentPinScreen(
@@ -60,6 +73,7 @@ fun ParentPinScreen(
     var pin by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var err by remember { mutableStateOf<String?>(null) }
+    var lockedLeft by remember { mutableStateOf(0) }
     var kbMode by remember { mutableStateOf(false) }
     var recoverMode by remember { mutableStateOf(false) }
     var adminKey by remember { mutableStateOf("") }
@@ -70,19 +84,24 @@ fun ParentPinScreen(
     LaunchedEffect(Unit) {
         vm.refreshParentGate()
         if (!vm.parentPinConfigured) {
-            // 尚未设置访问密码：交给家长设置页的首次设置流程
             onEnterSettings()
         } else {
             if (vm.hasParentToken) success = true
             checked = true
         }
     }
+    LaunchedEffect(lockedLeft) {
+        if (lockedLeft > 0) {
+            delay(1000)
+            lockedLeft = (lockedLeft - 1).coerceAtLeast(0)
+        }
+    }
 
     val verify: (String) -> Unit = { p ->
-        if (!busy) {
+        if (!busy && lockedLeft <= 0) {
             val v = p.trim()
-            if (v.length < 6) {
-                err = "访问密码至少 6 位"
+            if (v.isEmpty()) {
+                // 不处理
             } else {
                 busy = true
                 err = null
@@ -94,32 +113,30 @@ fun ParentPinScreen(
                         pin = ""
                     } else {
                         err = msg
+                        val m = Regex("(\\d+)\\s*秒").find(msg)
+                        if (m != null) lockedLeft = m.groupValues[1].toIntOrNull() ?: 0
                         pin = ""
                     }
                 }
             }
         }
     }
-
     val press: (String) -> Unit = { k ->
-        if (!busy) {
-            err = null
+        if (!busy && !success && lockedLeft <= 0) {
             if (k == "del") {
                 pin = pin.dropLast(1)
-            } else if (pin.length < 6) {
+            } else if (k != "blank" && pin.length < 6) {
                 val next = pin + k
                 pin = next
-                if (next.length == 6 && !kbMode) verify(next)
+                if (next.length == 6) verify(next)
             }
         }
     }
-
     val doRecover: () -> Unit = {
         if (!busy) {
             val np = newPin.trim()
             when {
-                adminKey.isBlank() -> err = "请输入后台授权密钥"
-                np.length < 6 -> err = "新访问密码至少 6 位"
+                np.length < 6 || np.length > 32 -> err = "新访问密码需为 6~32 位字符"
                 np != confirmPin.trim() -> err = "两次输入的新密码不一致"
                 else -> {
                     busy = true
@@ -142,302 +159,462 @@ fun ParentPinScreen(
         }
     }
 
-    KdSkyBackground {
-        Column(
-            Modifier
-                .widthIn(max = 520.dp)
-                .fillMaxSize()
-                .statusBarsPadding()
-                .navigationBarsPadding()
-                .padding(horizontal = 16.dp)
+    KpRoot { compact ->
+        Box(
+            Modifier.fillMaxSize().background(
+                Brush.verticalGradient(listOf(Color(0xFFB7E6FC), Color(0xFFDFF4FF), Color(0xFFFFF3DE)))
+            )
         ) {
-            Spacer(Modifier.height(8.dp))
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                KdBrand(onClick = onBack)
-                Spacer(Modifier.weight(1f))
-                KdRoundButton(onClick = onBack) {
-                    KdGlyphIcon(KdGlyph.ChevronLeft, color = KdInk, size = 20.dp)
+            // 太阳光晕 + 云朵（与 Web 一致：宽/紧凑同一组位置，超出部分由屏幕裁掉）
+            Box(
+                Modifier.align(Alignment.TopEnd).offset(x = 100.dp, y = (-190).dp)
+                    .size(560.dp)
+            ) {
+                KpSunGlow()
+            }
+            KpCloud(Modifier.offset(120.dp, 86.dp).graphicsLayer { alpha = 0.72f; scaleX = 0.9f; scaleY = 0.9f })
+            KpCloud(Modifier.offset(1240.dp, 120.dp).graphicsLayer { alpha = 0.6f; scaleX = 0.7f; scaleY = 0.7f })
+            KpCloud(Modifier.offset(200.dp, 760.dp).graphicsLayer { alpha = 0.5f; scaleX = 0.8f; scaleY = 0.8f })
+            // 返回圆钮
+            Box(
+                Modifier
+                    .then(if (compact) Modifier.statusBarsPadding().padding(start = 16.dp, top = 14.dp) else Modifier.offset(40.dp, 32.dp))
+            ) {
+                KpRoundButton(compact = compact, onClick = onBack) {
+                    KpIcon(KpIconKind.Back, KpInk, if (compact) 23.dp else 32.dp)
                 }
             }
-            Spacer(Modifier.height(10.dp))
-            Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
+
+            val cardMod: Modifier = if (compact) {
+                Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+                    .statusBarsPadding().navigationBarsPadding()
+                    .padding(start = 19.dp, end = 19.dp, top = 76.dp, bottom = 32.dp)
+            } else {
+                Modifier.align(Alignment.Center).fillMaxWidth().padding(start = 28.dp, end = 28.dp, top = 84.dp, bottom = 44.dp)
+            }
+            if (compact) {
                 Column(
-                    Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(30.dp))
-                        .background(Brush.verticalGradient(listOf(KdPaperTop, KdPaperBottom)))
-                        .padding(horizontal = 18.dp, vertical = 20.dp),
+                    cardMod,
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    when {
-                        !checked -> {
-                            CircularProgressIndicator(color = KdCoral, strokeWidth = 4.dp, modifier = Modifier.size(30.dp))
-                            Spacer(Modifier.height(12.dp))
-                            Text("正在确认家长验证…", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = KdInkSoft)
-                        }
-
-                        success -> {
-                            Box(
-                                Modifier
-                                    .size(72.dp)
-                                    .clip(CircleShape)
-                                    .background(Brush.verticalGradient(listOf(Color(0xFFFFE072), KdSunYellow))),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                KdGlyphIcon(KdGlyph.Check, color = KdInkStrong, size = 32.dp)
-                            }
-                            Spacer(Modifier.height(14.dp))
-                            Text("家长验证通过", fontSize = 21.sp, fontWeight = FontWeight.ExtraBold, color = KdInkStrong)
-                            Spacer(Modifier.height(6.dp))
-                            Text(
-                                "输入正确啦，可以进入家长中心查看与修改设置。",
-                                fontSize = 12.5.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = KdInkSoft,
-                                textAlign = TextAlign.Center,
-                                lineHeight = 19.sp,
-                            )
-                            Spacer(Modifier.height(18.dp))
-                            KdCtaButton(
-                                text = "进入家长中心",
-                                modifier = Modifier.fillMaxWidth(),
-                                height = 54.dp,
-                                showPlay = false,
-                                onClick = onEnterSettings,
-                            )
-                            Spacer(Modifier.height(12.dp))
-                            Text(
-                                "返回宝宝首页",
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = KdInkSoft,
-                                modifier = Modifier.clickable { onBack() }.padding(8.dp),
-                            )
-                        }
-
-                        recoverMode -> {
-                            PinLockBadge()
-                            Spacer(Modifier.height(10.dp))
-                            Text("用后台授权密钥重设", fontSize = 20.sp, fontWeight = FontWeight.ExtraBold, color = KdInkStrong)
-                            Spacer(Modifier.height(6.dp))
-                            Text(
-                                "忘记访问密码时，输入后台的授权密钥，就能重设一个新的访问密码。",
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = KdInkSoft,
-                                textAlign = TextAlign.Center,
-                                lineHeight = 18.sp,
-                            )
-                            Spacer(Modifier.height(14.dp))
-                            KdField(value = adminKey, onChange = { adminKey = it.take(200) }, placeholder = "后台授权密钥")
-                            Spacer(Modifier.height(8.dp))
-                            KdField(value = newPin, onChange = { newPin = it.take(32) }, placeholder = "新访问密码（6~32 位）")
-                            Spacer(Modifier.height(8.dp))
-                            KdField(
-                                value = confirmPin,
-                                onChange = { confirmPin = it.take(32) },
-                                placeholder = "再输入一次新密码",
-                                keyboardType = KeyboardType.Password,
-                            )
-                            PinError(err)
-                            Spacer(Modifier.height(14.dp))
-                            KdCtaButton(
-                                text = if (busy) "正在重设…" else "重设访问密码",
-                                modifier = Modifier.fillMaxWidth(),
-                                enabled = !busy,
-                                height = 54.dp,
-                                showPlay = false,
-                                onClick = doRecover,
-                            )
-                            Spacer(Modifier.height(10.dp))
-                            PinLink("返回输入访问密码") {
-                                recoverMode = false
-                                err = null
-                            }
-                        }
-
-                        else -> {
-                            PinLockBadge()
-                            Spacer(Modifier.height(10.dp))
-                            Text("请输入访问密码", fontSize = 21.sp, fontWeight = FontWeight.ExtraBold, color = KdInkStrong)
-                            Spacer(Modifier.height(6.dp))
-                            Text(
-                                "家长中心可以查看与修改宝宝的时间设置，输入 6 位访问密码解锁。",
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = KdInkSoft,
-                                textAlign = TextAlign.Center,
-                                lineHeight = 18.sp,
-                            )
-                            Spacer(Modifier.height(14.dp))
-                            if (!kbMode) {
-                                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                    for (i in 0 until 6) {
-                                        Box(
-                                            Modifier
-                                                .size(14.dp)
-                                                .clip(CircleShape)
-                                                .background(if (i < pin.length) KdCoral else Color(0xFFEFE0CC))
-                                        )
-                                    }
-                                }
-                            }
-                            PinError(err)
-                            if (busy) {
-                                Spacer(Modifier.height(6.dp))
-                                Text("正在验证…", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = KdInkMuted)
-                            }
-                            Spacer(Modifier.height(12.dp))
-                            if (kbMode) {
-                                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                    KdField(
-                                        value = pin,
-                                        onChange = { pin = it.take(32) },
-                                        placeholder = "输入访问密码",
-                                        modifier = Modifier.weight(1f),
-                                    )
-                                    Spacer(Modifier.width(8.dp))
-                                    KdClayBox(
-                                        modifier = Modifier.width(88.dp).height(52.dp),
-                                        shape = RoundedCornerShape(18.dp),
-                                        edge = KdCoralDeep,
-                                        edgeSize = 4.dp,
-                                        gradient = listOf(KdCoralLight, KdCoral),
-                                        onClick = { verify(pin) },
-                                    ) {
-                                        Text("解锁", fontSize = 15.sp, fontWeight = FontWeight.ExtraBold, color = KdOnCta)
-                                    }
-                                }
-                            } else {
-                                val rows = listOf(
-                                    listOf("1", "2", "3"),
-                                    listOf("4", "5", "6"),
-                                    listOf("7", "8", "9"),
-                                    listOf("blank", "0", "del"),
-                                )
-                                rows.forEach { row ->
-                                    Row(
-                                        Modifier.fillMaxWidth().padding(bottom = 8.dp),
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    ) {
-                                        row.forEach { key ->
-                                            when (key) {
-                                                "blank" -> Spacer(Modifier.weight(1f))
-                                                "del" -> KdClayBox(
-                                                    modifier = Modifier.weight(1f).height(54.dp),
-                                                    shape = RoundedCornerShape(18.dp),
-                                                    edge = KdEdgeSoft,
-                                                    edgeSize = 4.dp,
-                                                    gradient = listOf(Color(0xFFFFF9EC), Color(0xFFFFEED8)),
-                                                    onClick = { press("del") },
-                                                ) {
-                                                    KdGlyphIcon(KdGlyph.Backspace, color = KdInkSoft, size = 22.dp)
-                                                }
-
-                                                else -> KdClayBox(
-                                                    modifier = Modifier.weight(1f).height(54.dp),
-                                                    shape = RoundedCornerShape(18.dp),
-                                                    edge = KdEdgeSoft,
-                                                    edgeSize = 4.dp,
-                                                    gradient = listOf(Color(0xFFFFFEF9), Color(0xFFFFF2DD)),
-                                                    onClick = { press(key) },
-                                                ) {
-                                                    Text(key, fontSize = 21.sp, fontWeight = FontWeight.ExtraBold, color = KdInkStrong)
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                            Spacer(Modifier.height(6.dp))
-                            PinLink(if (kbMode) "用数字键盘输入" else "用键盘输入密码") {
-                                kbMode = !kbMode
-                                err = null
-                                pin = ""
-                            }
-                            Spacer(Modifier.height(2.dp))
-                            PinLink("忘记密码？用后台授权密钥重设") {
-                                recoverMode = true
-                                err = null
-                                pin = ""
-                            }
-                            Spacer(Modifier.height(2.dp))
-                            PinLink("返回儿童端", color = KdInkSoft) { onBack() }
-                        }
+                    PinCardBody(
+                        compact = true, checked = checked, success = success, recoverMode = recoverMode,
+                        kbMode = kbMode, pin = pin, busy = busy, err = err, lockedLeft = lockedLeft,
+                        adminKey = adminKey, newPin = newPin, confirmPin = confirmPin,
+                        onPinChange = { pin = it }, onAdminKey = { adminKey = it.take(200) },
+                        onNewPin = { newPin = it.take(32) }, onConfirmPin = { confirmPin = it.take(32) },
+                        onPress = press, onVerify = { verify(pin) }, onRecover = doRecover,
+                        onToggleKb = { kbMode = !kbMode; err = null; pin = "" },
+                        onRecoverMode = { recoverMode = true; err = null; pin = "" },
+                        onBackToPad = { recoverMode = false; err = null },
+                        onBack = onBack, onEnterSettings = onEnterSettings,
+                    )
+                }
+            } else {
+                Box(
+                    Modifier.fillMaxSize().padding(start = 28.dp, end = 28.dp, top = 84.dp, bottom = 44.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Column(
+                        Modifier.widthIn(max = 560.dp).fillMaxWidth().verticalScroll(rememberScrollState()),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        PinCardBody(
+                            compact = false, checked = checked, success = success, recoverMode = recoverMode,
+                            kbMode = kbMode, pin = pin, busy = busy, err = err, lockedLeft = lockedLeft,
+                            adminKey = adminKey, newPin = newPin, confirmPin = confirmPin,
+                            onPinChange = { pin = it }, onAdminKey = { adminKey = it.take(200) },
+                            onNewPin = { newPin = it.take(32) }, onConfirmPin = { confirmPin = it.take(32) },
+                            onPress = press, onVerify = { verify(pin) }, onRecover = doRecover,
+                            onToggleKb = { kbMode = !kbMode; err = null; pin = "" },
+                            onRecoverMode = { recoverMode = true; err = null; pin = "" },
+                            onBackToPad = { recoverMode = false; err = null },
+                            onBack = onBack, onEnterSettings = onEnterSettings,
+                        )
                     }
                 }
             }
-            Spacer(Modifier.height(12.dp))
         }
     }
 }
 
 @Composable
-private fun PinLockBadge() {
-    Box(
-        Modifier
-            .size(64.dp)
-            .clip(CircleShape)
-            .background(KdCream),
-        contentAlignment = Alignment.Center,
-    ) {
-        KdGlyphIcon(KdGlyph.Lock, color = KdInk, size = 28.dp)
-    }
-}
-
-@Composable
-private fun PinError(err: String?) {
-    if (err != null) {
-        Spacer(Modifier.height(10.dp))
-        Text(
-            "⚠ $err",
-            fontSize = 12.sp,
-            fontWeight = FontWeight.Bold,
-            color = Color(0xFFC4472B),
-            textAlign = TextAlign.Center,
-            modifier = Modifier.fillMaxWidth(),
+private fun KpSunGlow() {
+    androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(Color(0xEBFFF7C9), Color(0x00FFF7C9)),
+                center = Offset(size.width / 2f, size.height / 2f),
+                radius = size.width / 2f,
+            ),
+            radius = size.width / 2f,
+            center = Offset(size.width / 2f, size.height / 2f),
         )
     }
 }
 
 @Composable
-private fun PinLink(text: String, color: Color = KdInkSoft, onClick: () -> Unit) {
+private fun PinCardBody(
+    compact: Boolean,
+    checked: Boolean,
+    success: Boolean,
+    recoverMode: Boolean,
+    kbMode: Boolean,
+    pin: String,
+    busy: Boolean,
+    err: String?,
+    lockedLeft: Int,
+    adminKey: String,
+    newPin: String,
+    confirmPin: String,
+    onPinChange: (String) -> Unit,
+    onAdminKey: (String) -> Unit,
+    onNewPin: (String) -> Unit,
+    onConfirmPin: (String) -> Unit,
+    onPress: (String) -> Unit,
+    onVerify: () -> Unit,
+    onRecover: () -> Unit,
+    onToggleKb: () -> Unit,
+    onRecoverMode: () -> Unit,
+    onBackToPad: () -> Unit,
+    onBack: () -> Unit,
+    onEnterSettings: () -> Unit,
+) {
+    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+        when {
+            !checked -> {
+                Text("正在确认家长验证…", color = KpInkSoft, fontSize = if (compact) 13.sp else 19.sp, fontWeight = FontWeight(700)
+                )
+            }
+            success -> {
+                // 绿色勾（外环 + 硬边 + 投影）
+                val ck = if (compact) 98.dp else 132.dp
+                val ring = if (compact) 7.dp else 10.dp
+                val hard = if (compact) 8.dp else 10.dp
+                Box(Modifier.size(ck), contentAlignment = Alignment.Center) {
+                    Box(
+                        Modifier.requiredSize(ck + ring * 2).clip(CircleShape).background(Color(0x8CFFFFFF))
+                    )
+                    Box(
+                        Modifier.requiredSize(ck).offset(y = hard).clip(CircleShape).background(Color(0xFF6FBF76))
+                    )
+                    Box(
+                        Modifier.size(ck)
+                            .shadow(
+                                if (compact) 26.dp else 36.dp, CircleShape, clip = false,
+                                ambientColor = Color(0x478C5A47), spotColor = Color(0x478C5A47),
+                            )
+                            .clip(CircleShape)
+                            .background(Brush.verticalGradient(listOf(Color(0xFFBFE9AF), Color(0xFF8FD58A)))),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        KpIcon(KpIconKind.Check, Color(0xFF234E2B), if (compact) 46.dp else 64.dp)
+                    }
+                }
+                Spacer(Modifier.height(if (compact) 20.dp else 28.dp))
+                Text(
+                    "家长验证通过", color = KpInkStrong,
+                    fontSize = if (compact) 27.sp else 42.sp, fontWeight = FontWeight(900),
+                    letterSpacing = (-0.4).sp,
+                )
+                Spacer(Modifier.height(if (compact) 8.dp else 12.dp))
+                Text(
+                    "输入正确啦，可以进入家长中心查看与修改设置。",
+                    color = KpInkSoft, fontSize = if (compact) 14.sp else 20.sp, fontWeight = FontWeight(700),
+                    lineHeight = if (compact) 23.1.sp else 33.sp, textAlign = TextAlign.Center,
+                    modifier = Modifier.widthIn(max = if (compact) 300.dp else 480.dp),
+                )
+                Spacer(Modifier.height(if (compact) 22.dp else 28.dp))
+                KpCta(
+                    text = "进入家长中心", compact = compact, showPlay = false,
+                    modifier = if (compact) Modifier.widthIn(min = 230.dp) else Modifier.widthIn(min = 320.dp),
+                    onClick = onEnterSettings,
+                )
+                Spacer(Modifier.height(if (compact) 8.dp else 8.dp))
+                PinTextLink("返回宝宝首页", compact = compact, soft = true, onClick = onBack)
+            }
+            recoverMode -> {
+                PinLock(compact)
+                Spacer(Modifier.height(if (compact) 16.dp else 20.dp))
+                Text(
+                    "用后台授权密钥重设", color = KpInkStrong,
+                    fontSize = if (compact) 27.sp else 40.sp, fontWeight = FontWeight(900),
+                    letterSpacing = (-0.4).sp, textAlign = TextAlign.Center,
+                )
+                Spacer(Modifier.height(if (compact) 8.dp else 10.dp))
+                Text(
+                    "粘贴 data/admin-key.txt 中的后台授权密钥，设置新的访问密码",
+                    color = KpInkSoft, fontSize = if (compact) 14.sp else 19.sp, fontWeight = FontWeight(700),
+                    lineHeight = if (compact) 21.7.sp else 29.45.sp, textAlign = TextAlign.Center,
+                    modifier = Modifier.widthIn(max = if (compact) 440.dp else 520.dp),
+                )
+                Spacer(Modifier.height(if (compact) 10.dp else 14.dp))
+                Column(
+                    Modifier.fillMaxWidth().widthIn(max = 470.dp),
+                    verticalArrangement = Arrangement.spacedBy(if (compact) 8.dp else 10.dp),
+                ) {
+                    KpPinField(adminKey, onAdminKey, "后台授权密钥", compact)
+                    KpPinField(newPin, onNewPin, "新访问密码（6~32 位）", compact, password = true)
+                    KpPinField(confirmPin, onConfirmPin, "确认新访问密码", compact, password = true)
+                }
+                if (err != null) {
+                    Spacer(Modifier.height(if (compact) 12.dp else 16.dp))
+                    PinHint("⚠️ $err", compact, isError = true)
+                }
+                Spacer(Modifier.height(if (compact) 10.dp else 14.dp))
+                KpCta(
+                    text = if (busy) "正在重设…" else "重设访问密码", compact = compact, showPlay = false,
+                    enabled = !busy, modifier = Modifier.fillMaxWidth(), onClick = onRecover,
+                )
+                Spacer(Modifier.height(if (compact) 12.dp else 14.dp))
+                PinTextLink("返回输入访问密码", compact = compact, soft = false, onClick = onBackToPad)
+            }
+            else -> {
+                PinLock(compact)
+                Spacer(Modifier.height(if (compact) 16.dp else 20.dp))
+                Text(
+                    "请输入访问密码", color = KpInkStrong,
+                    fontSize = if (compact) 27.sp else 40.sp, fontWeight = FontWeight(900),
+                    letterSpacing = (-0.4).sp, textAlign = TextAlign.Center,
+                )
+                Spacer(Modifier.height(if (compact) 8.dp else 10.dp))
+                Text(
+                    "家长设置仅限大人进入，输入访问密码后才能查看与操作",
+                    color = KpInkSoft, fontSize = if (compact) 14.sp else 19.sp, fontWeight = FontWeight(700),
+                    lineHeight = if (compact) 21.7.sp else 29.45.sp, textAlign = TextAlign.Center,
+                    modifier = Modifier.widthIn(max = if (compact) 440.dp else 520.dp),
+                )
+                Spacer(Modifier.height(if (compact) 12.dp else 16.dp))
+                val hintText = when {
+                    busy -> "正在验证…"
+                    lockedLeft > 0 -> "请 $lockedLeft 秒后重试"
+                    err != null -> err
+                    kbMode -> "请输入访问密码"
+                    else -> "请输入 6 位访问密码"
+                }
+                PinHint(hintText, compact, isError = err != null || lockedLeft > 0)
+                Spacer(Modifier.height(if (compact) 14.dp else 18.dp))
+                // 圆点
+                Row(horizontalArrangement = Arrangement.spacedBy(if (compact) 13.dp else 18.dp)) {
+                    val d = if (compact) 14.dp else 20.dp
+                    for (i in 0 until 6) {
+                        val on = i < pin.length
+                        Box(Modifier.size(d), contentAlignment = Alignment.Center) {
+                            Box(
+                                Modifier.requiredSize(d + 6.dp).clip(CircleShape).background(Color(0x8CFFFFFF))
+                            )
+                            if (on) {
+                                Box(
+                                    Modifier.requiredSize(d)
+                                        .graphicsLayer { scaleX = 1.12f; scaleY = 1.12f }
+                                        .clip(CircleShape)
+                                        .background(Brush.verticalGradient(listOf(Color(0xFFFFB184), Color(0xFFFF8C60))))
+                                )
+                            } else {
+                                Box(
+                                    Modifier.requiredSize(d).clip(CircleShape).background(Color(0xFFEFE1CD))
+                                )
+                            }
+                        }
+                    }
+                }
+                Spacer(Modifier.height(if (compact) 14.dp else 16.dp))
+                if (kbMode) {
+                    Column(
+                        Modifier.fillMaxWidth().widthIn(max = 470.dp).padding(top = 4.dp),
+                        verticalArrangement = Arrangement.spacedBy(if (compact) 8.dp else 10.dp),
+                    ) {
+                        KpPinField(pin, { onPinChange(it.take(32)) }, "请输入访问密码", compact, password = true)
+                        KpCta(
+                            text = if (busy) "正在验证…" else "解锁", compact = compact, showPlay = false,
+                            enabled = !busy && lockedLeft <= 0 && pin.isNotEmpty(),
+                            modifier = Modifier.fillMaxWidth(), onClick = onVerify,
+                        )
+                    }
+                } else {
+                    val rowGap = if (compact) 10.dp else 14.dp
+                    val colGap = if (compact) 11.dp else 16.dp
+                    Column(
+                        Modifier.fillMaxWidth().widthIn(max = 470.dp),
+                        verticalArrangement = Arrangement.spacedBy(rowGap),
+                    ) {
+                        listOf(
+                            listOf("1", "2", "3"),
+                            listOf("4", "5", "6"),
+                            listOf("7", "8", "9"),
+                            listOf("blank", "0", "del"),
+                        ).forEach { row ->
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(colGap)) {
+                                row.forEach { k ->
+                                    when (k) {
+                                        "blank" -> Spacer(Modifier.weight(1f).height(if (compact) 56.dp else 76.dp))
+                                        else -> PinKey(
+                                            label = if (k == "del") null else k,
+                                            del = k == "del",
+                                            soft = k == "del",
+                                            compact = compact,
+                                            enabled = lockedLeft <= 0,
+                                            onClick = { onPress(k) },
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                Spacer(Modifier.height(if (compact) 12.dp else 14.dp))
+                PinTextLink(if (kbMode) "用数字键盘输入" else "用键盘输入密码", compact, soft = false, onClick = onToggleKb)
+                Spacer(Modifier.height(if (compact) 12.dp else 14.dp))
+                PinTextLink("忘记密码？用后台授权密钥重设", compact, soft = false, onClick = onRecoverMode)
+                Spacer(Modifier.height(if (compact) 8.dp else 8.dp))
+                PinTextLink("返回儿童端", compact, soft = true, onClick = onBack)
+            }
+        }
+    }
+}
+
+@Composable
+private fun PinLock(compact: Boolean) {
+    val size: Dp = if (compact) 84.dp else 104.dp
+    val radius: Dp = if (compact) 28.dp else 34.dp
+    Box(Modifier.size(size), contentAlignment = Alignment.Center) {
+        // 白色外环 7px
+        Box(
+            Modifier.requiredSize(size + 14.dp).clip(RoundedCornerShape(radius + 7.dp))
+                .background(Color(0x8CFFFFFF))
+        )
+        // 底部硬边 0 10px 0 rgba(160,90,50,.12)
+        Box(
+            Modifier.requiredSize(size).offset(y = 10.dp).clip(RoundedCornerShape(radius))
+                .background(Color(0x1FA05A32))
+        )
+        Box(
+            Modifier.size(size)
+                .shadow(34.dp, RoundedCornerShape(radius), clip = false, ambientColor = Color(0x2E785028), spotColor = Color(0x2E785028))
+                .clip(RoundedCornerShape(radius))
+                .background(Brush.verticalGradient(listOf(Color(0xFFFFE7D6), Color(0xFFFFD5BC)))),
+            contentAlignment = Alignment.Center,
+        ) {
+            KpIcon(KpIconKind.Lock, Color(0xFFA45A2E), if (compact) 38.dp else 46.dp)
+        }
+    }
+}
+
+@Composable
+private fun PinHint(text: String, compact: Boolean, isError: Boolean) {
+    Box(
+        Modifier.heightIn(min = if (compact) 34.dp else 40.dp)
+            .clip(RoundedCornerShape(999.dp))
+            .background(if (isError) Color(0xFFFFE4DC) else Color(0xF2FFF6E2))
+            .padding(horizontal = if (compact) 16.dp else 20.dp, vertical = if (compact) 7.dp else 0.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text,
+            color = if (isError) Color(0xFFB3472A) else Color(0xFF9B6A25),
+            fontSize = if (compact) 13.sp else 15.sp,
+            fontWeight = FontWeight(800),
+            maxLines = 1,
+        )
+    }
+}
+
+@Composable
+private fun PinKey(
+    label: String?,
+    del: Boolean,
+    soft: Boolean,
+    compact: Boolean,
+    enabled: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val h = if (compact) 56.dp else 76.dp
+    val r = if (compact) 18.dp else 26.dp
+    val hardColor = if (soft) Color(0xFFDDD0BC) else Color(0xFFE7D6BE)
+    Box(
+        modifier.height(h)
+            .shadow(
+                if (compact) 8.dp else 12.dp, RoundedCornerShape(r), clip = false,
+                ambientColor = hardColor, spotColor = hardColor,
+            )
+            .clip(RoundedCornerShape(r))
+            .background(
+                if (soft) Brush.verticalGradient(listOf(Color(0xFFF4EEE4), Color(0xFFF4EEE4)))
+                else Brush.verticalGradient(listOf(Color(0xFFFFF7EA), Color(0xFFFFF7EA)))
+            )
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null, enabled = enabled, onClick = onClick,
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (del) KpIcon(KpIconKind.Del, KpInkStrong, if (compact) 22.dp else 30.dp)
+        else Text(
+            label ?: "",
+            color = KpInkStrong,
+            fontSize = if (compact) 28.sp else 36.sp,
+            fontWeight = FontWeight(800),
+        )
+    }
+}
+
+@Composable
+private fun PinTextLink(text: String, compact: Boolean, soft: Boolean, onClick: () -> Unit) {
     Text(
         text,
-        fontSize = 12.5.sp,
-        fontWeight = FontWeight.Bold,
-        color = color,
-        modifier = Modifier.clickable { onClick() }.padding(horizontal = 8.dp, vertical = 7.dp),
+        color = if (soft) KpInkMuted else Color(0xFF8C6A4B),
+        fontSize = when {
+            compact && soft -> 13.sp
+            compact -> 14.sp
+            soft -> 16.sp
+            else -> 17.sp
+        },
+        fontWeight = FontWeight(800),
+        textDecoration = if (soft) null else TextDecoration.Underline,
+        modifier = Modifier.clickable(
+            interactionSource = remember { MutableInteractionSource() },
+            indication = null, onClick = onClick,
+        ).padding(horizontal = 6.dp, vertical = if (compact) 4.dp else 5.dp),
     )
 }
 
 @Composable
-private fun KdField(
+private fun KpPinField(
     value: String,
     onChange: (String) -> Unit,
     placeholder: String,
-    modifier: Modifier = Modifier,
-    keyboardType: KeyboardType = KeyboardType.Text,
+    compact: Boolean,
+    password: Boolean = false,
 ) {
     Box(
-        modifier
-            .fillMaxWidth()
-            .height(52.dp)
-            .clip(RoundedCornerShape(18.dp))
+        Modifier.fillMaxWidth().height(if (compact) 44.dp else 56.dp)
+            .clip(RoundedCornerShape(if (compact) 14.dp else 20.dp))
             .background(Color(0xFFFFF7EA))
-            .padding(horizontal = 14.dp),
+            .padding(horizontal = if (compact) 13.dp else 18.dp),
         contentAlignment = Alignment.CenterStart,
     ) {
         if (value.isEmpty()) {
-            Text(placeholder, color = Color(0xFFB89C80), fontSize = 14.sp, fontWeight = FontWeight.Bold)
+            Text(
+                placeholder, color = Color(0xFFB89C80),
+                fontSize = if (compact) 15.sp else 19.sp, fontWeight = FontWeight(700),
+            )
         }
         BasicTextField(
             value = value,
             onValueChange = onChange,
             singleLine = true,
-            textStyle = TextStyle(color = KdInkStrong, fontSize = 15.sp, fontWeight = FontWeight.ExtraBold),
-            cursorBrush = SolidColor(KdCoral),
-            keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
+            visualTransformation = if (password) PasswordVisualTransformation() else VisualTransformation.None,
+            textStyle = TextStyle(
+                color = KpInkStrong,
+                fontSize = if (compact) 15.sp else 19.sp,
+                fontWeight = FontWeight(800),
+            ),
+            cursorBrush = SolidColor(KpCoral),
+            keyboardOptions = KeyboardOptions(
+                keyboardType = if (password) KeyboardType.Password else KeyboardType.Text,
+            ),
             modifier = Modifier.fillMaxWidth(),
         )
     }

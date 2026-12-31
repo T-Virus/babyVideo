@@ -1,29 +1,196 @@
-import { KidBrand, KidCta, KidRoundBtn, KidSkyBg } from './KidV3';
+import { KpCloud, KpCta, KpIcon, KpRoot, KpRoundButton, KpSunGlow } from './KpUi';
 import {
-  K3_CORAL,
-  K3_CORAL_DEEP,
-  K3_CREAM,
-  K3_CREAM_LINE,
-  K3_EDGE_SOFT,
-  K3_INK,
-  K3_INK_MUTED,
-  K3_INK_SOFT,
-  K3_INK_STRONG,
-  K3_ON_CTA,
-  K3_PAPER_BOTTOM,
-  K3_PAPER_TOP,
-  K3_SKY_MID,
-  K3_SUN
+  KP_CORAL,
+  KP_INK_MUTED,
+  KP_INK_SOFT,
+  KP_INK_STRONG
 } from '../common/Theme';
 
 // ============================================================
-// 家长 PIN 数字键盘门禁（V3 原型主题）：
-// 6 位数字自动验证 · 可切换键盘输入 · 忘记密码用后台授权密钥重设 ·
-// 验证通过后进入家长中心（SettingsView，保持 V2 不变）
+// 家长 PIN 数字键盘门禁（严格对齐 Web app/parent/page.tsx +
+// app/kid-proto.css 2327~2557 与 Android ui/KidParentPin.kt）：
+// 无外框排版：天空渐变 + 云朵 + 太阳光晕；居中 PIN 区（锁图标 / 标题 /
+// 说明 / 提示胶囊 / 6 位圆点 / 3×4 数字键盘或键盘输入 / 链接）；
+// 支持后台授权密钥重设与验证通过态。
 // ============================================================
 
 @Component
+struct PinLockBadge {
+  @Prop compact: boolean = false;
+
+  build() {
+    Stack({ alignContent: Alignment.Center }) {
+      // 白色外环 rgba(255,255,255,.55) 7px
+      Stack()
+        .width(this.compact ? 98 : 118)
+        .height(this.compact ? 98 : 118)
+        .borderRadius(this.compact ? 35 : 41)
+        .backgroundColor('#8CFFFFFF')
+      // 底部硬边 0 10px 0 rgba(160,90,50,.12)
+      Stack()
+        .width(this.compact ? 84 : 104)
+        .height(this.compact ? 84 : 104)
+        .borderRadius(this.compact ? 28 : 34)
+        .backgroundColor('#1FA05A32')
+        .offset({ x: 0, y: 10 })
+      // 锁面
+      Stack({ alignContent: Alignment.Center }) {
+        KpIcon({ kind: 'lock', iconColor: '#A45A2E', iconSize: this.compact ? 38 : 46 })
+      }
+      .width(this.compact ? 84 : 104)
+      .height(this.compact ? 84 : 104)
+      .borderRadius(this.compact ? 28 : 34)
+      .linearGradient({ angle: 180, colors: [['#FFE7D6', 0.0], ['#FFD5BC', 1.0]] })
+      .shadow({ radius: 34, color: '#2E785028', offsetX: 0, offsetY: 20 })
+    }
+    .width(this.compact ? 84 : 104)
+    .height(this.compact ? 84 : 104)
+  }
+}
+
+@Component
+struct PinHintPill {
+  @Prop compact: boolean = false;
+  @Prop hintText: string = '';
+  @Prop isError: boolean = false;
+
+  build() {
+    Row() {
+      Text(this.hintText)
+        .fontSize(this.compact ? 13 : 15)
+        .fontWeight(800)
+        .fontColor(this.isError ? '#B3472A' : '#9B6A25')
+        .lineHeight(this.compact ? 18 : 21)
+        .maxLines(1)
+        .textOverflow({ overflow: TextOverflow.Ellipsis })
+    }
+    .height(this.compact ? 34 : 40)
+    .padding({ left: this.compact ? 16 : 20, right: this.compact ? 16 : 20 })
+    .justifyContent(FlexAlign.Center)
+    .alignItems(VerticalAlign.Center)
+    .constraintSize({ maxWidth: '100%' })
+    .borderRadius(999)
+    .backgroundColor(this.isError ? '#FFE4DC' : '#F0FFF6E2')
+    .shadow({ radius: 3, color: '#29BE965A', offsetX: 0, offsetY: 3 })
+  }
+}
+
+@Component
+struct PinKeyBtn {
+  @Prop compact: boolean = false;
+  @Prop label: string = '';
+  @Prop isSoft: boolean = false;
+  @Prop keyW: number = 100;
+  @Prop ctaEnabled: boolean = true;
+  onTap: () => void = () => {};
+
+  build() {
+    Stack({ alignContent: Alignment.Center }) {
+      // 底部硬边：0 4px 0 / 0 6px 0
+      Stack()
+        .width(this.keyW)
+        .height(this.compact ? 56 : 76)
+        .borderRadius(this.compact ? 18 : 26)
+        .backgroundColor(this.isSoft ? '#DDD0BC' : '#E7D6BE')
+        .offset({ x: 0, y: this.compact ? 4 : 6 })
+      // 键帽
+      Stack({ alignContent: Alignment.Center }) {
+        if (this.isSoft) {
+          KpIcon({ kind: 'del', iconColor: KP_INK_STRONG, iconSize: this.compact ? 22 : 30 })
+        } else {
+          Text(this.label)
+            .fontSize(this.compact ? 28 : 36)
+            .fontWeight(800)
+            .fontColor(KP_INK_STRONG)
+        }
+      }
+      .width(this.keyW)
+      .height(this.compact ? 56 : 76)
+      .borderRadius(this.compact ? 18 : 26)
+      .backgroundColor(this.isSoft ? '#F4EEE4' : '#FFF7EA')
+    }
+    .width(this.keyW)
+    .height(this.compact ? 56 : 76)
+    .shadow({
+      radius: this.compact ? 11 : 16,
+      color: this.isSoft ? '#146E5028' : '#1A6E5028',
+      offsetX: 0,
+      offsetY: this.compact ? 7 : 10
+    })
+    .onClick(() => {
+      if (this.ctaEnabled) {
+        this.onTap();
+      }
+    })
+  }
+}
+
+@Component
+struct PinLinkText {
+  @Prop linkText: string = '';
+  @Prop compact: boolean = false;
+  @Prop soft: boolean = false;
+  onTap: () => void = () => {};
+
+  private linkColor(): string {
+    return this.soft ? KP_INK_MUTED : '#8C6A4B';
+  }
+
+  build() {
+    Text(this.linkText)
+      .fontSize(this.soft ? (this.compact ? 13 : 16) : (this.compact ? 14 : 17))
+      .fontWeight(800)
+      .fontColor(this.linkColor())
+      .decoration({
+        type: this.soft ? TextDecorationType.None : TextDecorationType.Underline,
+        color: this.linkColor()
+      })
+      .padding({
+        left: 6,
+        right: 6,
+        top: this.compact ? 4 : 5,
+        bottom: this.compact ? 4 : 5
+      })
+      .onClick(() => {
+        this.onTap();
+      })
+  }
+}
+
+@Component
+struct KpPinField {
+  @Prop compact: boolean = false;
+  @Prop fieldValue: string = '';
+  @Prop placeholder: string = '';
+  @Prop isPwd: boolean = false;
+  @Prop fieldW: number = 470;
+  onFieldChange: (v: string) => void = (v: string) => {};
+
+  build() {
+    TextInput({ placeholder: this.placeholder, text: this.fieldValue })
+      .type(this.isPwd ? InputType.Password : InputType.Normal)
+      .showPasswordIcon(false)
+      .width(this.fieldW)
+      .height(this.compact ? 44 : 56)
+      .fontSize(this.compact ? 15 : 19)
+      .fontWeight(800)
+      .fontColor(KP_INK_STRONG)
+      .placeholderColor('#B89C80')
+      .placeholderFont({ size: this.compact ? 15 : 19, weight: FontWeight.Bold })
+      .padding({ left: this.compact ? 13 : 18, right: this.compact ? 13 : 18 })
+      .backgroundColor('#FFF7EA')
+      .borderRadius(this.compact ? 14 : 20)
+      .caretColor(KP_CORAL)
+      .onChange((v: string) => {
+        this.onFieldChange(v);
+      })
+  }
+}
+
+@Component
 export struct ParentPinView {
+  @StorageProp('winWidth') winWidth: number = 360;
+  @StorageProp('winHeight') winHeight: number = 640;
   @Prop parentPinConfigured: boolean = true;
   @Prop hasParentToken: boolean = false;
   @State checked: boolean = false;
@@ -31,6 +198,7 @@ export struct ParentPinView {
   @State pin: string = '';
   @State busy: boolean = false;
   @State err: string = '';
+  @State lockedLeft: number = 0;
   @State kbMode: boolean = false;
   @State recoverMode: boolean = false;
   @State adminKey: string = '';
@@ -38,47 +206,128 @@ export struct ParentPinView {
   @State confirmPin: string = '';
   onBack: () => void = () => {};
   onEnterSettings: () => void = () => {};
-  onRefreshGate: () => Promise<void> = (): Promise<void> => Promise.resolve();
+  // 返回门禁状态：0 未设置访问密码 · 1 已设置未解锁 · 2 已解锁
+  onRefreshGate: () => Promise<number> = (): Promise<number> => Promise.resolve(1);
   onVerifyPin: (pin: string) => Promise<string> = (pin: string): Promise<string> => Promise.resolve('');
   onRecoverPin: (adminKey: string, newPin: string) => Promise<string> =
     (adminKey: string, newPin: string): Promise<string> => Promise.resolve('');
+  private lockTimer: number = -1;
+
+  private isCompact(): boolean {
+    return this.winWidth < 600 && this.winHeight > this.winWidth;
+  }
+
+  private cardW(): number {
+    if (this.isCompact()) {
+      const w: number = this.winWidth - 38;
+      if (w > 440) {
+        return 440;
+      }
+      return w < 200 ? 200 : w;
+    }
+    return 560;
+  }
+
+  private fieldW(): number {
+    const cw: number = this.cardW();
+    return cw < 470 ? cw : 470;
+  }
+
+  private keyW(): number {
+    const gap: number = this.isCompact() ? 11 : 16;
+    return (this.fieldW() - gap * 2) / 3;
+  }
 
   async aboutToAppear(): Promise<void> {
-    await this.onRefreshGate();
-    if (this.hasParentToken) {
+    const st: number = await this.onRefreshGate();
+    if (st === 0) {
+      this.onEnterSettings();
+      return;
+    }
+    if (st === 2) {
       this.success = true;
     }
     this.checked = true;
   }
 
-  private padRows(): string[][] {
-    return [
-      ['1', '2', '3'],
-      ['4', '5', '6'],
-      ['7', '8', '9'],
-      ['blank', '0', 'del']
-    ];
+  aboutToDisappear(): void {
+    if (this.lockTimer >= 0) {
+      clearInterval(this.lockTimer);
+      this.lockTimer = -1;
+    }
   }
 
-  private dotIndexes(): number[] {
-    return [0, 1, 2, 3, 4, 5];
+  private startLockTimer(): void {
+    if (this.lockTimer >= 0) {
+      clearInterval(this.lockTimer);
+      this.lockTimer = -1;
+    }
+    if (this.lockedLeft <= 0) {
+      return;
+    }
+    this.lockTimer = setInterval(() => {
+      this.lockedLeft = this.lockedLeft > 0 ? this.lockedLeft - 1 : 0;
+      if (this.lockedLeft <= 0 && this.lockTimer >= 0) {
+        clearInterval(this.lockTimer);
+        this.lockTimer = -1;
+      }
+    }, 1000);
+  }
+
+  private parseLockSec(msg: string): number {
+    const idx: number = msg.indexOf('秒');
+    if (idx <= 0) {
+      return 0;
+    }
+    let i: number = idx - 1;
+    let digits: string = '';
+    while (i >= 0) {
+      const ch: string = msg.charAt(i);
+      if (ch >= '0' && ch <= '9') {
+        digits = ch + digits;
+        i--;
+      } else {
+        break;
+      }
+    }
+    if (digits.length === 0) {
+      return 0;
+    }
+    const n: number = Number.parseInt(digits);
+    return Number.isNaN(n) ? 0 : n;
+  }
+
+  private hintText(): string {
+    if (this.busy) {
+      return '正在验证…';
+    }
+    if (this.lockedLeft > 0) {
+      return '请 ' + this.lockedLeft.toString() + ' 秒后重试';
+    }
+    if (this.err.length > 0) {
+      return this.err;
+    }
+    if (this.kbMode) {
+      return '请输入访问密码';
+    }
+    return '请输入 6 位访问密码';
   }
 
   private press(k: string): void {
-    if (this.busy) {
+    if (this.busy || this.success || this.lockedLeft > 0 || this.kbMode) {
       return;
     }
-    this.err = '';
     if (k === 'del') {
       this.pin = this.pin.length > 0 ? this.pin.slice(0, this.pin.length - 1) : '';
       return;
     }
-    if (this.pin.length >= 6) {
+    if (k === 'blank' || this.pin.length >= 6) {
       return;
     }
-    this.pin = this.pin + k;
-    if (this.pin.length === 6 && !this.kbMode) {
-      this.verify(this.pin);
+    const next: string = this.pin + k;
+    this.pin = next;
+    if (next.length === 6) {
+      this.verify(next);
     }
   }
 
@@ -86,21 +335,27 @@ export struct ParentPinView {
     if (this.busy) {
       return;
     }
-    const v: string = p.trim();
-    if (v.length < 6) {
-      this.err = '访问密码至少 6 位';
+    if (p.length === 0) {
+      return;
+    }
+    if (this.lockedLeft > 0) {
       return;
     }
     this.busy = true;
     this.err = '';
-    const msg: string = await this.onVerifyPin(v);
+    const msg: string = await this.onVerifyPin(p);
     this.busy = false;
     if (msg.length === 0) {
-      this.success = true;
       this.pin = '';
+      this.success = true;
     } else {
       this.err = msg;
       this.pin = '';
+      const sec: number = this.parseLockSec(msg);
+      if (sec > 0) {
+        this.lockedLeft = sec;
+        this.startLockTimer();
+      }
     }
   }
 
@@ -109,12 +364,8 @@ export struct ParentPinView {
       return;
     }
     const np: string = this.newPin.trim();
-    if (this.adminKey.trim().length === 0) {
-      this.err = '请输入后台授权密钥';
-      return;
-    }
-    if (np.length < 6) {
-      this.err = '新访问密码至少 6 位';
+    if (np.length < 6 || np.length > 32) {
+      this.err = '新访问密码需为 6~32 位字符';
       return;
     }
     if (np !== this.confirmPin.trim()) {
@@ -126,327 +377,489 @@ export struct ParentPinView {
     const msg: string = await this.onRecoverPin(this.adminKey, np);
     this.busy = false;
     if (msg.length === 0) {
-      this.success = true;
-      this.recoverMode = false;
       this.adminKey = '';
       this.newPin = '';
       this.confirmPin = '';
+      this.recoverMode = false;
+      this.success = true;
     } else {
       this.err = msg;
     }
   }
 
-  @Builder
-  LockBadge() {
-    Row() {
-      Text('🔒').fontSize(26)
-    }
-    .width(64).height(64).borderRadius(32).backgroundColor(K3_CREAM)
-    .justifyContent(FlexAlign.Center).alignItems(VerticalAlign.Center)
-  }
+  // ---------- 通用片段 ----------
 
-  @Builder
-  ErrorLine() {
-    if (this.err.length > 0) {
-      Text('⚠ ' + this.err)
-        .fontSize(12).fontWeight(FontWeight.Bold).fontColor('#C4472B')
-        .textAlign(TextAlign.Center).width('100%').margin({ top: 10 })
-    }
-  }
-
-  @Builder
-  LinkLine(label: string, onTap: () => void) {
-    Text(label)
-      .fontSize(12.5).fontWeight(FontWeight.Bold).fontColor(K3_INK_SOFT)
-      .padding({ left: 8, right: 8, top: 7, bottom: 7 })
-      .onClick(() => {
-        onTap();
-      })
-  }
-
-  @Builder
-  V3Field(placeholder: string, value: string, onChange: (v: string) => void) {
-    TextInput({ placeholder: placeholder, text: value })
-      .height(52).fontSize(15).fontWeight(FontWeight.Bold).fontColor(K3_INK_STRONG)
-      .placeholderColor('#B89C80').placeholderFont({ size: 14, weight: FontWeight.Bold })
-      .padding({ left: 14, right: 14 })
-      .backgroundColor('#FFF7EA').borderRadius(18).caretColor(K3_CORAL)
-      .width('100%').margin({ top: 8 })
-      .onChange((v: string) => {
-        onChange(v);
-      })
-  }
-
-  @Builder
-  SuccessBlock() {
-    Column() {
-      Row() {
-        Text('✓').fontSize(30).fontWeight(FontWeight.Bold).fontColor(K3_INK_STRONG)
+  @Builder Sky(compact: boolean) {
+    Stack() {
+      Stack() {
+        KpSunGlow({ glowSize: 560 })
       }
-      .width(72).height(72).borderRadius(36).backgroundColor(K3_SUN)
-      .justifyContent(FlexAlign.Center).alignItems(VerticalAlign.Center)
+      .width(560).height(560)
+      .position({ x: (compact ? this.winWidth : 1536) - 460, y: -190 })
 
+      Stack() {
+        KpCloud({ alpha: 0.72, cloudScale: 0.9 })
+      }
+      .position({ x: 120, y: 86 })
+
+      if (!compact) {
+        Stack() {
+          KpCloud({ alpha: 0.6, cloudScale: 0.7 })
+        }
+        .position({ x: 1240, y: 120 })
+      }
+
+      Stack() {
+        KpCloud({ alpha: 0.5, cloudScale: 0.8 })
+      }
+      .position({ x: 200, y: 760 })
+    }
+    .width('100%').height('100%')
+    .hitTestBehavior(HitTestMode.None)
+  }
+
+  @Builder BackBtn(compact: boolean) {
+    Row() {
+      KpRoundButton({
+        compact: compact,
+        kind: 'back',
+        onTap: () => {
+          this.onBack();
+        }
+      })
+    }
+    .position({ x: compact ? 16 : 40, y: compact ? 14 : 32 })
+  }
+
+  @Builder CheckBadge(compact: boolean) {
+    Stack({ alignContent: Alignment.Center }) {
+      // 白色外环 rgba(255,255,255,.55) 10px / 7px
+      Stack()
+        .width(compact ? 112 : 152)
+        .height(compact ? 112 : 152)
+        .borderRadius(999)
+        .backgroundColor('#8CFFFFFF')
+      // 底部硬边 0 10px 0 / 0 8px 0 #6FBF76
+      Stack()
+        .width(compact ? 98 : 132)
+        .height(compact ? 98 : 132)
+        .borderRadius(999)
+        .backgroundColor('#6FBF76')
+        .offset({ x: 0, y: compact ? 8 : 10 })
+      // 勾
+      Stack({ alignContent: Alignment.Center }) {
+        KpIcon({ kind: 'check', iconColor: '#234E2B', iconSize: compact ? 46 : 64 })
+      }
+      .width(compact ? 98 : 132)
+      .height(compact ? 98 : 132)
+      .borderRadius(999)
+      .linearGradient({ angle: 180, colors: [['#BFE9AF', 0.0], ['#8FD58A', 1.0]] })
+      .shadow({
+        radius: compact ? 26 : 36,
+        color: '#478C5A47',
+        offsetX: 0,
+        offsetY: compact ? 16 : 22
+      })
+    }
+    .width(compact ? 98 : 132)
+    .height(compact ? 98 : 132)
+  }
+
+  @Builder SuccessBody(compact: boolean) {
+    Column() {
+      this.CheckBadge(compact)
       Text('家长验证通过')
-        .fontSize(21).fontWeight(FontWeight.Bold).fontColor(K3_INK_STRONG).margin({ top: 14 })
+        .fontSize(compact ? 27 : 42)
+        .fontWeight(900)
+        .fontColor(KP_INK_STRONG)
+        .letterSpacing(-0.4)
+        .textAlign(TextAlign.Center)
+        .margin({ top: compact ? 20 : 28 })
       Text('输入正确啦，可以进入家长中心查看与修改设置。')
-        .fontSize(12.5).fontWeight(600).fontColor(K3_INK_SOFT)
-        .textAlign(TextAlign.Center).lineHeight(19).margin({ top: 6 })
-
-      Column() {
-        KidCta({
+        .fontSize(compact ? 14 : 20)
+        .fontWeight(700)
+        .fontColor(KP_INK_SOFT)
+        .lineHeight(compact ? 23.1 : 33)
+        .textAlign(TextAlign.Center)
+        .constraintSize({ maxWidth: compact ? 300 : 480 })
+        .margin({ top: compact ? 8 : 12 })
+      Row() {
+        KpCta({
           text: '进入家长中心',
-          active: true,
-          btnHeight: 54,
+          compact: compact,
           showPlay: false,
+          minWidth: compact ? 230 : 320,
           onTap: () => {
             this.onEnterSettings();
           }
         })
       }
-      .width('100%').margin({ top: 18 })
-
-      Text('返回宝宝首页')
-        .fontSize(13).fontWeight(FontWeight.Bold).fontColor(K3_INK_SOFT)
-        .padding({ left: 10, right: 10, top: 10, bottom: 10 }).margin({ top: 8 })
-        .onClick(() => {
-          this.onBack();
+      .margin({ top: compact ? 22 : 28 })
+      Row() {
+        PinLinkText({
+          linkText: '返回宝宝首页',
+          compact: compact,
+          soft: true,
+          onTap: () => {
+            this.onBack();
+          }
         })
+      }
+      .margin({ top: 8 })
     }
-    .width('100%').alignItems(HorizontalAlign.Center)
+    .width('100%')
+    .alignItems(HorizontalAlign.Center)
+    .padding({ top: compact ? 4 : 6, bottom: compact ? 4 : 6 })
   }
 
-  @Builder
-  RecoverBlock() {
+  @Builder RecoverBody(compact: boolean) {
     Column() {
-      this.LockBadge()
+      PinLockBadge({ compact: compact })
       Text('用后台授权密钥重设')
-        .fontSize(20).fontWeight(FontWeight.Bold).fontColor(K3_INK_STRONG).margin({ top: 10 })
-      Text('忘记访问密码时，输入后台的授权密钥，就能重设一个新的访问密码。')
-        .fontSize(12).fontWeight(600).fontColor(K3_INK_SOFT)
-        .textAlign(TextAlign.Center).lineHeight(18).margin({ top: 6 })
+        .fontSize(compact ? 27 : 40)
+        .fontWeight(900)
+        .fontColor(KP_INK_STRONG)
+        .letterSpacing(-0.4)
+        .textAlign(TextAlign.Center)
+        .margin({ top: compact ? 16 : 20 })
+      Text('粘贴 data/admin-key.txt 中的后台授权密钥，设置新的访问密码')
+        .fontSize(compact ? 14 : 19)
+        .fontWeight(700)
+        .fontColor(KP_INK_SOFT)
+        .lineHeight(compact ? 21.7 : 29.45)
+        .textAlign(TextAlign.Center)
+        .constraintSize({ maxWidth: compact ? this.cardW() : 520 })
+        .margin({ top: compact ? 8 : 10 })
 
-      this.V3Field('后台授权密钥', this.adminKey, (v: string) => {
-        this.adminKey = v.slice(0, 200);
-      })
-      this.V3Field('新访问密码（6~32 位）', this.newPin, (v: string) => {
-        this.newPin = v.slice(0, 32);
-      })
-      this.V3Field('再输入一次新密码', this.confirmPin, (v: string) => {
-        this.confirmPin = v.slice(0, 32);
-      })
+      Column({ space: compact ? 8 : 10 }) {
+        KpPinField({
+          compact: compact,
+          fieldValue: this.adminKey,
+          placeholder: '后台授权密钥',
+          isPwd: false,
+          fieldW: this.fieldW(),
+          onFieldChange: (v: string) => {
+            this.adminKey = v.slice(0, 200);
+          }
+        })
+        KpPinField({
+          compact: compact,
+          fieldValue: this.newPin,
+          placeholder: '新访问密码（6~32 位）',
+          isPwd: true,
+          fieldW: this.fieldW(),
+          onFieldChange: (v: string) => {
+            this.newPin = v.slice(0, 32);
+          }
+        })
+        KpPinField({
+          compact: compact,
+          fieldValue: this.confirmPin,
+          placeholder: '确认新访问密码',
+          isPwd: true,
+          fieldW: this.fieldW(),
+          onFieldChange: (v: string) => {
+            this.confirmPin = v.slice(0, 32);
+          }
+        })
+      }
+      .margin({ top: compact ? 10 : 14 })
+      .alignItems(HorizontalAlign.Start)
 
-      this.ErrorLine()
+      if (this.err.length > 0) {
+        Row() {
+          PinHintPill({ compact: compact, hintText: '⚠️ ' + this.err, isError: true })
+        }
+        .margin({ top: compact ? 12 : 16 })
+      }
 
-      Column() {
-        KidCta({
+      Row() {
+        KpCta({
           text: this.busy ? '正在重设…' : '重设访问密码',
-          active: !this.busy,
-          btnHeight: 54,
+          compact: compact,
           showPlay: false,
+          ctaEnabled: !this.busy,
+          fillWidth: true,
           onTap: () => {
             this.doRecover();
           }
         })
       }
-      .width('100%').margin({ top: 14 })
+      .width('100%')
+      .margin({ top: compact ? 10 : 14 })
 
-      this.LinkLine('返回输入访问密码', () => {
-        this.recoverMode = false;
-        this.err = '';
-      })
-    }
-    .width('100%').alignItems(HorizontalAlign.Center)
-  }
-
-  @Builder
-  NotConfiguredBlock() {
-    Column() {
-      this.LockBadge()
-      Text('还没有设置访问密码')
-        .fontSize(20).fontWeight(FontWeight.Bold).fontColor(K3_INK_STRONG).margin({ top: 10 })
-      Text('先进入家长中心设置一个 6 位访问密码，之后这里就会要求输入密码解锁。')
-        .fontSize(12.5).fontWeight(600).fontColor(K3_INK_SOFT)
-        .textAlign(TextAlign.Center).lineHeight(19).margin({ top: 6 })
-      Column() {
-        KidCta({
-          text: '去设置访问密码',
-          active: true,
-          btnHeight: 54,
-          showPlay: false,
+      Row() {
+        PinLinkText({
+          linkText: '返回输入访问密码',
+          compact: compact,
+          soft: false,
           onTap: () => {
-            this.onEnterSettings();
+            this.recoverMode = false;
+            this.err = '';
           }
         })
       }
-      .width('100%').margin({ top: 18 })
-      this.LinkLine('返回宝宝首页', () => {
-        this.onBack();
-      })
+      .margin({ top: compact ? 12 : 14 })
     }
-    .width('100%').alignItems(HorizontalAlign.Center)
+    .width('100%')
+    .alignItems(HorizontalAlign.Center)
   }
 
-  @Builder
-  PadBlock() {
-    Column() {
-      this.LockBadge()
-      Text('请输入访问密码')
-        .fontSize(21).fontWeight(FontWeight.Bold).fontColor(K3_INK_STRONG).margin({ top: 10 })
-      Text('家长中心可以查看与修改宝宝的时间设置，输入 6 位访问密码解锁。')
-        .fontSize(12).fontWeight(600).fontColor(K3_INK_SOFT)
-        .textAlign(TextAlign.Center).lineHeight(18).margin({ top: 6 })
-
-      if (!this.kbMode) {
-        Row({ space: 10 }) {
-          ForEach(this.dotIndexes(), (i: number) => {
-            Row() {
-            }
-            .width(14).height(14).borderRadius(7)
-            .backgroundColor(i < this.pin.length ? K3_CORAL : '#EFE0CC')
-          }, (i: number) => i.toString())
-        }
-        .justifyContent(FlexAlign.Center).alignItems(VerticalAlign.Center).margin({ top: 14 })
+  @Builder PinDot(i: number, compact: boolean) {
+    Stack({ alignContent: Alignment.Center }) {
+      Stack()
+        .width(compact ? 20 : 26)
+        .height(compact ? 20 : 26)
+        .borderRadius(999)
+        .backgroundColor('#8CFFFFFF')
+      if (i < this.pin.length) {
+        Stack()
+          .width(compact ? 14 : 20)
+          .height(compact ? 14 : 20)
+          .borderRadius(999)
+          .linearGradient({ angle: 180, colors: [['#FFB184', 0.0], ['#FF8C60', 1.0]] })
+          .scale({ x: 1.12, y: 1.12 })
+          .shadow({ radius: 8, color: '#40DC6E46', offsetX: 0, offsetY: 4 })
       } else {
-        Column() {
-        }
-        .height(14).margin({ top: 14 })
+        Stack()
+          .width(compact ? 14 : 20)
+          .height(compact ? 14 : 20)
+          .borderRadius(999)
+          .backgroundColor('#EFE1CD')
       }
+    }
+    .width(compact ? 14 : 20)
+    .height(compact ? 18 : 24)
+  }
 
-      this.ErrorLine()
-
-      if (this.busy) {
-        Text('正在验证…')
-          .fontSize(12).fontWeight(FontWeight.Bold).fontColor(K3_INK_MUTED).margin({ top: 6 })
-      }
-
-      if (this.kbMode) {
-        Row() {
-          TextInput({ placeholder: '输入访问密码', text: this.pin })
-            .height(52).fontSize(15).fontWeight(FontWeight.Bold).fontColor(K3_INK_STRONG)
-            .placeholderColor('#B89C80').padding({ left: 14, right: 14 })
-            .backgroundColor('#FFF7EA').borderRadius(18).caretColor(K3_CORAL)
-            .layoutWeight(1)
-            .onChange((v: string) => {
-              this.pin = v.slice(0, 32);
-            })
-
-          Row() {
-            Text('解锁').fontSize(15).fontWeight(FontWeight.Bold).fontColor(K3_ON_CTA)
-          }
-          .width(84).height(52).borderRadius(18).backgroundColor(K3_CORAL)
-          .justifyContent(FlexAlign.Center).alignItems(VerticalAlign.Center)
-          .margin({ left: 8 })
-          .onClick(() => {
-            this.verify(this.pin);
+  @Builder PadRow(keys: string[], compact: boolean) {
+    Row({ space: compact ? 11 : 16 }) {
+      ForEach(keys, (k: string) => {
+        if (k === 'blank') {
+          Stack()
+            .width(this.keyW())
+            .height(compact ? 56 : 76)
+        } else {
+          PinKeyBtn({
+            compact: compact,
+            label: k === 'del' ? '' : k,
+            isSoft: k === 'del',
+            keyW: this.keyW(),
+            ctaEnabled: this.lockedLeft <= 0,
+            onTap: () => {
+              this.press(k);
+            }
           })
         }
-        .width('100%').alignItems(VerticalAlign.Center).margin({ top: 12 })
-      } else {
-        Column() {
-          ForEach(this.padRows(), (row: string[], ri: number) => {
-            Row({ space: 8 }) {
-              ForEach(row, (key: string) => {
-                if (key === 'blank') {
-                  Column() {
-                  }
-                  .layoutWeight(1).height(54)
-                } else {
-                  Row() {
-                    if (key === 'del') {
-                      Text('⌫').fontSize(20).fontWeight(FontWeight.Bold).fontColor(K3_INK_SOFT)
-                    } else {
-                      Text(key).fontSize(21).fontWeight(FontWeight.Bold).fontColor(K3_INK_STRONG)
-                    }
-                  }
-                  .layoutWeight(1).height(54).borderRadius(18)
-                  .justifyContent(FlexAlign.Center).alignItems(VerticalAlign.Center)
-                  .linearGradient({
-                    angle: 180,
-                    colors: key === 'del'
-                      ? [['#FFF9EC', 0.0], ['#FFEED8', 1.0]]
-                      : [['#FFFEF9', 0.0], ['#FFF2DD', 1.0]]
-                  })
-                  .shadow({ radius: 4, color: K3_EDGE_SOFT, offsetX: 0, offsetY: 3 })
-                  .onClick(() => {
-                    this.press(key);
-                  })
-                }
-              }, (key: string) => key)
+      }, (k: string) => k)
+    }
+    .width(this.fieldW())
+    .alignItems(VerticalAlign.Center)
+  }
+
+  @Builder PadBody(compact: boolean) {
+    Column() {
+      PinLockBadge({ compact: compact })
+      Text('请输入访问密码')
+        .fontSize(compact ? 27 : 40)
+        .fontWeight(900)
+        .fontColor(KP_INK_STRONG)
+        .letterSpacing(-0.4)
+        .textAlign(TextAlign.Center)
+        .margin({ top: compact ? 16 : 20 })
+      Text('家长设置仅限大人进入，输入访问密码后才能查看与操作')
+        .fontSize(compact ? 14 : 19)
+        .fontWeight(700)
+        .fontColor(KP_INK_SOFT)
+        .lineHeight(compact ? 21.7 : 29.45)
+        .textAlign(TextAlign.Center)
+        .constraintSize({ maxWidth: compact ? this.cardW() : 520 })
+        .margin({ top: compact ? 8 : 10 })
+
+      Row() {
+        PinHintPill({
+          compact: compact,
+          hintText: this.hintText(),
+          isError: this.err.length > 0 || this.lockedLeft > 0
+        })
+      }
+      .margin({ top: compact ? 12 : 16 })
+
+      Row({ space: compact ? 13 : 18 }) {
+        ForEach([0, 1, 2, 3, 4, 5], (i: number) => {
+          this.PinDot(i, compact)
+        }, (i: number) => i.toString())
+      }
+      .height(compact ? 18 : 24)
+      .alignItems(VerticalAlign.Center)
+      .margin({ top: compact ? 14 : 18, bottom: compact ? 14 : 16 })
+
+      if (this.kbMode) {
+        Column({ space: compact ? 8 : 10 }) {
+          KpPinField({
+            compact: compact,
+            fieldValue: this.pin,
+            placeholder: '请输入访问密码',
+            isPwd: true,
+            fieldW: this.fieldW(),
+            onFieldChange: (v: string) => {
+              this.pin = v.slice(0, 32);
             }
-            .width('100%').alignItems(VerticalAlign.Center).margin({ bottom: 8 })
-          }, (row: string[], ri: number) => ri.toString())
+          })
+          KpCta({
+            text: this.busy ? '正在验证…' : '解锁',
+            compact: compact,
+            showPlay: false,
+            ctaEnabled: !this.busy && this.lockedLeft <= 0 && this.pin.length > 0,
+            fillWidth: true,
+            onTap: () => {
+              this.verify(this.pin);
+            }
+          })
         }
-        .width('100%').margin({ top: 12 })
+        .width(this.fieldW())
+        .alignItems(HorizontalAlign.Start)
+        .margin({ top: 4 })
+      } else {
+        Column({ space: compact ? 10 : 14 }) {
+          this.PadRow(['1', '2', '3'], compact)
+          this.PadRow(['4', '5', '6'], compact)
+          this.PadRow(['7', '8', '9'], compact)
+          this.PadRow(['blank', '0', 'del'], compact)
+        }
+        .width(this.fieldW())
+        .alignItems(HorizontalAlign.Center)
       }
 
-      Text(this.kbMode ? '用数字键盘输入' : '用键盘输入密码')
-        .fontSize(12.5).fontWeight(FontWeight.Bold).fontColor(K3_INK_SOFT)
-        .padding({ left: 8, right: 8, top: 7, bottom: 7 })
-        .onClick(() => {
-          this.kbMode = !this.kbMode;
-          this.err = '';
-          this.pin = '';
+      Row() {
+        PinLinkText({
+          linkText: this.kbMode ? '用数字键盘输入' : '用键盘输入密码',
+          compact: compact,
+          soft: false,
+          onTap: () => {
+            this.kbMode = !this.kbMode;
+            this.err = '';
+            this.pin = '';
+          }
         })
-      this.LinkLine('忘记密码？用后台授权密钥重设', () => {
-        this.recoverMode = true;
-        this.err = '';
-        this.pin = '';
-      })
-      this.LinkLine('返回儿童端', () => {
-        this.onBack();
-      })
+      }
+      .margin({ top: compact ? 12 : 14 })
+
+      Row() {
+        PinLinkText({
+          linkText: '忘记密码？用后台授权密钥重设',
+          compact: compact,
+          soft: false,
+          onTap: () => {
+            this.recoverMode = true;
+            this.err = '';
+            this.pin = '';
+          }
+        })
+      }
+      .margin({ top: compact ? 12 : 14 })
+
+      Row() {
+        PinLinkText({
+          linkText: '返回儿童端',
+          compact: compact,
+          soft: true,
+          onTap: () => {
+            this.onBack();
+          }
+        })
+      }
+      .margin({ top: 8 })
     }
-    .width('100%').alignItems(HorizontalAlign.Center)
+    .width('100%')
+    .alignItems(HorizontalAlign.Center)
+  }
+
+  @Builder CardBody(compact: boolean) {
+    Column() {
+      if (!this.checked) {
+        Text('正在确认家长验证…')
+          .fontSize(compact ? 13 : 19)
+          .fontWeight(700)
+          .fontColor(KP_INK_SOFT)
+      } else if (this.success) {
+        this.SuccessBody(compact)
+      } else if (this.recoverMode) {
+        this.RecoverBody(compact)
+      } else {
+        this.PadBody(compact)
+      }
+    }
+    .width('100%')
+    .alignItems(HorizontalAlign.Center)
+  }
+
+  @Builder CompactBody() {
+    Stack({ alignContent: Alignment.TopStart }) {
+      this.Sky(true)
+      Scroll() {
+        Column() {
+          Column() {
+            this.CardBody(true)
+          }
+          .width('100%')
+          .constraintSize({ maxWidth: 440 })
+        }
+        .width('100%')
+        .padding({ left: 19, right: 19, top: 76, bottom: 32 })
+        .alignItems(HorizontalAlign.Center)
+      }
+      .width('100%')
+      .height('100%')
+      .align(Alignment.Top)
+      .scrollBar(BarState.Off)
+      .edgeEffect(EdgeEffect.None)
+
+      this.BackBtn(true)
+    }
+    .width('100%')
+    .height('100%')
+    .clip(true)
+    .linearGradient({
+      angle: 180,
+      colors: [['#B7E6FC', 0.0], ['#DFF4FF', 0.42], ['#FFF3DE', 1.0]]
+    })
+  }
+
+  @Builder WideBody() {
+    Stack({ alignContent: Alignment.TopStart }) {
+      this.Sky(false)
+      Column() {
+        Column() {
+          this.CardBody(false)
+        }
+        .width('100%')
+        .constraintSize({ maxWidth: 560 })
+      }
+      .width('100%')
+      .height('100%')
+      .padding({ left: 28, right: 28, top: 84, bottom: 44 })
+      .justifyContent(FlexAlign.Center)
+      .alignItems(HorizontalAlign.Center)
+
+      this.BackBtn(false)
+    }
+    .width(1536)
+    .height(1024)
+    .clip(true)
+    .linearGradient({
+      angle: 180,
+      colors: [['#B7E6FC', 0.0], ['#DFF4FF', 0.42], ['#FFF3DE', 1.0]]
+    })
   }
 
   build() {
-    Stack({ alignContent: Alignment.Top }) {
-      KidSkyBg()
-
-      Column() {
-        Row() {
-          KidBrand({
-            onTap: () => {
-              this.onBack();
-            }
-          })
-          Blank()
-          KidRoundBtn({
-            glyph: '←',
-            onTap: () => {
-              this.onBack();
-            }
-          })
-        }
-        .width('100%').alignItems(VerticalAlign.Center)
-
-        Column() {
-          Column() {
-            if (!this.checked) {
-              LoadingProgress().width(30).height(30).color(K3_CORAL)
-              Text('正在确认家长验证…')
-                .fontSize(13).fontWeight(FontWeight.Bold).fontColor(K3_INK_SOFT).margin({ top: 12 })
-            } else if (this.success) {
-              this.SuccessBlock()
-            } else if (!this.parentPinConfigured) {
-              this.NotConfiguredBlock()
-            } else if (this.recoverMode) {
-              this.RecoverBlock()
-            } else {
-              this.PadBlock()
-            }
-          }
-          .width('100%').padding({ left: 18, right: 18, top: 20, bottom: 20 })
-          .alignItems(HorizontalAlign.Center)
-          .linearGradient({ angle: 180, colors: [[K3_PAPER_TOP, 0.0], [K3_PAPER_BOTTOM, 1.0]] })
-          .borderRadius(30)
-        }
-        .width('100%').layoutWeight(1)
-        .justifyContent(FlexAlign.Center).alignItems(HorizontalAlign.Center)
+    KpRoot() {
+      if (this.isCompact()) {
+        this.CompactBody()
+      } else {
+        this.WideBody()
       }
-      .width('100%').height('100%').padding({ left: 16, right: 16, top: 8, bottom: 12 })
-      .constraintSize({ maxWidth: 560 })
     }
-    .width('100%').height('100%').backgroundColor(K3_SKY_MID)
   }
 }

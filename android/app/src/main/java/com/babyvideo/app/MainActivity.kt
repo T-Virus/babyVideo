@@ -58,7 +58,7 @@ class MainActivity : ComponentActivity() {
 
 private fun backTarget(vm: BabyViewModel, s: Screen): Screen = when (s) {
     is Screen.Categories -> Screen.Home
-    is Screen.Category -> Screen.Categories
+    is Screen.Category -> Screen.Home
     is Screen.Favorites -> Screen.Home
     is Screen.Settings -> Screen.Home
     is Screen.CollectionDetail -> Screen.Home

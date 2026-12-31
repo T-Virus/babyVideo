@@ -3,58 +3,78 @@ import { ceilMinutes, evaluate, visibleCollection } from '../common/Core';
 import {
   RecentProgressItem,
   isProgressCompleted,
+  lastPlayedEpisode,
+  playableEpisodes,
   recentProgress
 } from '../common/WatchProgress';
+import { kidArt, kidCat, kidCatOfCollection } from './KidV3';
 import {
-  KID_CATS,
-  KID_CAT_ORDER,
-  KidAddTile,
-  KidBrand,
-  KidCat,
-  KidCta,
-  KidDots,
-  KidParentBtn,
-  KidPill,
-  KidSkyBg,
-  KidState,
-  KidTile,
-  kidCat,
-  kidCatOfCollection
-} from './KidV3';
-import {
-  K3_CORAL,
-  K3_CORAL_DEEP,
-  K3_CORAL_LIGHT,
-  K3_CREAM,
-  K3_INK,
-  K3_INK_MUTED,
-  K3_INK_SOFT,
-  K3_INK_STRONG,
-  K3_PAPER_BOTTOM,
-  K3_PAPER_TOP,
-  K3_SKY_MID,
-  K3_SUN
+  KP_INK_MUTED,
+  KP_INK_SOFT,
+  KP_INK_STRONG,
+  KP_SKY_LOW,
+  KP_SKY_MID,
+  KP_SKY_TOP
 } from '../common/Theme';
+import { KpBrand, KpCta, KpCover, KpHlParentButton, KpRoot, KpStateCard, kpToast } from './KpUi';
 
 // ============================================================
-// 宝宝首页（V3 原型主题）：
-// 天空背景 + 品牌/家长入口 + 问候 + 时长横幅 → 三页分页：
-// ① 分类磁贴（2×4：我的收藏 + 7 大内容分类） ② 接着看 ③ 我的收藏；底部圆点 + 左右滑动切换。
-// 数据仍走 visibleCollection / evaluate / recentProgress，不改业务规则。
+// 宝宝首页（严格对齐 Web app/page.tsx + app/kid-proto.css 与 Android ui/KidHome.kt）：
+// - 宽屏/横屏：1536×1024 原型舞台。第 1 页为参考图 + 精确热区；第 2/3 页为「接着看 / 我的收藏」面板
+// - 窄屏竖屏：品牌栏 + 时长横幅 + 2×4 分类磁贴，底部固定分页圆点
+// - loading / error / empty / daily（今日时间用完）与时间气泡均与 Web 文案、尺寸、配色一致
+// 业务仍走 visibleCollection / evaluate / recentProgress，不改规则。
 // ============================================================
 
 const WATCH_MIN_SEC: number = 3; // 与 WatchProgress.RESUME_MIN_SEC 一致
+const KP_PANEL_TOP: number = 282;
+const KP_DOT_Y: number = 975;
+
+interface HomeHot {
+  cat: string;
+  label: string;
+  left: number;
+  top: number;
+  w: number;
+  h: number;
+}
+
+const KP_TILES: HomeHot[] = [
+  { cat: 'favorites', label: '我的收藏', left: 34, top: 300, w: 378, h: 312 },
+  { cat: 'habit', label: '好习惯', left: 430, top: 300, w: 348, h: 312 },
+  { cat: 'emotion', label: '心情故事', left: 790, top: 300, w: 348, h: 312 },
+  { cat: 'math', label: '数字游戏', left: 1150, top: 300, w: 346, h: 312 },
+  { cat: 'language', label: '听听故事', left: 34, top: 630, w: 378, h: 318 },
+  { cat: 'science', label: '奇妙发现', left: 430, top: 630, w: 348, h: 318 },
+  { cat: 'art', label: '唱唱画画', left: 790, top: 630, w: 348, h: 318 },
+  { cat: 'soothe', label: '睡前放松', left: 1150, top: 630, w: 346, h: 318 }
+];
+
+// 宽屏分页圆点中心 x（相对舞台）与参考图内圆点中心 x（相对 172 宽遮罩）
+const KP_DOT_X: number[] = [730, 771, 812];
+const KP_DOT_REL: number[] = [44, 85, 126];
+const KP_HOME_LABELS: string[] = [
+  '我的收藏', '好习惯', '心情故事', '数字游戏', '听听故事', '奇妙发现', '唱唱画画', '睡前放松'
+];
+
+interface HomeAltTile {
+  col: CollectionItem;
+  badge: string;
+  progress: number; // >0 显示进度条；-1 不显示
+  cover: string;
+}
 
 @Component
 export struct HomeView {
   @StorageProp('winWidth') winWidth: number = 360;
+  @StorageProp('winHeight') winHeight: number = 640;
   @Prop serverBase: string = '';
   @Prop collections: CollectionItem[] = [];
   @Prop episodes: EpisodeItem[] = [];
   @Prop settings: SettingsProfile = emptySettings();
   @Prop dailyUsedSec: number = 0;
-  @Prop dailyLocked: boolean = false;
-  @Prop remainDailySec: number = 0;
+  @Prop @Watch('onDailyLockedChange') dailyLocked: boolean = false;
+  @Prop @Watch('onRemainChange') remainDailySec: number = 0;
   @Prop favorites: string[] = [];
   @Prop progressRevision: number = 0;
   @State page: number = 1;
@@ -68,8 +88,25 @@ export struct HomeView {
   onEnd: (type: string) => void = () => {};
   onRefresh: () => void = () => {};
 
-  private pad(): number {
-    return this.winWidth >= 640 ? 24 : 16;
+  // ---------- 状态 ----------
+
+  onDailyLockedChange(): void {
+    this.syncLock();
+  }
+
+  onRemainChange(): void {
+    this.syncLock();
+  }
+
+  private syncLock(): void {
+    if (this.lockedNow() && this.page !== 1) {
+      this.page = 1;
+      this.popOpen = false;
+    }
+  }
+
+  private isCompact(): boolean {
+    return this.winWidth < 600 && this.winHeight > this.winWidth;
   }
 
   private lockedNow(): boolean {
@@ -80,9 +117,45 @@ export struct HomeView {
     return this.remainDailySec > 0 ? ceilMinutes(this.remainDailySec) : 0;
   }
 
-  private loadingEmpty(): boolean {
-    return this.collections.length === 0;
+  private stateName(): string {
+    if (this.collections.length === 0) {
+      return 'empty';
+    }
+    if (this.visibleCollections().length === 0) {
+      return 'empty';
+    }
+    if (this.lockedNow()) {
+      return 'daily';
+    }
+    return 'normal';
   }
+
+  private isNormal(): boolean {
+    return this.stateName() === 'normal';
+  }
+
+  private altMode(): boolean {
+    const st: string = this.stateName();
+    return (st === 'normal' && this.page !== 1) || st === 'empty';
+  }
+
+  private canPop(): boolean {
+    const st: string = this.stateName();
+    return st === 'normal' || st === 'daily';
+  }
+
+  private bannerText(): string {
+    const st: string = this.stateName();
+    if (st === 'empty') {
+      return '还没有可看的动画';
+    }
+    if (st === 'daily') {
+      return '今天的动画时间用完啦';
+    }
+    return '今天还有 ' + this.remainMin().toString() + ' 分钟动画时间';
+  }
+
+  // ---------- 数据 ----------
 
   private visibleCollections(): CollectionItem[] {
     const out: CollectionItem[] = [];
@@ -150,513 +223,1015 @@ export struct HomeView {
     return out;
   }
 
-  private pctOf(item: RecentProgressItem): number {
-    if (item.entry.durationSec <= 0) {
-      return 0;
+  private favCount(): number {
+    const vis: CollectionItem[] = this.visibleCollections();
+    let n: number = 0;
+    for (let i: number = 0; i < this.favorites.length; i++) {
+      for (let j: number = 0; j < vis.length; j++) {
+        if (vis[j].id === this.favorites[i]) {
+          n++;
+          break;
+        }
+      }
     }
-    const raw: number = Math.round(item.entry.posSec * 100 / item.entry.durationSec);
-    return raw < 0 ? 0 : (raw > 100 ? 100 : raw);
+    return n;
   }
 
-  private goPage(p: number): void {
-    this.page = p < 1 ? 1 : (p > 3 ? 3 : p);
+  private catCount(cat: string): number {
+    if (cat === 'favorites') {
+      return this.favCount();
+    }
+    const vis: CollectionItem[] = this.visibleCollections();
+    let n: number = 0;
+    for (let i: number = 0; i < vis.length; i++) {
+      if (vis[i].cat.indexOf(cat) >= 0) {
+        n++;
+      }
+    }
+    return n;
   }
 
-  // ---------- 行分组 ----------
+  private epCover(ep: EpisodeItem, col: CollectionItem): string {
+    const ec: string = ep.cover ?? '';
+    return ec.length > 0 ? ec : col.cover;
+  }
 
-  private catRows(): string[][] {
-    const out: string[][] = [];
-    for (let i: number = 0; i < KID_CAT_ORDER.length; i += 2) {
-      const row: string[] = [KID_CAT_ORDER[i]];
-      if (i + 1 < KID_CAT_ORDER.length) {
-        row.push(KID_CAT_ORDER[i + 1]);
+  private altTiles(): HomeAltTile[] {
+    const out: HomeAltTile[] = [];
+    if (this.page === 2) {
+      const list: RecentProgressItem[] = this.continueList();
+      for (let i: number = 0; i < list.length; i++) {
+        const it: RecentProgressItem = list[i];
+        const c: CollectionItem | null = this.collectionById(it.episode.collectionId);
+        if (c === null) {
+          continue;
+        }
+        const dur: number = it.entry.durationSec > 0 ? it.entry.durationSec : it.episode.duration;
+        const raw: number = dur > 0 ? Math.round(it.entry.posSec * 100 / dur) : 0;
+        const pct: number = raw < 1 ? 1 : (raw > 99 ? 99 : raw);
+        const bar: number = raw < 2 ? 2 : (raw > 98 ? 98 : raw);
+        out.push({
+          col: c,
+          badge: '第 ' + it.episode.no.toString() + ' 集 · ' + pct.toString() + '%',
+          progress: bar,
+          cover: this.epCover(it.episode, c)
+        });
+      }
+    } else if (this.page === 3) {
+      const favs: CollectionItem[] = this.favCollections();
+      for (let i: number = 0; i < favs.length; i++) {
+        out.push({ col: favs[i], badge: '★ 已收藏', progress: -1, cover: favs[i].cover });
+      }
+    }
+    return out;
+  }
+
+  /** 网格单元（不足 8 个时末尾放一个「去挑一个故事 / 发现更多故事」磁贴，用 null 表示） */
+  private altCells(): (HomeAltTile | null)[] {
+    const tiles: HomeAltTile[] = this.altTiles();
+    const cells: (HomeAltTile | null)[] = [];
+    for (let i: number = 0; i < tiles.length && i < 8; i++) {
+      cells.push(tiles[i]);
+    }
+    if (cells.length > 0 && cells.length < 8 && tiles.length < 8) {
+      cells.push(null);
+    }
+    return cells;
+  }
+
+  private altRows(): (HomeAltTile | null)[][] {
+    const cells: (HomeAltTile | null)[] = this.altCells();
+    const out: (HomeAltTile | null)[][] = [];
+    for (let i: number = 0; i < cells.length; i += 2) {
+      const row: (HomeAltTile | null)[] = [cells[i]];
+      if (i + 1 < cells.length) {
+        row.push(cells[i + 1]);
       }
       out.push(row);
     }
     return out;
+  }
+
+  private catRows(): string[][] {
+    const out: string[][] = [];
+    for (let i: number = 0; i < KP_TILES.length; i += 2) {
+      const row: string[] = [KP_TILES[i].cat];
+      if (i + 1 < KP_TILES.length) {
+        row.push(KP_TILES[i + 1].cat);
+      }
+      out.push(row);
+    }
+    return out;
+  }
+
+  private cellSig(cell: HomeAltTile | null): string {
+    if (cell === null) {
+      return 'add';
+    }
+    return cell.col.id + '|' + cell.badge + '|' + cell.progress.toString();
+  }
+
+  private altCellKey(cell: HomeAltTile | null, idx: number): string {
+    return 'p' + this.page.toString() + '-' + idx.toString() + '-' + this.cellSig(cell);
+  }
+
+  private altRowKey(row: (HomeAltTile | null)[], idx: number): string {
+    const a: string = row.length > 0 ? this.cellSig(row[0]) : '';
+    const b: string = row.length > 1 ? this.cellSig(row[1]) : '';
+    return 'p' + this.page.toString() + '-' + idx.toString() + '-' + a + '+' + b;
   }
 
   private catRowKey(row: string[], idx: number): string {
     return idx.toString() + '-' + row[0];
   }
 
-  /** 接着看分页：2 列；不足 8 个时末尾放「去挑一个故事」磁贴（用 null 表示） */
-  private continueRows(): (RecentProgressItem | null)[][] {
-    const list: RecentProgressItem[] = this.continueList();
-    const cells: (RecentProgressItem | null)[] = [];
-    for (let i: number = 0; i < list.length; i++) {
-      cells.push(list[i]);
+  // ---------- 交互 ----------
+
+  private goPage(p: number): void {
+    this.page = p < 1 ? 1 : (p > 3 ? 3 : p);
+    this.popOpen = false;
+  }
+
+  private onCatTap(cat: string): void {
+    if (cat === 'favorites') {
+      this.onOpenFavorites();
+    } else {
+      this.onOpenCategory(cat);
     }
-    if (cells.length > 0 && cells.length < 8) {
-      cells.push(null);
-    }
-    const out: (RecentProgressItem | null)[][] = [];
-    for (let i: number = 0; i < cells.length; i += 2) {
-      const row: (RecentProgressItem | null)[] = [cells[i]];
-      if (i + 1 < cells.length) {
-        row.push(cells[i + 1]);
+  }
+
+  private resumeEpisodeId(cid: string): string {
+    const eps: EpisodeItem[] = [];
+    for (let i: number = 0; i < this.episodes.length; i++) {
+      if (this.episodes[i].collectionId === cid) {
+        eps.push(this.episodes[i]);
       }
-      out.push(row);
     }
-    return out;
+    const last = lastPlayedEpisode(cid, eps);
+    if (last !== null) {
+      return last.episodeId;
+    }
+    const ordered: EpisodeItem[] = playableEpisodes(eps);
+    return ordered.length > 0 ? ordered[0].id : '';
   }
 
-  private continueRowKey(row: (RecentProgressItem | null)[], idx: number): string {
-    return idx.toString() + '-' + (row[0] === null ? 'add' : row[0].episode.id);
-  }
-
-  private favRows(): (CollectionItem | null)[][] {
-    const list: CollectionItem[] = this.favCollections();
-    const cells: (CollectionItem | null)[] = [];
-    for (let i: number = 0; i < list.length; i++) {
-      cells.push(list[i]);
-    }
-    if (cells.length > 0) {
-      cells.push(null);
-    }
-    const out: (CollectionItem | null)[][] = [];
-    for (let i: number = 0; i < cells.length; i += 2) {
-      const row: (CollectionItem | null)[] = [cells[i]];
-      if (i + 1 < cells.length) {
-        row.push(cells[i + 1]);
+  private onAltTileTap(item: HomeAltTile): void {
+    if (this.page === 2) {
+      const target: string = this.resumeEpisodeId(item.col.id);
+      if (target.length > 0) {
+        this.onOpenPlayer(target);
       }
-      out.push(row);
+    } else {
+      this.onOpenCollection(item.col.id);
     }
-    return out;
   }
 
-  private favRowKey(row: (CollectionItem | null)[], idx: number): string {
-    return idx.toString() + '-' + (row[0] === null ? 'add' : row[0].id);
+  // ---------- 时间气泡数据 ----------
+
+  private totalSec(): number {
+    return Math.max(1, this.settings.dailyLimitSec);
   }
 
-  private catOfItem(item: RecentProgressItem): KidCat {
-    const col: CollectionItem | null = this.collectionById(item.episode.collectionId);
-    if (col === null) {
-      return kidCat('habit');
-    }
-    return kidCatOfCollection(col.cat);
+  private remainSec(): number {
+    return Math.max(0, this.remainDailySec);
   }
 
-  private colTitle(item: RecentProgressItem): string {
-    const col: CollectionItem | null = this.collectionById(item.episode.collectionId);
-    return col === null ? item.episode.title : col.title;
+  private usedSec(): number {
+    return Math.max(0, this.totalSec() - this.remainSec());
   }
 
-  // ---------- 构建块 ----------
+  private usedPct(): number {
+    const raw: number = Math.round(this.usedSec() * 100 / this.totalSec());
+    return raw < 0 ? 0 : (raw > 100 ? 100 : raw);
+  }
+
+  private usedBarWidth(): string {
+    const p: number = this.usedPct();
+    return (p <= 0 ? 0.5 : p).toString() + '%';
+  }
+
+  private totalMin(): number {
+    return Math.round(this.totalSec() / 60);
+  }
+
+  private onceMin(): number {
+    return Math.round(this.settings.onceLimitSec / 60);
+  }
+
+  private ageText(): string {
+    const y: number = this.settings.age.years;
+    const m: number = this.settings.age.months;
+    return m > 0 ? y.toString() + ' 岁 ' + m.toString() + ' 个月' : y.toString() + ' 岁';
+  }
+
+  private pctW(p: number): string {
+    return p.toString() + '%';
+  }
+
+  private compactPopWidth(): number {
+    const w: number = this.winWidth - 28;
+    return w > 360 ? 360 : w;
+  }
+
+  private compactLockWidth(): number {
+    const w: number = this.winWidth - 32;
+    return w > 360 ? 360 : w;
+  }
+
+  // ============================================================
+  // 紧凑（≤599 竖屏）
+  // ============================================================
 
   @Builder
-  TopBar() {
+  HlBanner() {
     Row() {
-      KidBrand({
-        onTap: () => {
-          this.goPage(1);
-        }
-      })
-      Blank()
-      KidParentBtn({
-        onTap: () => {
-          this.onOpenParent();
-        }
-      })
-    }
-    .width('100%').alignItems(VerticalAlign.Center)
-  }
-
-  @Builder
-  Greeting() {
-    Row() {
-      Column() {
-        Text('嗨，宝贝！')
-          .fontSize(26).fontWeight(FontWeight.Bold).fontColor(K3_INK_STRONG)
-        Text('今天也有新发现')
-          .fontSize(12).fontWeight(600).fontColor(K3_INK_SOFT).margin({ top: 2 })
-      }
-      .alignItems(HorizontalAlign.Start).layoutWeight(1)
-
-      Stack() {
-        Image($r('app.media.kid_bunny')).width('100%').height('100%').objectFit(ImageFit.Cover)
-      }
-      .width(64).height(64).borderRadius(20).clip(true)
-    }
-    .width('100%').alignItems(VerticalAlign.Center).margin({ top: 6 })
-  }
-
-  @Builder
-  TimeBanner() {
-    Row() {
-      Stack() {
-        Image(this.lockedNow() ? $r('app.media.kid_moon') : $r('app.media.kid_star'))
-          .width('100%').height('100%').objectFit(ImageFit.Cover)
-      }
-      .width(26).height(26).borderRadius(8).clip(true)
-
+      Image(this.lockedNow() ? $r('app.media.kid_moon') : $r('app.media.kid_star'))
+        .width(32).height(32).objectFit(ImageFit.Cover).borderRadius(11).clip(true)
       Text(this.bannerText())
-        .fontSize(14).fontWeight(FontWeight.Bold)
-        .fontColor(this.lockedNow() ? '#3C4C9E' : K3_INK)
+        .fontSize(14).fontWeight(900).fontColor('#5E7A3A')
         .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
-        .layoutWeight(1).margin({ left: 8, right: 8 })
-
-      if (!this.loadingEmpty()) {
-        Text('›').fontSize(18).fontWeight(FontWeight.Bold).fontColor(K3_INK_MUTED)
+        .layoutWeight(1)
+        .margin({ left: 9 })
+      if (this.canPop()) {
+        Text('›').fontSize(20).fontWeight(400).fontColor('#7B6A3F').lineHeight(20)
       }
     }
-    .width('100%').height(48).padding({ left: 14, right: 14 })
-    .backgroundColor(this.lockedNow() ? '#EEF1FF' : '#FFFEF9')
-    .borderRadius(24).alignItems(VerticalAlign.Center)
-    .shadow({ radius: 6, color: '#1F8A6034', offsetX: 0, offsetY: 3 })
+    .width('100%').height(44)
+    .padding({ left: 8, right: 14 })
+    .alignItems(VerticalAlign.Center)
+    .borderRadius(999).clip(true)
+    .linearGradient({ angle: 180, colors: [['#FFF6C8', 0.0], ['#FBE6A0', 1.0]] })
+    .shadow({ radius: 5, color: '#2EC49A46', offsetX: 0, offsetY: 2 })
+    .margin({ top: 10 })
     .onClick(() => {
-      if (!this.loadingEmpty()) {
-        this.popOpen = true;
+      if (this.canPop()) {
+        this.popOpen = !this.popOpen;
       }
     })
   }
 
-  private bannerText(): string {
-    if (this.loadingEmpty()) {
-      return '正在准备今天的故事…';
-    }
-    if (this.lockedNow()) {
-      return '今天的动画时间用完啦，明天再来吧';
-    }
-    return '今天还有 ' + this.remainMin().toString() + ' 分钟动画时间';
-  }
-
   @Builder
-  CategoriesPage() {
-    Column() {
-      Row() {
-        Text('想看哪一种？')
-          .fontSize(17).fontWeight(FontWeight.Bold).fontColor(K3_INK_STRONG)
-          .layoutWeight(1)
-        Text('挑一个喜欢的吧').fontSize(12).fontWeight(600).fontColor(K3_INK_MUTED)
-      }
-      .width('100%').alignItems(VerticalAlign.Bottom).margin({ bottom: 10 })
-
+  CompactCategoryGrid() {
+    Column({ space: 10 }) {
       ForEach(this.catRows(), (row: string[], idx: number) => {
-        Row({ space: 12 }) {
-          ForEach(row, (id: string) => {
+        Row({ space: 10 }) {
+          ForEach(row, (cat: string) => {
             Column() {
-              KidTile({
-                cat: kidCat(id),
-                label: kidCat(id).name,
-                onTap: () => {
-                  if (id === 'favorites') {
-                    this.onOpenFavorites();
-                  } else {
-                    this.onOpenCategory(id);
-                  }
-                }
-              })
+              this.CompactCatTile(cat)
             }
             .layoutWeight(1)
-          }, (id: string) => id)
-          if (row.length < 2) {
-            Column() {
-            }
-            .layoutWeight(1)
-          }
+          }, (cat: string) => cat)
         }
-        .width('100%').alignItems(VerticalAlign.Top).margin({ bottom: 2 })
+        .width('100%').alignItems(VerticalAlign.Top)
       }, (row: string[], idx: number) => this.catRowKey(row, idx))
     }
-    .width('100%').alignItems(HorizontalAlign.Start)
+    .width('100%').padding({ top: 12 })
   }
 
   @Builder
-  ContinuePage() {
-    Column() {
+  CompactCatTile(cat: string) {
+    Stack({ alignContent: Alignment.Bottom }) {
+      Image(kidArt(kidCat(cat).art))
+        .width('100%').height('100%').objectFit(ImageFit.Cover)
       Row() {
-        Text('接着看')
-          .fontSize(17).fontWeight(FontWeight.Bold).fontColor(K3_INK_STRONG)
-          .layoutWeight(1)
-        Text(this.continueList().length === 0 ? '还没有记录' : '上次看到这里')
-          .fontSize(12).fontWeight(600).fontColor(K3_INK_MUTED)
+        Text(kidCat(cat).name)
+          .fontSize(16).fontWeight(900).fontColor(kidCat(cat).ink)
+          .letterSpacing(0.3).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
       }
-      .width('100%').alignItems(VerticalAlign.Bottom).margin({ bottom: 10 })
+      .height(36)
+      .constraintSize({ minWidth: '66%', maxWidth: '82%' })
+      .padding({ left: 14, right: 14 })
+      .justifyContent(FlexAlign.Center)
+      .borderRadius(999)
+      .linearGradient({ angle: 180, colors: [['#FFFDF7', 0.0], ['#FFF3DE', 1.0]] })
+      .shadow({ radius: 4, color: '#248C5F2D', offsetX: 0, offsetY: 2 })
+      .margin({ bottom: 10 })
+    }
+    .width('100%').aspectRatio(1.24)
+    .borderRadius(26).clip(true)
+    .linearGradient({ angle: 180, colors: [[kidCat(cat).c1, 0.0], [kidCat(cat).c2, 1.0]] })
+    .shadow({ radius: 6, color: '#33825A2D', offsetX: 0, offsetY: 3 })
+    .onClick(() => {
+      this.onCatTap(cat);
+    })
+  }
 
-      if (this.continueList().length === 0) {
-        KidState({
-          art: 'book',
-          title: '还没有接着看的故事',
-          desc: '挑一个喜欢的故事，看一会儿就会出现在这里啦。',
-          actionLabel: '去挑一个故事',
-          onAction: () => {
+  @Builder
+  CompactAltTile(item: HomeAltTile) {
+    Stack({ alignContent: Alignment.Bottom }) {
+      KpCover({
+        serverBase: this.serverBase,
+        cover: item.cover,
+        artKey: kidCatOfCollection(item.col.cat).art
+      })
+      Column({ space: 2 }) {
+        Row() {
+          Text(item.col.title)
+            .fontSize(16).fontWeight(900).fontColor(kidCatOfCollection(item.col.cat).ink)
+            .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+        }
+        .height(36)
+        .constraintSize({ minWidth: '66%', maxWidth: '82%' })
+        .padding({ left: 14, right: 14 })
+        .justifyContent(FlexAlign.Center)
+        .borderRadius(999)
+        .linearGradient({ angle: 180, colors: [['#FFFDF7', 0.0], ['#FFF3DE', 1.0]] })
+        .shadow({ radius: 4, color: '#248C5F2D', offsetX: 0, offsetY: 2 })
+
+        if (item.progress > 0) {
+          Row() {
+            Row()
+              .width(this.pctW(item.progress)).height(4).borderRadius(99)
+              .backgroundColor(kidCatOfCollection(item.col.cat).ink)
+          }
+          .width('80%').height(4).borderRadius(99).backgroundColor('#8CFFFFFF')
+        }
+      }
+      .width('100%').alignItems(HorizontalAlign.Center)
+      .padding({ bottom: item.progress > 0 ? 4 : 10 })
+    }
+    .width('100%').aspectRatio(1.24)
+    .borderRadius(26).clip(true)
+    .linearGradient({ angle: 180, colors: [[kidCatOfCollection(item.col.cat).c1, 0.0], [kidCatOfCollection(item.col.cat).c2, 1.0]] })
+    .onClick(() => {
+      this.onAltTileTap(item);
+    })
+  }
+
+  @Builder
+  CompactAddTile() {
+    Column() {
+      Stack({ alignContent: Alignment.Center }) {
+        Text('＋').fontSize(28).fontWeight(700).fontColor('#C28F54')
+      }
+      .width(46).height(46).borderRadius(999).backgroundColor('#FFFDF7')
+      Text(this.page === 3 ? '发现更多故事' : '去挑一个故事')
+        .fontSize(15).fontWeight(900).fontColor(KP_INK_SOFT)
+        .margin({ top: 6 })
+    }
+    .width('100%').aspectRatio(1.24)
+    .justifyContent(FlexAlign.Center).alignItems(HorizontalAlign.Center)
+    .borderRadius(26).clip(true)
+    .linearGradient({ angle: 180, colors: [['#FFF8EA', 0.0], ['#FFEFD8', 1.0]] })
+    .border({ width: 4, color: '#59D6B88C', radius: 26 })
+    .onClick(() => {
+      this.goPage(1);
+    })
+  }
+
+  @Builder
+  CompactAltPanel() {
+    if (this.stateName() === 'empty') {
+      Column() {
+        KpStateCard({
+          compact: true,
+          artKind: 'empty',
+          artKey: 'star',
+          title: '还没有可看的动画',
+          desc: '请家长进入管理后台，新建合集、添加分集并上传视频，添加后这里就会自动出现。',
+          primaryLabel: '刷新看看',
+          ghostLabel: '家长设置',
+          onPrimary: () => {
+            this.onRefresh();
+          },
+          onGhost: () => {
+            this.onOpenParent();
+          }
+        })
+      }
+      .width('100%').padding({ top: 24 })
+    } else if (this.altTiles().length === 0) {
+      Column() {
+        KpStateCard({
+          compact: true,
+          artKey: this.page === 3 ? 'star' : 'book',
+          title: this.page === 3 ? '还没有喜欢的故事' : '还没有接着看的故事',
+          desc: this.page === 3 ? '点开喜欢的动画，按一下星星就能收藏啦。' : '挑一个喜欢的故事，看一会儿就会出现在这里。',
+          primaryLabel: '去挑一个故事',
+          onPrimary: () => {
             this.goPage(1);
           }
         })
-      } else {
-        ForEach(this.continueRows(), (row: (RecentProgressItem | null)[], idx: number) => {
-          Row({ space: 12 }) {
-            ForEach(row, (cell: RecentProgressItem | null) => {
+      }
+      .width('100%').padding({ top: 24 })
+    } else {
+      Column({ space: 10 }) {
+        ForEach(this.altRows(), (row: (HomeAltTile | null)[], ridx: number) => {
+          Row({ space: 10 }) {
+            ForEach(row, (cell: HomeAltTile | null, cidx: number) => {
               Column() {
                 if (cell === null) {
-                  KidAddTile({
-                    label: '去挑一个故事',
-                    sub: '回到分类',
-                    onTap: () => {
-                      this.goPage(1);
-                    }
-                  })
+                  this.CompactAddTile()
                 } else {
-                  KidTile({
-                    cat: this.catOfItem(cell),
-                    label: this.colTitle(cell),
-                    badge: '第 ' + cell.episode.no.toString() + ' 集 · ' + this.pctOf(cell).toString() + '%',
-                    progress: this.pctOf(cell),
-                    onTap: () => {
-                      if (this.lockedNow()) {
-                        this.onEnd('daily');
-                      } else {
-                        this.onOpenPlayer(cell.episode.id);
-                      }
-                    }
-                  })
+                  this.CompactAltTile(cell)
                 }
               }
               .layoutWeight(1)
-            }, (cell: RecentProgressItem | null, i: number) => (cell === null ? 'add-' + i.toString() : cell.episode.id))
+            }, (cell: HomeAltTile | null, cidx: number) => this.altCellKey(cell, ridx * 2 + cidx))
             if (row.length < 2) {
               Column() {
               }
               .layoutWeight(1)
             }
           }
-          .width('100%').alignItems(VerticalAlign.Top).margin({ bottom: 2 })
-        }, (row: (RecentProgressItem | null)[], idx: number) => this.continueRowKey(row, idx))
+          .width('100%').alignItems(VerticalAlign.Top)
+        }, (row: (HomeAltTile | null)[], idx: number) => this.altRowKey(row, idx))
       }
+      .width('100%').padding({ left: 14, right: 14, top: 16, bottom: 64 })
     }
-    .width('100%').alignItems(HorizontalAlign.Start)
   }
 
   @Builder
-  FavoritesPage() {
-    Column() {
-      Row() {
-        Text('我的收藏')
-          .fontSize(17).fontWeight(FontWeight.Bold).fontColor(K3_INK_STRONG)
-          .layoutWeight(1)
-        Text(this.favCollections().length === 0 ? '还没有收藏' : '喜欢的故事都在这里')
-          .fontSize(12).fontWeight(600).fontColor(K3_INK_MUTED)
-      }
-      .width('100%').alignItems(VerticalAlign.Bottom).margin({ bottom: 10 })
+  CompactDots() {
+    Row({ space: 16 }) {
+      ForEach([1, 2, 3], (p: number) => {
+        Stack({ alignContent: Alignment.Center }) {
+          Stack()
+            .width(this.page === p ? 16 : 10)
+            .height(this.page === p ? 16 : 10)
+            .borderRadius(999)
+            .backgroundColor(this.page === p ? '#FDBF3C' : '#E8D5C0')
+        }
+        .width(24).height(24)
+        .onClick(() => {
+          this.goPage(p);
+        })
+      }, (p: number) => p.toString())
+    }
+    .margin({ bottom: 14 })
+  }
 
-      if (this.favCollections().length === 0) {
-        KidState({
-          art: 'star',
-          title: '还没有喜欢的故事',
-          desc: '点开喜欢的动画，按一下星星就能收藏啦。',
-          actionLabel: '去挑一个故事',
-          onAction: () => {
-            this.goPage(1);
+  @Builder
+  CompactBody() {
+    Stack({ alignContent: Alignment.Bottom }) {
+      Column() {
+        Row() {
+          KpBrand({
+            compact: true,
+            onTap: () => {
+              this.goPage(1);
+            }
+          })
+          Blank()
+          KpHlParentButton({
+            onTap: () => {
+              this.onOpenParent();
+            }
+          })
+        }
+        .width('100%').height(36).alignItems(VerticalAlign.Center)
+
+        if (!this.altMode()) {
+          Scroll() {
+            Column() {
+              this.HlBanner()
+              this.CompactCategoryGrid()
+            }
+            .width('100%').padding({ bottom: 68 })
+          }
+          .width('100%').layoutWeight(1).scrollBar(BarState.Off)
+        } else {
+          this.HlBanner()
+          Stack() {
+            Scroll() {
+              this.CompactAltPanel()
+            }
+            .width('100%').height('100%').scrollBar(BarState.Off)
+          }
+          .width('100%').layoutWeight(1)
+          .margin({ top: 6 })
+          .borderRadius({ topLeft: 28, topRight: 28 }).clip(true)
+          .linearGradient({ angle: 180, colors: [['#FFFCF6', 0.0], ['#FFF9F1', 1.0]] })
+        }
+      }
+      .width('100%').height('100%')
+      .padding({ left: 12, right: 12, top: 12 })
+
+      if (this.isNormal()) {
+        this.CompactDots()
+      }
+      if (this.stateName() === 'daily') {
+        this.CompactLockOverlay()
+      }
+      if (this.popOpen && this.canPop()) {
+        this.CompactPopover()
+      }
+    }
+    .width('100%').height('100%')
+    .linearGradient({
+      angle: 180,
+      colors: [[KP_SKY_TOP, 0.0], [KP_SKY_MID, 0.52], [KP_SKY_LOW, 1.0]]
+    })
+    .gesture(
+      PanGesture({ fingers: 1, direction: PanDirection.Horizontal, distance: 24 })
+        .onActionEnd((event: GestureEvent) => {
+          const dx: number = event.offsetX;
+          if (dx < -40) {
+            this.goPage(this.page + 1);
+          } else if (dx > 40) {
+            this.goPage(this.page - 1);
           }
         })
-      } else {
-        ForEach(this.favRows(), (row: (CollectionItem | null)[], idx: number) => {
-          Row({ space: 12 }) {
-            ForEach(row, (cell: CollectionItem | null) => {
-              Column() {
-                if (cell === null) {
-                  KidAddTile({
-                    label: '发现更多故事',
-                    sub: '看看别的分类',
-                    onTap: () => {
-                      this.goPage(1);
-                    }
-                  })
-                } else {
-                  KidTile({
-                    cat: kidCatOfCollection(cell.cat),
-                    label: cell.title,
-                    badge: '★ 已收藏',
-                    onTap: () => {
-                      if (this.lockedNow()) {
-                        this.onEnd('daily');
-                      } else {
-                        this.onOpenCollection(cell.id);
-                      }
-                    }
-                  })
-                }
-              }
-              .layoutWeight(1)
-            }, (cell: CollectionItem | null, i: number) => (cell === null ? 'add-' + i.toString() : cell.id))
-            if (row.length < 2) {
-              Column() {
-              }
-              .layoutWeight(1)
-            }
-          }
-          .width('100%').alignItems(VerticalAlign.Top).margin({ bottom: 2 })
-        }, (row: (CollectionItem | null)[], idx: number) => this.favRowKey(row, idx))
-      }
-    }
-    .width('100%').alignItems(HorizontalAlign.Start)
+    )
   }
 
   @Builder
-  TimePopover() {
+  CompactLockOverlay() {
     Stack({ alignContent: Alignment.Center }) {
-      Row() {
+      Row()
+        .width('100%').height('100%')
+        .backgroundColor('#A8FFF8EE')
+        .onClick(() => {
+        })
+      Column() {
+        Stack({ alignContent: Alignment.Center }) {
+          Image($r('app.media.kid_moon'))
+            .width(86).height(86).objectFit(ImageFit.Cover).borderRadius(26).clip(true)
+        }
+        .width(86).height(86).borderRadius(26).backgroundColor('#DDE7FF')
+
+        Text('今天看完啦')
+          .fontSize(24).fontWeight(900).fontColor(KP_INK_STRONG)
+          .margin({ top: 10 })
+        Text('今天的动画时间用完啦，明天再来一起玩吧。')
+          .fontSize(14).fontWeight(700).fontColor(KP_INK_SOFT).lineHeight(21.7)
+          .textAlign(TextAlign.Center)
+          .margin({ top: 6 })
+        Row() {
+          KpCta({
+            text: '知道啦',
+            compact: true,
+            btnHeight: 48,
+            fontSize: 16,
+            radius: 18,
+            showPlay: false,
+            minWidth: 160,
+            onTap: () => {
+              kpToast('明天再来一起看动画吧');
+            }
+          })
+        }
+        .margin({ top: 12 })
       }
-      .width('100%').height('100%').backgroundColor('#66000000')
+      .width(this.compactLockWidth())
+      .padding({ left: 18, right: 18, top: 22, bottom: 20 })
+      .alignItems(HorizontalAlign.Center)
+      .borderRadius(28).clip(true)
+      .linearGradient({ angle: 180, colors: [['#FFFDF8', 0.0], ['#FFF5E6', 1.0]] })
+      .shadow({ radius: 20, color: '#47462F19', offsetX: 0, offsetY: 8 })
+      .onClick(() => {
+      })
+    }
+    .width('100%').height('100%')
+  }
+
+  @Builder
+  CompactPopover() {
+    Stack({ alignContent: Alignment.Center }) {
+      Row()
+        .width('100%').height('100%')
+        .backgroundColor('#33000000')
+        .onClick(() => {
+          this.popOpen = false;
+        })
+      Column() {
+        this.PopoverContent(true)
+      }
+      .width(this.compactPopWidth())
+      .padding(18)
+      .borderRadius(26).clip(true)
+      .linearGradient({ angle: 180, colors: [['#FFFDF8', 0.0], ['#FFF4E2', 1.0]] })
+      .shadow({ radius: 22, color: '#47462F19', offsetX: 0, offsetY: 10 })
+      .onClick(() => {
+      })
+    }
+    .width('100%').height('100%')
+  }
+
+  // ============================================================
+  // 宽屏（1536×1024 舞台）
+  // ============================================================
+
+  @Builder
+  WideBanner() {
+    Row() {
+      Stack({ alignContent: Alignment.Center }) {
+        Image($r('app.media.kid_star'))
+          .width(64).height(64).objectFit(ImageFit.Cover).borderRadius(20).clip(true)
+      }
+      .width(64).height(64).borderRadius(20).backgroundColor('#FFF3D6')
+      Text('今天的动画时间用完啦，明天再来吧')
+        .fontSize(31).fontWeight(900).fontColor('#5E7A3A')
+        .letterSpacing(0.3).lineHeight(38.75).maxLines(1)
+        .margin({ left: 16 })
+    }
+    .width(704).height(112).padding({ left: 34, right: 34 })
+    .alignItems(VerticalAlign.Center)
+    .borderRadius(56).clip(true)
+    .linearGradient({ angle: 180, colors: [['#FFF6C8', 0.0], ['#FBE6A0', 1.0]] })
+    .position({ x: 116, y: 148 })
+  }
+
+  @Builder
+  WideAltTile(item: HomeAltTile, r: HomeHot) {
+    Stack({ alignContent: Alignment.TopStart }) {
+      KpCover({
+        serverBase: this.serverBase,
+        cover: item.cover,
+        artKey: kidCatOfCollection(item.col.cat).art
+      })
+      Row() {
+        Text(item.badge)
+          .fontSize(16).fontWeight(900).fontColor(KP_INK_STRONG).maxLines(1)
+      }
+      .height(36).padding({ left: 14, right: 14 })
+      .borderRadius(999)
+      .backgroundColor('#EBFFFCF4')
+      .position({ x: 18, y: 18 })
+
+      Stack({ alignContent: Alignment.Bottom }) {
+        Column({ space: 4 }) {
+          Row() {
+            Text(item.col.title)
+              .fontSize(30).fontWeight(900).fontColor(kidCatOfCollection(item.col.cat).ink)
+              .letterSpacing(0.6).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+          }
+          .height(64)
+          .constraintSize({ minWidth: r.w * 0.70, maxWidth: r.w * 0.88 })
+          .padding({ left: 24, right: 24 })
+          .justifyContent(FlexAlign.Center)
+          .borderRadius(999)
+          .linearGradient({ angle: 180, colors: [['#FFFEF8', 0.0], ['#FFF3DD', 1.0]] })
+
+          if (item.progress > 0) {
+            Row() {
+              Row()
+                .width(this.pctW(item.progress)).height(7).borderRadius(99)
+                .backgroundColor(kidCatOfCollection(item.col.cat).ink)
+            }
+            .width('84%').height(7).borderRadius(99).backgroundColor('#8CFFFFFF')
+          }
+        }
+        .width('100%').alignItems(HorizontalAlign.Center)
+        .padding({ bottom: item.progress > 0 ? 9 : 20 })
+      }
+      .width('100%').height('100%')
+    }
+    .width(r.w).height(r.h)
+    .borderRadius(40).clip(true)
+    .linearGradient({ angle: 180, colors: [[kidCatOfCollection(item.col.cat).c1, 0.0], [kidCatOfCollection(item.col.cat).c2, 1.0]] })
+    .shadow({ radius: 14, color: '#1F825A2D', offsetX: 0, offsetY: 8 })
+    .position({ x: r.left, y: r.top - KP_PANEL_TOP })
+    .onClick(() => {
+      this.onAltTileTap(item);
+    })
+  }
+
+  @Builder
+  WideAddTile(r: HomeHot) {
+    Column() {
+      Stack({ alignContent: Alignment.Center }) {
+        Text('＋').fontSize(50).fontWeight(700).fontColor('#C28F54')
+      }
+      .width(88).height(88).borderRadius(999).backgroundColor('#FFFDF7')
+      Text(this.page === 3 ? '发现更多故事' : '去挑一个故事')
+        .fontSize(26).fontWeight(900).fontColor(KP_INK_SOFT)
+        .margin({ top: 14 })
+      Text(this.page === 3 ? '看看别的分类' : '回到分类')
+        .fontSize(17).fontWeight(700).fontColor(KP_INK_MUTED)
+        .margin({ top: 4 })
+    }
+    .width(r.w).height(r.h)
+    .justifyContent(FlexAlign.Center).alignItems(HorizontalAlign.Center)
+    .borderRadius(40).clip(true)
+    .linearGradient({ angle: 180, colors: [['#FFF8EA', 0.0], ['#FFEFD8', 1.0]] })
+    .border({ width: 4, color: '#59D6B88C', radius: 40 })
+    .position({ x: r.left, y: r.top - KP_PANEL_TOP })
+    .onClick(() => {
+      this.goPage(1);
+    })
+  }
+
+  @Builder
+  WideAltPanel() {
+    if (this.stateName() === 'empty') {
+      Stack({ alignContent: Alignment.Center }) {
+        KpStateCard({
+          compact: false,
+          artKind: 'empty',
+          artKey: 'star',
+          title: '还没有可看的动画',
+          desc: '请家长进入管理后台，新建合集、添加分集并上传视频，添加后这里就会自动出现。',
+          primaryLabel: '刷新看看',
+          ghostLabel: '家长设置',
+          onPrimary: () => {
+            this.onRefresh();
+          },
+          onGhost: () => {
+            this.onOpenParent();
+          }
+        })
+      }
+      .width(1536).height(742)
+    } else if (this.altTiles().length === 0) {
+      Stack({ alignContent: Alignment.Center }) {
+        KpStateCard({
+          compact: false,
+          artKey: this.page === 3 ? 'star' : 'book',
+          title: this.page === 3 ? '还没有喜欢的故事' : '还没有接着看的故事',
+          desc: this.page === 3 ? '点开喜欢的动画，按一下星星就能收藏啦。' : '挑一个喜欢的故事，看一会儿就会出现在这里。',
+          primaryLabel: '去挑一个故事',
+          onPrimary: () => {
+            this.goPage(1);
+          }
+        })
+      }
+      .width(1536).height(742)
+    } else {
+      ForEach(this.altCells(), (cell: HomeAltTile | null, i: number) => {
+        if (i < KP_TILES.length) {
+          if (cell === null) {
+            this.WideAddTile(KP_TILES[i])
+          } else {
+            this.WideAltTile(cell, KP_TILES[i])
+          }
+        }
+      }, (cell: HomeAltTile | null, i: number) => this.altCellKey(cell, i))
+
+      ForEach(KP_DOT_X, (x: number, i: number) => {
+        Stack()
+          .width(this.page === i + 1 ? 26 : 20)
+          .height(this.page === i + 1 ? 26 : 20)
+          .borderRadius(999)
+          .backgroundColor(this.page === i + 1 ? '#FDBF3C' : '#F1DDCB')
+          .position({
+            x: x - (this.page === i + 1 ? 13 : 10),
+            y: 693 - (this.page === i + 1 ? 13 : 10)
+          })
+      }, (x: number, i: number) => 'pd' + i.toString())
+    }
+  }
+
+  @Builder
+  WideLockOverlay() {
+    Row()
+      .width(1536).height(742)
+      .borderRadius({ topLeft: 46, topRight: 46 })
+      .backgroundColor('#A8FFF8EE')
+      .position({ x: 0, y: KP_PANEL_TOP })
+      .onClick(() => {
+      })
+    Column() {
+      Stack({ alignContent: Alignment.Center }) {
+        Image($r('app.media.kid_moon'))
+          .width(132).height(132).objectFit(ImageFit.Cover).borderRadius(40).clip(true)
+      }
+      .width(132).height(132).borderRadius(40).backgroundColor('#DDE7FF')
+
+      Text('今天看完啦')
+        .fontSize(38).fontWeight(900).fontColor(KP_INK_STRONG)
+        .margin({ top: 14 })
+      Text('今天的动画时间用完啦，明天再来一起玩吧。')
+        .fontSize(21).fontWeight(700).fontColor(KP_INK_SOFT).lineHeight(32.55)
+        .textAlign(TextAlign.Center)
+        .margin({ top: 8 })
+      Row() {
+        KpCta({
+          text: '知道啦',
+          compact: false,
+          btnHeight: 70,
+          fontSize: 24,
+          radius: 24,
+          showPlay: false,
+          minWidth: 260,
+          onTap: () => {
+            kpToast('明天再来一起看动画吧');
+          }
+        })
+      }
+      .margin({ top: 18 })
+    }
+    .width(590)
+    .padding({ left: 36, right: 36, top: 30, bottom: 30 })
+    .alignItems(HorizontalAlign.Center)
+    .borderRadius(44).clip(true)
+    .linearGradient({ angle: 180, colors: [['#FFFDF8', 0.0], ['#FFF5E6', 1.0]] })
+    .shadow({ radius: 24, color: '#47462F19', offsetX: 0, offsetY: 10 })
+    .position({ x: 473, y: 422 })
+    .onClick(() => {
+    })
+  }
+
+  @Builder
+  PopoverContent(compact: boolean) {
+    Row() {
+      Text('今天的动画时间')
+        .fontSize(compact ? 17 : 26).fontWeight(900).fontColor(KP_INK_STRONG)
+        .layoutWeight(1)
+      Stack({ alignContent: Alignment.Center }) {
+        Text('×')
+          .fontSize(compact ? 20 : 24).fontColor(KP_INK_SOFT).lineHeight(compact ? 20 : 24)
+      }
+      .width(compact ? 30 : 40).height(compact ? 30 : 40)
+      .borderRadius(999).backgroundColor('#F3E7D6')
       .onClick(() => {
         this.popOpen = false;
       })
+    }
+    .width('100%').alignItems(VerticalAlign.Center)
 
-      Column() {
-        Row() {
-          Text('今日动画时间')
-            .fontSize(17).fontWeight(FontWeight.Bold).fontColor(K3_INK_STRONG)
-            .layoutWeight(1)
-          Row() {
-            Text('✕').fontSize(13).fontWeight(FontWeight.Bold).fontColor(K3_INK_SOFT)
-          }
-          .width(34).height(34).borderRadius(17).backgroundColor('#FFF4E1')
-          .justifyContent(FlexAlign.Center).alignItems(VerticalAlign.Center)
+    Row() {
+      Text(this.stateName() === 'daily' ? '今天用完啦' : '还剩 ' + this.remainMin().toString() + ' 分钟')
+        .fontSize(compact ? 28 : 42).fontWeight(900).fontColor(KP_INK_STRONG)
+        .lineHeight(compact ? 30.8 : 46.2)
+      Text(this.stateName() === 'daily' ? '明天再来一起玩' : '/ 每天最多 ' + this.totalMin().toString() + ' 分钟')
+        .fontSize(compact ? 13 : 22).fontWeight(800).fontColor(KP_INK_MUTED)
+        .margin({ left: compact ? 6 : 10, bottom: compact ? 2 : 4 })
+    }
+    .width('100%').alignItems(VerticalAlign.Bottom)
+    .margin({ top: compact ? 10 : 12 })
+
+    Row() {
+      Row()
+        .width(this.usedBarWidth())
+        .height(compact ? 10 : 16)
+        .borderRadius(999)
+        .linearGradient({ angle: 90, colors: [['#FFD47E', 0.0], ['#FF9366', 1.0]] })
+    }
+    .width('100%').height(compact ? 10 : 16)
+    .borderRadius(999).backgroundColor('#F1E2CC')
+    .margin({ top: compact ? 10 : 16 })
+
+    Row() {
+      Text('已经看了 ' + Math.round(this.usedSec() / 60).toString() + ' 分钟')
+        .fontSize(compact ? 12 : 17).fontWeight(800).fontColor(KP_INK_SOFT)
+      Blank()
+      Text(this.stateName() === 'daily' ? '已休息' : '还能再看一会儿')
+        .fontSize(compact ? 12 : 17).fontWeight(800).fontColor(KP_INK_SOFT)
+    }
+    .width('100%').margin({ top: compact ? 8 : 10 })
+
+    Row({ space: compact ? 6 : 8 }) {
+      Row() {
+        Text('单次最多 ' + this.onceMin().toString() + ' 分钟')
+          .fontSize(compact ? 11 : 16).fontWeight(800).fontColor('#4B644D')
+      }
+      .height(compact ? 30 : 42)
+      .padding({ left: compact ? 10 : 16, right: compact ? 10 : 16 })
+      .borderRadius(999).backgroundColor('#EEF5E8')
+
+      Row() {
+        Text(this.ageText() + ' · ' + this.settings.zone + '分区')
+          .fontSize(compact ? 11 : 16).fontWeight(800).fontColor('#4B644D')
+      }
+      .height(compact ? 30 : 42)
+      .padding({ left: compact ? 10 : 16, right: compact ? 10 : 16 })
+      .borderRadius(999).backgroundColor('#EEF5E8')
+    }
+    .width('100%').margin({ top: compact ? 10 : 16 })
+
+    Text(this.stateName() === 'daily'
+      ? '今天的动画时间用完啦，好好休息，明天再来听新故事。'
+      : '看完一集记得起来走一走、喝点水，保护小眼睛。')
+      .fontSize(compact ? 12 : 16).fontWeight(700).fontColor(KP_INK_MUTED)
+      .lineHeight(compact ? 18 : 24.8)
+      .margin({ top: compact ? 10 : 14 })
+  }
+
+  @Builder
+  WidePopover() {
+    Column() {
+      this.PopoverContent(false)
+    }
+    .width(560)
+    .padding({ left: 28, right: 28, top: 24, bottom: 24 })
+    .borderRadius(36).clip(true)
+    .linearGradient({ angle: 180, colors: [['#FFFDF8', 0.0], ['#FFF4E2', 1.0]] })
+    .shadow({ radius: 26, color: '#4D3C2814', offsetX: 0, offsetY: 10 })
+    .position({ x: 118, y: 286 })
+    .onClick(() => {
+    })
+  }
+
+  @Builder
+  WideBody() {
+    Stack({ alignContent: Alignment.TopStart }) {
+      // 首页参考图背景（所有状态均保留在最底层）
+      Image($r('app.media.kp_home_reference'))
+        .width(1536).height(1024).objectFit(ImageFit.Fill)
+
+      if (!this.altMode()) {
+        // 参考图 3 颗分页圆点
+        Stack({ alignContent: Alignment.TopStart }) {
+          ForEach(KP_DOT_REL, (x: number, i: number) => {
+            Stack()
+              .width(this.page === i + 1 ? 26 : 20)
+              .height(this.page === i + 1 ? 26 : 20)
+              .borderRadius(999)
+              .backgroundColor(this.page === i + 1 ? '#FDBF3C' : '#F1DDCB')
+              .position({
+                x: x - (this.page === i + 1 ? 13 : 10),
+                y: 25 - (this.page === i + 1 ? 13 : 10)
+              })
+          }, (x: number, i: number) => 'bd' + i.toString())
+        }
+        .width(172).height(50)
+        .backgroundColor('#FEF5E9')
+        .position({ x: 686, y: 950 })
+
+        if (this.isNormal()) {
+          // 分类卡精确热区
+          ForEach(KP_TILES, (r: HomeHot) => {
+            Row()
+              .width(r.w).height(r.h)
+              .borderRadius(40)
+              .position({ x: r.left, y: r.top })
+              .onClick(() => {
+                this.onCatTap(r.cat);
+              })
+          }, (r: HomeHot) => r.cat)
+        }
+      }
+
+      if (this.stateName() === 'daily') {
+        this.WideBanner()
+      }
+
+      if (this.altMode()) {
+        Stack({ alignContent: Alignment.TopStart }) {
+          this.WideAltPanel()
+        }
+        .width(1536).height(742)
+        .borderRadius({ topLeft: 46, topRight: 46 }).clip(true)
+        .linearGradient({ angle: 180, colors: [['#FFFCF6', 0.0], ['#FFF9F1', 1.0]] })
+        .position({ x: 0, y: KP_PANEL_TOP })
+      }
+
+      // 首页固定热区：品牌 / 家长 / 时长横幅
+      Row()
+        .width(322).height(94)
+        .position({ x: 26, y: 18 })
+        .onClick(() => {
+          this.goPage(1);
+        })
+      Row()
+        .width(176).height(94)
+        .position({ x: 1334, y: 20 })
+        .onClick(() => {
+          this.onOpenParent();
+        })
+      if (this.isNormal()) {
+        Row()
+          .width(722).height(132)
+          .position({ x: 106, y: 140 })
+          .onClick(() => {
+            this.popOpen = !this.popOpen;
+          })
+      }
+      if (this.isNormal()) {
+        ForEach(KP_DOT_X, (x: number, i: number) => {
+          Row()
+            .width(42).height(52)
+            .position({ x: x - 21, y: KP_DOT_Y - 26 })
+            .onClick(() => {
+              this.goPage(i + 1);
+            })
+        }, (x: number, i: number) => 'hd' + i.toString())
+      }
+
+      if (this.stateName() === 'daily') {
+        this.WideLockOverlay()
+      }
+      if (this.popOpen && this.canPop()) {
+        Row()
+          .width(1536).height(1024)
           .onClick(() => {
             this.popOpen = false;
           })
-        }
-        .width('100%').alignItems(VerticalAlign.Center)
-
-        Row() {
-          Text(this.remainMin() > 0 ? '还剩 ' + this.remainMin().toString() + ' 分钟' : '今天看完啦')
-            .fontSize(22).fontWeight(FontWeight.Bold).fontColor(K3_INK_STRONG)
-            .layoutWeight(1)
-          Text('每天最多 ' + Math.max(1, Math.floor(this.settings.dailyLimitSec / 60)).toString() + ' 分钟')
-            .fontSize(11).fontWeight(FontWeight.Bold).fontColor(K3_INK_MUTED)
-        }
-        .width('100%').alignItems(VerticalAlign.Bottom).margin({ top: 8 })
-
-        Stack({ alignContent: Alignment.Start }) {
-          Row() {
-          }
-          .width('100%').height(10).borderRadius(5).backgroundColor('#EFE3D3')
-          Row() {
-          }
-          .width(this.usedPct()).height(10).borderRadius(5).backgroundColor(K3_CORAL)
-        }
-        .width('100%').height(10).margin({ top: 10 })
-
-        Text('已看 ' + Math.floor(this.dailyUsedSec / 60).toString() + ' 分钟')
-          .fontSize(11.5).fontWeight(FontWeight.Bold).fontColor(K3_INK_SOFT)
-          .width('100%').margin({ top: 6 })
-
-        Row({ space: 8 }) {
-          KidPill({ text: '单次最多 ' + Math.max(1, Math.floor(this.settings.onceLimitSec / 60)).toString() + ' 分钟' })
-          KidPill({
-            text: this.settings.age.years.toString() + ' 岁 · ' + this.settings.zone + '分区',
-            bg: '#FFF0DC',
-            fg: '#9A6A2E'
-          })
-        }
-        .width('100%').margin({ top: 10 })
-
-        Text('时间到了会提醒休息，保护小眼睛。')
-          .fontSize(11).fontWeight(600).fontColor(K3_INK_MUTED)
-          .width('100%').margin({ top: 8 })
+        this.WidePopover()
       }
-      .width('88%').constraintSize({ maxWidth: 360 })
-      .padding(18).alignItems(HorizontalAlign.Start)
-      .linearGradient({ angle: 180, colors: [[K3_PAPER_TOP, 0.0], [K3_PAPER_BOTTOM, 1.0]] })
-      .borderRadius(28)
     }
-    .width('100%').height('100%')
-  }
-
-  private usedPct(): string {
-    if (this.settings.dailyLimitSec <= 0) {
-      return '3%';
-    }
-    const raw: number = Math.round(this.dailyUsedSec * 100 / this.settings.dailyLimitSec);
-    const p: number = raw < 3 ? 3 : (raw > 100 ? 100 : raw);
-    return p.toString() + '%';
+    .width(1536).height(1024)
+    .gesture(
+      PanGesture({ fingers: 1, direction: PanDirection.Horizontal, distance: 30 })
+        .onActionEnd((event: GestureEvent) => {
+          const dx: number = event.offsetX;
+          if (dx < -48) {
+            this.goPage(this.page + 1);
+          } else if (dx > 48) {
+            this.goPage(this.page - 1);
+          }
+        })
+    )
   }
 
   build() {
-    Stack({ alignContent: Alignment.Top }) {
-      KidSkyBg()
-
-      Column() {
-        Scroll() {
-          Column() {
-            this.TopBar()
-            this.Greeting()
-            Column() {
-              this.TimeBanner()
-            }
-            .width('100%').margin({ top: 10 })
-
-            if (this.loadingEmpty()) {
-              Column() {
-                KidState({
-                  art: 'book',
-                  title: '还没有可看的动画',
-                  desc: '请前往管理后台新建合集、添加分集并上传视频，添加完成后这里会自动显示。',
-                  actionLabel: '↻ 刷新内容',
-                  onAction: () => {
-                    this.onRefresh();
-                  }
-                })
-              }
-              .width('100%').margin({ top: 8 })
-            } else if (this.visibleCollections().length === 0) {
-              Column() {
-                KidState({
-                  art: 'moon',
-                  title: '今天没有适合的动画',
-                  desc: '宝宝的年龄分区里暂时没有可播放的故事，晚点再来看看吧。',
-                  actionLabel: '↻ 刷新内容',
-                  onAction: () => {
-                    this.onRefresh();
-                  }
-                })
-              }
-              .width('100%').margin({ top: 8 })
-            } else {
-              Column() {
-                if (this.page === 1) {
-                  this.CategoriesPage()
-                } else if (this.page === 2) {
-                  this.ContinuePage()
-                } else {
-                  this.FavoritesPage()
-                }
-              }
-              .width('100%').margin({ top: 12 })
-              .gesture(
-                PanGesture({ fingers: 1, direction: PanDirection.Horizontal, distance: 24 })
-                  .onActionEnd((event: GestureEvent) => {
-                    const dx: number = event.offsetX;
-                    if (dx < -40) {
-                      this.goPage(this.page + 1);
-                    } else if (dx > 40) {
-                      this.goPage(this.page - 1);
-                    }
-                  })
-              )
-
-              KidDots({
-                page: this.page,
-                total: 3,
-                onSelect: (p: number) => {
-                  this.goPage(p);
-                }
-              })
-            }
-          }
-          .width('100%').alignItems(HorizontalAlign.Start)
-          .padding({ left: this.pad(), right: this.pad(), top: 8, bottom: 20 })
-        }
-        .width('100%').layoutWeight(1).scrollBar(BarState.Off)
-      }
-      .width('100%').height('100%')
-
-      if (this.popOpen) {
-        this.TimePopover()
+    KpRoot() {
+      if (this.isCompact()) {
+        this.CompactBody()
+      } else {
+        this.WideBody()
       }
     }
-    .width('100%').height('100%')
-    .backgroundColor(K3_SKY_MID)
   }
 }

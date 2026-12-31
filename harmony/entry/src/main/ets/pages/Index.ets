@@ -42,9 +42,11 @@ import { SettingsView } from '../view/SettingsView';
 import { EndView } from '../view/EndView';
 import { UpdateView } from '../view/UpdateView';
 import { ParentPinView } from '../view/ParentPinView';
+import { KpBrand, KpRoot } from '../view/KpUi';
+import { KP_CORAL, KP_INK_SOFT } from '../common/Theme';
 import {
   COLOR_BG, COLOR_PRIMARY, COLOR_PRIMARY_SOFT, COLOR_SUB,
-  K3_CORAL, K3_INK_SOFT, K3_SKY_MID
+  K3_SKY_MID
 } from '../common/Theme';
 
 // 单页容器：管理启动、页面切换、会话用量与设置同步
@@ -53,6 +55,8 @@ import {
 @Entry
 @Component
 struct Index {
+  @StorageProp('winWidth') winWidth: number = 360;
+  @StorageProp('winHeight') winHeight: number = 640;
   @State ready: boolean = false;
   @State bootError: string = '';
   @State serverBase: string = '';
@@ -87,7 +91,8 @@ struct Index {
   private syncingProgress: boolean = false;
   private win?: window.Window;
   private sizeListener: (size: window.Size) => void = (size: window.Size): void => {
-    AppStorage.setOrCreate('winWidth', size.width);
+    AppStorage.setOrCreate('winWidth', px2vp(size.width));
+    AppStorage.setOrCreate('winHeight', px2vp(size.height));
   };
 
   aboutToAppear(): void {
@@ -106,7 +111,9 @@ struct Index {
       const ctx: common.UIAbilityContext = getContext(this) as common.UIAbilityContext;
       const win: window.Window = await window.getLastWindow(ctx);
       this.win = win;
-      AppStorage.setOrCreate('winWidth', win.getWindowProperties().windowRect.width);
+      const rect: window.Rect = win.getWindowProperties().windowRect;
+      AppStorage.setOrCreate('winWidth', px2vp(rect.width));
+      AppStorage.setOrCreate('winHeight', px2vp(rect.height));
       win.on('windowSizeChange', this.sizeListener);
     } catch (e) {
       // 某些预览环境不支持窗口监听时保持默认紧凑断点
@@ -786,20 +793,53 @@ struct Index {
     this.refresh();
   }
 
+  @Builder
+  LoadingBody(compact: boolean) {
+    Column() {
+      KpBrand({ compact: compact })
+      Stack({ alignContent: Alignment.Center }) {
+        Image($r('app.media.kid_bunny'))
+          .width('100%')
+          .height('100%')
+          .objectFit(ImageFit.Cover)
+      }
+      .width(compact ? 84 : 128)
+      .height(compact ? 84 : 128)
+      .borderRadius(compact ? 28 : 42)
+      .backgroundColor('#FFFDF7')
+      .clip(true)
+      .margin({ top: compact ? 18 : 26 })
+      LoadingProgress()
+        .width(compact ? 30 : 40)
+        .height(compact ? 30 : 40)
+        .color(KP_CORAL)
+        .margin({ top: compact ? 16 : 24 })
+      Text('正在准备今天的故事…')
+        .fontSize(compact ? 14 : 21)
+        .fontWeight(700)
+        .fontColor(KP_INK_SOFT)
+        .margin({ top: compact ? 10 : 14 })
+    }
+    .width('100%')
+    .height('100%')
+    .justifyContent(FlexAlign.Center)
+    .alignItems(HorizontalAlign.Center)
+    .linearGradient({
+      angle: 180,
+      colors: [['#B8E7FC', 0.0], ['#DDF4FF', 0.34], ['#FFF4E2', 1.0]]
+    })
+  }
+
   build() {
     Stack() {
       if (!this.ready && this.bootError.length === 0) {
-        Column() {
-          Stack() {
-            Image($r('app.media.kid_bunny')).width('100%').height('100%').objectFit(ImageFit.Cover)
+        KpRoot() {
+          if (this.winWidth < 600 && this.winHeight > this.winWidth) {
+            this.LoadingBody(true)
+          } else {
+            this.LoadingBody(false)
           }
-          .width(84).height(84).borderRadius(28).backgroundColor('#FFFDF7').clip(true)
-          LoadingProgress().width(32).height(32).color(K3_CORAL).margin({ top: 18 })
-          Text('正在连接服务端…')
-            .fontSize(14).fontWeight(FontWeight.Bold).fontColor(K3_INK_SOFT).margin({ top: 12 })
         }
-        .width('100%').height('100%').justifyContent(FlexAlign.Center)
-        .linearGradient({ angle: 180, colors: [['#B8E7FC', 0.0], ['#DDF4FF', 0.34], ['#FFF4E2', 1.0]] })
       } else if (!this.ready || !this.settings.birthdaySet) {
         SetupView({
           offline: this.bootError,
@@ -964,8 +1004,13 @@ struct Index {
           onEnterSettings: (): void => {
             this.page = 'settings';
           },
-          onRefreshGate: (): Promise<void> => {
-            return this.refreshParentGate();
+          onRefreshGate: (): Promise<number> => {
+            return this.refreshParentGate().then((): number => {
+              if (!this.parentPinConfigured) {
+                return 0;
+              }
+              return this.parentToken.length > 0 ? 2 : 1;
+            });
           },
           onVerifyPin: (pin: string): Promise<string> => {
             return this.verifyParentPin(pin);
@@ -1003,6 +1048,7 @@ struct Index {
           endType: this.endType,
           dailyUsedSec: this.dailyUsedSec,
           remainDailySec: this.remainDailySec,
+          onceLimitSec: this.settings.onceLimitSec,
           onHome: (): void => {
             this.goHome();
           }
