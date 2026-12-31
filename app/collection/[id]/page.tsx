@@ -9,7 +9,6 @@ import {
   visibleCollection,
   evaluate,
   episodeRanges,
-  episodeRangeIndexOfNo,
   type GateContext,
 } from "@/lib/core";
 import {
@@ -32,19 +31,12 @@ import {
 import type { Episode } from "@/lib/data";
 import KidStage, { kidToast } from "@/components/kid-proto/stage";
 import { ART } from "@/components/kid-proto/assets";
-import {
-  EpisodeSheet,
-  fmtDur,
-  PLAY_SVG,
-  STAR_OFF,
-  STAR_ON,
-  SubTop,
-} from "@/components/kid-proto/ui";
+import { fmtDur, PLAY_SVG, STAR_OFF, STAR_ON, SubTop } from "@/components/kid-proto/ui";
 
 /**
  * 合集详情（100% 还原 prototype/index.html 的 collection 屏）：
  * 左栏：大封面 + 角标 + 介绍 + 信息胶囊 + 唯一 CTA + 上次看到哪；
- * 右栏：2×2 快捷分集卡 + 看更多故事（抽屉选集）+ 提示。
+ * 右栏：范围下拉（全部 / 各分集区间）+ 2 列分集卡滚动列表。
  * 续播、收藏、分段与每日锁定逻辑沿用现有实现。
  */
 function KidCollectionStage() {
@@ -74,7 +66,6 @@ function KidCollectionStage() {
   const [resume, setResume] = useState<ResumeTarget | null>(null);
   const [progressReady, setProgressReady] = useState(false);
   const [activeRange, setActiveRangeState] = useState(0);
-  const [sheetOpen, setSheetOpen] = useState(false);
   const [descOpen, setDescOpen] = useState(false);
   const [descClamped, setDescClamped] = useState<string | null>(null);
   const descRef = useRef<HTMLParagraphElement | null>(null);
@@ -93,7 +84,6 @@ function KidCollectionStage() {
     : null;
 
   useEffect(() => {
-    setSheetOpen(false);
     setDescOpen(false);
   }, [params.id]);
 
@@ -151,15 +141,9 @@ function KidCollectionStage() {
   useEffect(() => {
     if (!progressReady) return;
     const saved = getActiveRange(params.id);
-    if (saved !== null) {
-      setActiveRangeState(saved);
-    } else if (lastPlayed && resumeEp) {
-      const idx = episodeRangeIndexOfNo(ranges, resumeEp.no);
-      setActiveRangeState(idx >= 0 ? idx + 1 : 0);
-    } else {
-      setActiveRangeState(0);
-    }
-  }, [params.id, progressReady, lastPlayed, resumeEp, ranges]);
+    // 默认展示「全部」，只有用户手动选过区间才恢复上次所选
+    setActiveRangeState(saved !== null ? saved : 0);
+  }, [params.id, progressReady]);
 
   useEffect(() => {
     if (dailyLocked) router.replace("/end?type=daily");
@@ -267,7 +251,10 @@ function KidCollectionStage() {
       ep && ep.file && ep.playable && evaluate(ep, collection, gateCtx) !== "NotVisible"
     );
   };
-  const quickEps = eps.slice(0, 4);
+  // 右栏列表：0 = 全部，1..N = 对应分集区间（区间可能因合集变更失效，这里兜底夹紧）
+  const selRange = Math.min(Math.max(activeRange, 0), ranges.length);
+  const listEps =
+    selRange === 0 ? [...eps].sort((a, b) => a.no - b.no) : ranges[selRange - 1]?.items ?? [];
 
   const resumeNote = lastPlayed
     ? `上次看到第 ${lastPlayed.no} 集${
@@ -283,6 +270,7 @@ function KidCollectionStage() {
       kidToast("这一集暂时还不能看");
       return;
     }
+    setActiveRange(params.id, selRange);
     router.push(`/player/${encodeURIComponent(ep.id)}`);
   };
 
@@ -359,11 +347,29 @@ function KidCollectionStage() {
           <div className="col-right">
             <div className="sec-head">
               <h3>也可以挑一个故事</h3>
-              <span>点图片就能看</span>
+              <span className="range-pick">
+                <select
+                  className="range-select"
+                  aria-label="选择要看的集数范围"
+                  value={selRange}
+                  onChange={(e) => {
+                    const v = Number(e.target.value) || 0;
+                    setActiveRangeState(v);
+                    setActiveRange(params.id, v);
+                  }}
+                >
+                  <option value={0}>全部（共 {eps.length} 集）</option>
+                  {ranges.map((r, i) => (
+                    <option key={r.label} value={i + 1}>
+                      第 {r.label} 集
+                    </option>
+                  ))}
+                </select>
+              </span>
             </div>
             <div className="col-list">
               <div className="quick-grid">
-                {quickEps.map((ep) => {
+                {listEps.map((ep) => {
                   const p = getWatchProgress(ep.id);
                   let flag = "";
                   if (lastPlayed && lastPlayed.episodeId === ep.id) flag = "上次看到";
@@ -388,31 +394,9 @@ function KidCollectionStage() {
                   );
                 })}
               </div>
-              <button type="button" className="more-btn" onClick={() => setSheetOpen(true)}>
-                <span>看更多故事（共 {eps.length} 集）</span>
-                <span className="more-arrow">↓</span>
-              </button>
-              <p className="col-tip">每个故事都按宝宝的年龄和节奏挑选过</p>
             </div>
           </div>
         </div>
-
-        {sheetOpen && (
-          <EpisodeSheet
-            art={meta.art}
-            collectionCover={collection.cover}
-            episodes={eps}
-            mode="collection"
-            currentEpId={lastPlayed?.episodeId ?? resumeEp?.id ?? null}
-            initialTab={Math.min(activeRange, ranges.length)}
-            onClose={() => setSheetOpen(false)}
-            onPick={(ep) => {
-              setSheetOpen(false);
-              setActiveRange(params.id, activeRange);
-              play(ep);
-            }}
-          />
-        )}
       </section>
     </KidStage>
   );

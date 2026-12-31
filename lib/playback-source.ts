@@ -54,6 +54,41 @@ export function hasHlsHint(url: string): boolean {
   return /\.m3u8(?:[?#]|$)/i.test(url);
 }
 
+const CCTV_HOST_SUFFIXES = [
+  "cntv.cn",
+  "cntv.com",
+  "cctv.cn",
+  "cdn20.com",
+  "lxdns.com",
+  "qcloudcdn.com",
+  "kcdnvip.com",
+];
+
+/**
+ * 客户端直连回退地址修正（央视）：
+ * 库中历史 videoStream 可能是网宿 enc / enc2 / h5e / hlsaudio 或 cdn20 线路（码流损坏且对部分网络 403），
+ * 直接拿来回退必然失败；改写成同 GUID 的腾讯云 /asp/hls/ 兼容线路（央视 CDN 允许 CORS 直连）。
+ * 已经是 lxdns / qcloudcdn 的 /asp/hls/ 稳定线路时原样返回。
+ */
+export function cctvClientFallback(stream: string): string {
+  if (!stream) return "";
+  try {
+    const u = new URL(stream);
+    const host = u.hostname.toLowerCase();
+    if (!CCTV_HOST_SUFFIXES.some((s) => host === s || host.endsWith(`.${s}`))) return stream;
+    const m = u.pathname.match(/\/asp\/(?:(?:h5e|enc|enc2|hlsaudio)\/hls|hls)\/(.+)$/i);
+    if (!m) return stream;
+    const brokenPath = /\/asp\/(?:h5e|enc|enc2|hlsaudio)\/hls\//i.test(u.pathname);
+    if (!brokenPath && !host.endsWith("cdn20.com")) return stream;
+    // 主列表（/asp/hls/main/<tail>/main.m3u8）改写到同 GUID 的 850 档兼容线路（实测可正常解码，且列表/分片均允许跨域）
+    const mainMatch = m[1].match(/^main\/(.+)\/main\.m3u8$/i);
+    if (mainMatch) return `https://newcntv.qcloudcdn.com/asp/hls/850/${mainMatch[1]}/850.m3u8`;
+    return `https://newcntv.qcloudcdn.com/asp/hls/${m[1]}${u.search || ""}`;
+  } catch {
+    return stream;
+  }
+}
+
 export function playbackPlan(
   episode: Partial<PlaybackSourceFields> | null | undefined
 ): PlaybackPlan {
@@ -78,7 +113,7 @@ export function playbackPlan(
   // 只有服务端代理分集才需要客户端直连回退（如央视 CDN 拒绝公网主机出口 IP）
   const fallbackSrc =
     native && (file || "").startsWith("/api/video/") && isHttpUrl(stream)
-      ? stream
+      ? cctvClientFallback(stream)
       : "";
   const isHls =
     kind === "hls" ||

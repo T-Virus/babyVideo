@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  cctvClientFallback,
   hasHlsHint,
   isHttpUrl,
   isStreamableFile,
@@ -127,4 +128,24 @@ test("统一播放源：流地址与 HLS 辅助判定", () => {
   assert.equal(isHttpUrl("/api/video/ep1"), false);
   assert.equal(hasHlsHint("/api/video/ep1?src=a.m3u8"), true);
   assert.equal(hasHlsHint("https://a.com/video.mp4"), false);
+});
+
+test("统一播放源：央视 cdn20 / enc2 坏流回退改写为腾讯云 /asp/hls/ 兼容线路", () => {
+  const guid = "d1c381eff616491ba690eff2f6548ac6";
+  const plan = playbackPlan({
+    file: "/api/video/ep003",
+    videoKind: "hls",
+    videoPlatform: "cctv",
+    videoStream: `https://dhls2.cntv.cdn20.com/asp/enc2/hls/main/0303000a/3/default/${guid}/main.m3u8?maxbr=2048&contentid=161251027175538`,
+  });
+  assert.equal(plan.kind, "hls");
+  assert.equal(
+    plan.fallbackSrc,
+    `https://newcntv.qcloudcdn.com/asp/hls/850/0303000a/3/default/${guid}/850.m3u8`
+  );
+  // 非央视域名原样返回
+  assert.equal(cctvClientFallback("https://cdn.example.com/a/index.m3u8"), "https://cdn.example.com/a/index.m3u8");
+  // 已是稳定 /asp/hls/ 线路时保持不变
+  const stable = `https://hls.cntv.lxdns.com/asp/hls/main/0303000a/3/default/${guid}/main.m3u8?maxbr=2048`;
+  assert.equal(cctvClientFallback(stable), stable);
 });
