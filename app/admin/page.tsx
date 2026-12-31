@@ -30,7 +30,7 @@ const ZONE_COLOR: Record<Zone, string> = {
   启蒙: "#2E8B62",
   探索: "#2F80ED",
   进阶: "#6A5AE0",
-  成长: "#8F5518",
+  成长: "#B45309",
 };
 
 type ConfirmState = {
