@@ -152,13 +152,6 @@ fun HomeScreen(
     val mins = ceil(remainSec / 60.0).toInt()
     val ageText = "${age.years} 岁${if (age.months > 0) " ${age.months} 个月" else ""}"
     val canPop = state == "normal" || daily
-    val hiSub = when (state) {
-        "loading" -> "正在准备今天的故事…"
-        "error" -> "故事们暂时躲起来了，点下面再试试"
-        "empty" -> "还没有可看的动画，请家长添加故事"
-        "daily" -> "今天的动画时间用完啦，明天再来吧"
-        else -> "今天也有快乐的动画时间！"
-    }
     val bannerText = when (state) {
         "loading" -> "正在准备今天的故事…"
         "error" -> "内容加载失败"
@@ -167,9 +160,6 @@ fun HomeScreen(
         else -> "今天还有 $mins 分钟动画时间"
     }
     val favCount = vm.favorites.count { id -> visibleCollections.any { it.id == id } }
-    fun catCount(cat: String): Int =
-        if (cat == "favorites") favCount
-        else visibleCollections.count { it.cat.contains(cat) }
 
     // 第 2 页接着看 / 第 3 页收藏的条目
     val altTiles = remember(page, continueList, favCollections) {
@@ -221,7 +211,6 @@ fun HomeScreen(
                             CompactCategoryGrid(
                                 onOpenCategory = onOpenCategory,
                                 onOpenFavorites = onOpenFavorites,
-                                catCount = ::catCount,
                             )
                         }
                     } else {
@@ -498,7 +487,6 @@ private fun HlBanner(text: String, clickable: Boolean, locked: Boolean, onClick:
 private fun CompactCategoryGrid(
     onOpenCategory: (String) -> Unit,
     onOpenFavorites: () -> Unit,
-    catCount: (String) -> Int,
 ) {
     Column(
         Modifier.fillMaxWidth().padding(top = 12.dp),
@@ -508,7 +496,6 @@ private fun CompactCategoryGrid(
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 row.forEach { (cat, label) ->
                     val meta = kidCat(cat)
-                    val count = catCount(cat)
                     HlTile(
                         label = label,
                         art = meta.art,
@@ -973,7 +960,6 @@ private fun WideAltPanel(
 
 @Composable
 private fun CompactLockOverlay() {
-    var showToast by remember { mutableStateOf(false) }
     Box(
         Modifier.fillMaxSize().background(Color(0xA8FFF8EE))
     ) {

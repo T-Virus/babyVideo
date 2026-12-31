@@ -1067,9 +1067,6 @@ struct Index {
           onOpenParent: (): void => {
             this.page = 'parent';
           },
-          onOpenCategories: (): void => {
-            this.page = 'categories';
-          },
           onOpenCategory: (id: string): void => {
             this.categoryId = id;
             this.page = 'category';

@@ -80,7 +80,6 @@ export struct HomeView {
   @State page: number = 1;
   @State popOpen: boolean = false;
   onOpenParent: () => void = () => {};
-  onOpenCategories: () => void = () => {};
   onOpenCategory: (id: string) => void = () => {};
   onOpenFavorites: () => void = () => {};
   onOpenCollection: (id: string) => void = () => {};

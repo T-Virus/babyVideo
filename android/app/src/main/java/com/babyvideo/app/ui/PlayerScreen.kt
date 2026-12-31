@@ -842,9 +842,8 @@ private fun PlayerRoundButton(
     onClick: () -> Unit,
     content: @Composable () -> Unit,
 ) {
-    val s = if (glass) size * 0.66f / 0.66f else size
     Box(
-        Modifier.size(if (glass) size * 1f else size)
+        Modifier.size(size)
             .then(if (enabled) Modifier else Modifier.alpha(0.32f))
             .clip(CircleShape)
             .background(Color(0x24FFFFFF))

@@ -3,47 +3,37 @@ package com.babyvideo.app.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.babyvideo.app.BabyViewModel
-import com.babyvideo.app.data.CollectionItem
 
 // ============================================================
-// 宝宝端 V2 极简版通用组件（与 Web .v-* / .p-* 类一一对应）
+// 家长中心（KidSettings）沿用的 V2 极简版通用组件
+// 宝宝端页面已全部迁移到 KpUi.kt 的原型设计系统
 // 大圆角、柔和阴影、图像优先、低刺激；关键触控 ≥ 56dp
 // ============================================================
-
-val SheetScrim: Color = Color(0x9926362E)
 
 /** 卡片容器：24 圆角 + 极淡投影 + 卡片底 */
 fun Modifier.vCard(
@@ -170,43 +160,6 @@ fun VSmallButton(
     }
 }
 
-/** 虚线风格次要按钮：整行、60 高、圆角 20 */
-@Composable
-fun VOutlineButton(
-    text: String,
-    modifier: Modifier = Modifier,
-    leading: String? = null,
-    onClick: () -> Unit,
-) {
-    val shape = RoundedCornerShape(20.dp)
-    Box(
-        modifier
-            .fillMaxWidth()
-            .height(60.dp)
-            .clip(shape)
-            .background(CardColor)
-            .border(1.5.dp, LineColor, shape)
-            .clickable { onClick() },
-        contentAlignment = Alignment.Center,
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
-            if (leading != null) {
-                Box(
-                    Modifier
-                        .size(28.dp)
-                        .clip(CircleShape)
-                        .background(MintSoft),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(leading, color = SubColor, fontSize = 16.sp, fontWeight = FontWeight.Bold)
-                }
-                Spacer(Modifier.width(8.dp))
-            }
-            Text(text, color = SubColor, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-        }
-    }
-}
-
 /** 开关：72×56 触控区、64×36 轨道 + 30 圆点 */
 @Composable
 fun VSwitch(
@@ -316,191 +269,5 @@ fun VSectionCard(
             }
         }
         content()
-    }
-}
-
-/** 空态：居中图标 + 标题 + 说明 + 可选主按钮 */
-@Composable
-fun VEmptyState(
-    icon: String,
-    title: String,
-    desc: String,
-    modifier: Modifier = Modifier,
-    action: String? = null,
-    onAction: (() -> Unit)? = null,
-) {
-    Column(
-        modifier
-            .fillMaxWidth()
-            .padding(horizontal = 20.dp, vertical = 32.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Box(
-            Modifier
-                .size(92.dp)
-                .clip(RoundedCornerShape(28.dp))
-                .background(MintSoft),
-            contentAlignment = Alignment.Center,
-        ) { Text(icon, fontSize = 42.sp) }
-        Spacer(Modifier.height(16.dp))
-        Text(
-            title,
-            fontSize = 19.sp,
-            fontWeight = FontWeight.ExtraBold,
-            color = InkColor,
-            textAlign = TextAlign.Center,
-        )
-        Spacer(Modifier.height(8.dp))
-        Text(
-            desc,
-            fontSize = 14.sp,
-            fontWeight = FontWeight.SemiBold,
-            color = SubColor,
-            textAlign = TextAlign.Center,
-            lineHeight = 22.sp,
-        )
-        if (action != null && onAction != null) {
-            Spacer(Modifier.height(20.dp))
-            VCtaButton(action, modifier = Modifier.widthIn(min = 180.dp, max = 240.dp).fillMaxWidth(), height = 56.dp, onClick = onAction)
-        }
-    }
-}
-
-/** 底部抽屉容器：遮罩 + 圆角面板（内容自行布局） */
-@Composable
-fun VSheet(
-    panelHeight: Dp,
-    onClose: () -> Unit,
-    content: @Composable ColumnScope.() -> Unit,
-) {
-    Box(
-        Modifier
-            .fillMaxSize()
-            .background(SheetScrim)
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-            ) { onClose() },
-        contentAlignment = Alignment.BottomCenter,
-    ) {
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .widthIn(max = 720.dp)
-                .height(panelHeight)
-                .clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
-                .background(BgColor)
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                ) { },
-            content = content,
-        )
-    }
-}
-
-/** 大封面合集卡片：2 列网格用，圆角 24、封面优先、标题 + 故事数 */
-@Composable
-fun VCollectionBigCard(
-    vm: BabyViewModel,
-    c: CollectionItem,
-    count: Int,
-    dailyLocked: Boolean,
-    modifier: Modifier = Modifier,
-    coverHeight: Dp = 172.dp,
-    onClick: () -> Unit,
-) {
-    val portrait = c.orientation == "portrait"
-    Column(
-        modifier
-            .fillMaxWidth()
-            .clickable { onClick() }
-    ) {
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .height(coverHeight)
-                .clip(RoundedCornerShape(24.dp))
-        ) {
-            CoverImage(
-                vm = vm,
-                cover = c.cover,
-                emoji = c.emoji,
-                from = c.from,
-                to = c.to,
-                orientation = c.orientation,
-                modifier = Modifier.fillMaxWidth(),
-                emojiSp = 58,
-                radius = 24.dp,
-                contentScale = if (portrait) ContentScale.Fit else ContentScale.Crop,
-                fixedHeight = coverHeight,
-            )
-            if (dailyLocked) {
-                Box(
-                    Modifier
-                        .align(Alignment.BottomCenter)
-                        .padding(bottom = 10.dp)
-                        .clip(RoundedCornerShape(999.dp))
-                        .background(Color(0x9926362E))
-                        .padding(horizontal = 12.dp, vertical = 6.dp)
-                ) {
-                    Text("🌙 今天看完啦", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                }
-            }
-        }
-        Spacer(Modifier.height(8.dp))
-        Text(
-            c.title,
-            fontSize = 15.sp,
-            fontWeight = FontWeight.ExtraBold,
-            color = InkColor,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-        Spacer(Modifier.height(2.dp))
-        Text(
-            if (count > 0) "$count 个故事" else "准备中",
-            fontSize = 12.sp,
-            fontWeight = FontWeight.SemiBold,
-            color = SubColor,
-            maxLines = 1,
-        )
-    }
-}
-
-/**
- * 合集大卡片网格：固定 2 列（中等宽度 3 列），按行分块；
- * 用于分类页 / 收藏页等可滚动容器内部（避免嵌套滚动容器）。
- */
-@Composable
-fun VCollectionGrid(
-    vm: BabyViewModel,
-    collections: List<CollectionItem>,
-    dailyLocked: Boolean,
-    onOpen: (String) -> Unit,
-    onEnd: (String) -> Unit,
-    columns: Int = if (screenClass() == ScreenClass.Compact) 2 else 3,
-    coverHeight: Dp = if (screenClass() == ScreenClass.Compact) 172.dp else 200.dp,
-) {
-    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        collections.chunked(columns).forEach { rowItems ->
-            Row(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                rowItems.forEach { c ->
-                    VCollectionBigCard(
-                        vm = vm,
-                        c = c,
-                        count = vm.episodesOf(c.id).count { it.playable && it.file.isNotEmpty() },
-                        dailyLocked = dailyLocked,
-                        modifier = Modifier.weight(1f),
-                        coverHeight = coverHeight,
-                        onClick = { if (dailyLocked) onEnd("daily") else onOpen(c.id) },
-                    )
-                }
-                repeat(columns - rowItems.size) { Spacer(Modifier.weight(1f)) }
-            }
-        }
     }
 }

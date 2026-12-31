@@ -472,3 +472,11 @@ node <...>/@ohos/hvigor/bin/hvigor.js --no-daemon --mode module -p product=defau
 - 修复：`CCTV_STREAM_HOST_SUFFIXES` 扩展覆盖 `cdn20.com / lxdns.com / qcloudcdn.com / kcdnvip.com`；`brokenCctv` 同时检查 `videoStream` 与 `videoUrl`；`direct / hls` 分支代理返回 502 时也回源重解析并回写稳定线路。
 - 真实链接实测：`resolvePlaybackStream` 输出 `https://newcntv.qcloudcdn.com/asp/hls/850/0303000a/3/default/d1c381eff616491ba690eff2f6548ac6/850.m3u8`（850kbps / 640×360）。部署最新服务端代码后，播放第一集即自动回写该稳定流，无需手工修改数据库。
 - 验证：`npx tsc --noEmit`、生产构建、全量 **92/92 通过**（新增 cdn20 enc2 坏流自愈用例）。
+
+### 2026-12-31 宝宝端 UI 全端统一后的冗余清理与 v0.4.0 发布
+- 冗余清理（三端均保持编译通过）：
+  - 根目录：删除 `.next-*` 历史验证缓存、`.tmp-edge-profile*`、`tsconfig.tsbuildinfo`、旧交付画布 `根据要求开发交付.miora` 与上一版根目录 APK；`data/`、`dist/` 归档、`prototype/` 设计原型与 `docs/` 保留。
+  - Android：`KidV3.kt` 仅保留分类元数据（删除 V3 旧组件与未用色板）；`KidUi.kt` 仅保留家长中心在用的 V2 组件（VBackButton/VCtaButton/VPill/VSmallButton/VSwitch/VChip/VSectionCard）；`Adaptive.kt` 仅保留 CoverImage/coverRatio；`Components.kt` 删除未用 BackButton/Tag/InfoRow；`Theme.kt` 删除无引用令牌；清理 `KidHome.kt` / `PlayerScreen.kt` 中未使用变量。
+  - Harmony：`KidV3.ets` 仅保留分类数据与工具；`KidUi.ets` 仅保留设置页在用的 4 个 V2 组件；`Adaptive.ets` 仅保留 CoverTile/coverAspect；删除未引用的 `common/Categories.ets`、8 个旧 `player_ic_*.svg`；`Theme.ets` 仅保留实际使用的令牌；移除 HomeView 未使用的 `onOpenCategories`。
+- 验证：Web `npx tsc --noEmit` + 生产构建 + `node --test` **93/93 通过**；Android `:app:testDebugUnitTest` **14/14 通过**；Harmony `assembleHap` **BUILD SUCCESSFUL**。
+- 发布：Android v0.4.0（versionCode=26，versionName=0.4.0）`dist/babyvideo-android-v0.4.0.apk`（副本 `BabyVideo-v0.4.0-release.apk`，SHA-256 `4fa1450608b3430b57e279f1b3f4982d8dd92d5d415d32a861b57cba7417f6ce`，apksigner v2 校验通过）。
