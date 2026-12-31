@@ -188,10 +188,12 @@ export default function KidCategoryScreen({ catId }: { catId: string }) {
                     >
                       <span className="lib-art">
                         {/* eslint-disable-next-line @next/next/no-img-element */}
-                        <img src={ART(cm.art)} alt="" />
+                        <img src={c.cover || ART(cm.art)} alt="" />
                       </span>
                       <span className="lib-badge">{badge}</span>
-                      <span className="lib-pill">{c.title}</span>
+                      <span className="lib-pill" title={c.title}>
+                        <span className="lib-pill-text">{c.title}</span>
+                      </span>
                       {compact ? null : <span className="lib-desc">{c.desc}</span>}
                       {compact && rs ? (
                         <span className="lib-progress" style={{ margin: "10px 18px 0" }}>

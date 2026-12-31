@@ -237,6 +237,7 @@ export function StateCard({
    ============================================================ */
 export function EpisodeSheet({
   art,
+  collectionCover,
   episodes,
   mode,
   currentEpId,
@@ -245,6 +246,7 @@ export function EpisodeSheet({
   initialTab,
 }: {
   art: string;
+  collectionCover?: string;
   episodes: Episode[];
   mode: "collection" | "player";
   currentEpId?: string | null;
@@ -313,10 +315,10 @@ export function EpisodeSheet({
               >
                 <span className="ep-thumb">
                   {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src={ART(art)} alt="" />
+                  <img src={ep.cover || collectionCover || ART(art)} alt="" />
                 </span>
                 <span className="ep-copy">
-                  <b>{ep.title}</b>
+                  <b title={ep.title}>{ep.title}</b>
                   <small>
                     第 {ep.no} 集 · {fmtDur(ep.duration)}
                   </small>

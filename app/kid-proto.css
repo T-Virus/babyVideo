@@ -148,6 +148,9 @@
   white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
   box-shadow:0 5px 0 rgba(140,95,45,.14),inset 0 2px 0 #fff,0 10px 16px rgba(90,60,30,.12);
 }
+/* 胶囊标题：flex 容器内文字需包一层块级文本节点，省略号才生效且不侵入左右内边距 */
+.kp-root .htile-pill-text,
+.kp-root .lib-pill-text{display:block;flex:0 1 auto;min-width:0;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
 .kp-root .htile-badge{position:absolute;left:18px;top:18px;z-index:3;height:36px;padding:0 14px;border-radius:999px;background:rgba(255,252,244,.92);color:var(--ink-strong);font-size:16px;font-weight:900;display:inline-flex;align-items:center;gap:6px;box-shadow:0 5px 12px rgba(80,50,20,.12);}
 .kp-root .htile-progress{position:absolute;left:8%;right:8%;bottom:9px;height:7px;border-radius:99px;background:rgba(255,255,255,.55);z-index:3;overflow:hidden;}
 .kp-root .htile-progress i{display:block;height:100%;border-radius:99px;background:var(--ci);}
@@ -276,12 +279,19 @@
 .kp-root .fav-round svg{width:34px;height:34px;}
 .kp-root .fav-round.is-on{background:linear-gradient(180deg,#FFF5C8,#FFE07A);color:#A86112;box-shadow:0 7px 0 rgba(180,120,20,.22),0 14px 24px rgba(180,120,20,.22),inset 0 2px 0 #fff;}
 .kp-root .col-panel{padding:30px 44px 34px;display:flex;gap:38px;}
-.kp-root .col-left{width:560px;flex:none;display:flex;flex-direction:column;}
+.kp-root .col-left{width:560px;flex:none;display:flex;flex-direction:column;min-height:0;position:relative;}
+.kp-root .col-left > .meta-pills,
+.kp-root .col-left > .cta-btn,
+.kp-root .col-left > .resume-note{flex:none;}
 .kp-root .col-hero{position:relative;height:340px;flex:none;border-radius:40px;overflow:hidden;background:#DDF3D0;box-shadow:0 10px 0 rgba(120,80,40,.1),0 24px 36px rgba(100,70,35,.16);}
 .kp-root .col-hero img{width:100%;height:100%;object-fit:cover;}
 .kp-root .col-hero::after{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;background:linear-gradient(180deg,rgba(255,255,255,.06),transparent 45%,rgba(90,50,20,.1));}
 .kp-root .col-hero-badge{position:absolute;left:22px;top:22px;z-index:2;height:40px;padding:0 16px;border-radius:999px;background:rgba(255,252,244,.93);color:var(--ink-strong);font-size:18px;font-weight:900;display:inline-flex;align-items:center;gap:8px;box-shadow:0 6px 14px rgba(80,50,20,.14);}
-.kp-root .col-desc{margin:18px 4px 0;font-size:21px;line-height:1.55;color:var(--ink-soft);font-weight:700;min-height:64px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;}
+.kp-root .col-desc{margin:18px 4px 0;font-size:21px;line-height:1.55;color:var(--ink-soft);font-weight:700;overflow:hidden;flex:0 1 auto;min-height:0;}
+.kp-root .col-desc.is-open{overflow-y:auto;overscroll-behavior:contain;scrollbar-width:none;padding-right:2px;}
+.kp-root .col-desc-more{display:inline;margin-left:6px;padding:0;border:0;background:none;color:#DD6A45;font:inherit;font-size:.88em;font-weight:900;line-height:inherit;cursor:pointer;text-decoration:underline;text-decoration-thickness:2px;text-underline-offset:3px;white-space:nowrap;}
+.kp-root .col-desc-more:hover{color:#B84B28;}
+.kp-root .col-desc-measure{position:absolute;top:0;display:block;margin:0;overflow:visible;visibility:hidden;pointer-events:none;}
 .kp-root .meta-pills{display:flex;flex-wrap:wrap;gap:10px;margin:12px 2px 0;}
 .kp-root .meta-pill{height:42px;padding:0 18px;border-radius:999px;background:#F2F6EC;color:#556B52;display:inline-flex;align-items:center;gap:7px;font-size:18px;font-weight:800;}
 .kp-root .col-left .cta-btn{margin-top:18px;}
@@ -299,8 +309,8 @@
 .kp-root .quick-art img{width:100%;height:100%;object-fit:cover;}
 .kp-root .quick-no{position:absolute;top:10px;left:10px;height:30px;padding:0 11px;border-radius:999px;background:rgba(255,252,244,.94);color:var(--ink-strong);font-size:15px;font-weight:900;display:inline-flex;align-items:center;}
 .kp-root .quick-state{position:absolute;right:10px;top:10px;height:30px;padding:0 11px;border-radius:999px;background:rgba(76,48,24,.8);color:#FFF6E8;font-size:14px;font-weight:800;display:inline-flex;align-items:center;}
-.kp-root .quick-card strong{margin:10px 6px 0;font-size:20px;line-height:1.3;font-weight:900;color:var(--ink-strong);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
-.kp-root .quick-card small{margin:4px 6px 0;font-size:15px;font-weight:700;color:var(--ink-muted);}
+.kp-root .quick-card strong{align-self:stretch;display:block;min-width:0;margin:10px 0 0;padding:0 6px;font-size:20px;line-height:1.3;font-weight:900;color:var(--ink-strong);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.kp-root .quick-card small{align-self:stretch;display:block;min-width:0;margin:4px 0 0;padding:0 6px;font-size:15px;font-weight:700;color:var(--ink-muted);}
 .kp-root .more-btn{margin-top:18px;height:64px;border-radius:22px;background:linear-gradient(180deg,#EAF3E4,#DDECD4);color:#3F5F47;font-size:22px;font-weight:900;display:flex;align-items:center;justify-content:center;gap:10px;box-shadow:0 6px 0 #C8DCBE,0 12px 20px rgba(90,120,80,.12);transition:transform .14s,box-shadow .14s;}
 .kp-root .more-btn:hover{transform:translateY(-2px);}
 .kp-root .more-btn:active{transform:translateY(3px);box-shadow:0 3px 0 #C8DCBE;}
@@ -325,8 +335,8 @@
 .kp-root .ep-thumb{width:92px;height:68px;flex:none;border-radius:16px;overflow:hidden;background:#EEF6E7;position:relative;}
 .kp-root .ep-thumb img{width:100%;height:100%;object-fit:cover;}
 .kp-root .ep-copy{min-width:0;flex:1;display:flex;flex-direction:column;gap:5px;}
-.kp-root .ep-copy b{font-size:18px;font-weight:900;color:var(--ink-strong);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
-.kp-root .ep-copy small{font-size:14px;font-weight:700;color:var(--ink-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.kp-root .ep-copy b{display:block;align-self:stretch;min-width:0;font-size:18px;font-weight:900;color:var(--ink-strong);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.kp-root .ep-copy small{display:block;align-self:stretch;min-width:0;font-size:14px;font-weight:700;color:var(--ink-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
 .kp-root .ep-flag{align-self:flex-start;display:inline-flex;align-items:center;height:24px;padding:0 9px;border-radius:999px;background:#E8F2E2;color:#46664B;font-size:12px;font-weight:900;}
 .kp-root .ep-item.current .ep-flag{background:#FF9166;color:#42210F;}
 .kp-root .ep-sheet-close{flex:none;margin:12px 4px 0;height:64px;border-radius:22px;background:linear-gradient(180deg,#EAF3E4,#DDECD4);color:#3F5F47;font-size:23px;font-weight:900;box-shadow:0 6px 0 #C8DCBE;transition:transform .12s,box-shadow .12s;}
@@ -1555,6 +1565,9 @@
     font-size: 13.5px;
     line-height: 1.55;
   }
+  .kp-root .col-desc-more {
+    margin-left: 4px;
+  }
   .kp-root .meta-pills {
     gap: 6px;
     margin: 9px 0 0;
@@ -1630,11 +1643,13 @@
     right: 6px;
   }
   .kp-root .quick-card strong {
-    margin: 6px 4px 0;
+    margin: 6px 0 0;
+    padding: 0 4px;
     font-size: 13.5px;
   }
   .kp-root .quick-card small {
-    margin: 3px 4px 0;
+    margin: 3px 0 0;
+    padding: 0 4px;
     font-size: 11px;
   }
   .kp-root .more-btn {
@@ -2506,5 +2521,41 @@
     margin-top: 22px;
     min-width: 230px;
     width: auto;
+  }
+}
+
+/* ============================================================
+   宽屏 / 平板 / 横屏原型舞台：
+   - 分类、收藏等列表页：介绍卡固定，列表在面板内滚动（卡片阴影不被裁切）
+   ============================================================ */
+@media (min-width: 600px), (orientation: landscape) {
+  /* 合集详情：左栏占满面板高度，简介展开时按可用高度自适应并内部滚动 */
+  .kp-root .col-panel {
+    overflow: hidden;
+  }
+  .kp-root .col-right {
+    min-height: 0;
+  }
+  .kp-root .cat-panel > .lib-grid {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    overflow-x: hidden;
+    align-content: start;
+    margin: 14px -40px 0;
+    padding: 6px 40px 34px;
+    overscroll-behavior: contain;
+    scrollbar-width: none;
+  }
+  .kp-root .cat-panel > .lib-grid::-webkit-scrollbar {
+    display: none;
+    width: 0;
+    height: 0;
+  }
+  .kp-root .cat-panel > .cat-empty {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
   }
 }

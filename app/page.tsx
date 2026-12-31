@@ -29,7 +29,7 @@ import {
 } from "@/components/kid-proto/ui";
 
 type AltTile =
-  | { kind: "col"; col: Collection; badge: string; progress?: number }
+  | { kind: "col"; col: Collection; badge: string; progress?: number; cover?: string }
   | { kind: "add"; label: string; sub: string };
 
 /**
@@ -179,10 +179,17 @@ function KidHomeStage() {
           col,
           badge: `第 ${ep.no} 集 · ${Math.max(1, Math.min(99, pctRaw))}%`,
           progress: pct,
+          // 续看卡显示这一集自己的封面，缺省回退合集封面
+          cover: ep.cover || col.cover,
         };
       });
     }
-    return favCollections.map((col) => ({ kind: "col" as const, col, badge: "★ 已收藏" }));
+    return favCollections.map((col) => ({
+      kind: "col" as const,
+      col,
+      badge: "★ 已收藏",
+      cover: col.cover,
+    }));
   }, [page, continueList, favCollections]);
 
   // 时间气泡数据（与 prototype renderPopover 完全一致）
@@ -250,6 +257,7 @@ function KidHomeStage() {
       );
     }
     const meta = kidCatOfCollection(item.col.cat);
+    const cover = item.cover || ART(meta.art);
     const isContinue = page === 2;
     const href = isContinue ? "" : "";
     const onClick = () => {
@@ -277,9 +285,11 @@ function KidHomeStage() {
         data-href={href}
         onClick={onClick}
       >
-        <span className="htile-art" style={{ backgroundImage: `url('${ART(meta.art)}')` }} />
+        <span className="htile-art" style={{ backgroundImage: `url('${cover}')` }} />
         <span className="htile-badge">{item.badge}</span>
-        <span className="htile-pill">{item.col.title}</span>
+        <span className="htile-pill" title={item.col.title}>
+          <span className="htile-pill-text">{item.col.title}</span>
+        </span>
         {item.progress ? (
           <span className="htile-progress">
             <i style={{ width: `${item.progress}%` }} />

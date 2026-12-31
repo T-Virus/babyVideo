@@ -945,6 +945,7 @@ export default function PlayerPage() {
         {showEpisodes && (
           <EpisodeSheet
             art={(kidCatOfCollection(collection.cat) || { art: "star" }).art}
+            collectionCover={collection.cover}
             episodes={eps}
             mode="player"
             currentEpId={episode.id}

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
 import { useBaby } from "@/lib/baby-context";
@@ -75,6 +75,11 @@ function KidCollectionStage() {
   const [progressReady, setProgressReady] = useState(false);
   const [activeRange, setActiveRangeState] = useState(0);
   const [sheetOpen, setSheetOpen] = useState(false);
+  const [descOpen, setDescOpen] = useState(false);
+  const [descClamped, setDescClamped] = useState<string | null>(null);
+  const descRef = useRef<HTMLParagraphElement | null>(null);
+  const descMeasureRef = useRef<HTMLDivElement | null>(null);
+  const descText = collection?.desc || "适合宝宝的动画合集";
 
   const eps = useMemo(() => episodesOf(params.id), [episodesOf, params.id]);
   const ranges = useMemo(() => episodeRanges(eps), [eps]);
@@ -89,7 +94,59 @@ function KidCollectionStage() {
 
   useEffect(() => {
     setSheetOpen(false);
+    setDescOpen(false);
   }, [params.id]);
+
+  // 简介超过两行才截断，并在「…」后内联「展开」；未超长时不显示按钮
+  useEffect(() => {
+    const el = descRef.current;
+    const m = descMeasureRef.current;
+    if (!el || !m) {
+      setDescClamped(null);
+      return;
+    }
+    const compute = () => {
+      const cs = getComputedStyle(el);
+      const lh = parseFloat(cs.lineHeight) || 0;
+      if (!lh) return;
+      const maxH = lh * 2 + 1;
+      m.style.left = `${el.offsetLeft}px`;
+      m.style.width = `${el.clientWidth}px`;
+      const paint = (text: string, more: boolean) => {
+        m.textContent = "";
+        m.appendChild(document.createTextNode(more ? `${text}…` : text));
+        if (more) {
+          const b = document.createElement("span");
+          b.className = "col-desc-more";
+          b.textContent = "展开";
+          m.appendChild(b);
+        }
+      };
+      paint(descText, false);
+      if (m.scrollHeight <= maxH) {
+        setDescClamped(null);
+        return;
+      }
+      const chars = Array.from(descText);
+      let lo = 0;
+      let hi = chars.length;
+      while (lo < hi) {
+        const mid = Math.ceil((lo + hi) / 2);
+        paint(chars.slice(0, mid).join(""), true);
+        if (m.scrollHeight <= maxH) lo = mid;
+        else hi = mid - 1;
+      }
+      setDescClamped(chars.slice(0, lo).join(""));
+    };
+    compute();
+    const ro = new ResizeObserver(compute);
+    ro.observe(el);
+    window.addEventListener("resize", compute);
+    return () => {
+      ro.disconnect();
+      window.removeEventListener("resize", compute);
+    };
+  }, [descText, params.id, progressReady]);
 
   useEffect(() => {
     if (!progressReady) return;
@@ -195,7 +252,7 @@ function KidCollectionStage() {
   const meta: KidCategory = kidCatOfCollection(collection.cat);
   const isFav = favorites.includes(collection.id);
   const totalSec = totalDurationOf(collection.id);
-  const desc = collection.desc || "适合宝宝的动画合集";
+  const desc = descText;
 
   const resumePos =
     resumeEp && resume && resume.episodeId === resumeEp.id ? resume.posSec : 0;
@@ -254,14 +311,29 @@ function KidCollectionStage() {
           <div className="col-left">
             <div className="col-hero">
               {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={ART(meta.art)} alt={collection.title} />
+              <img src={collection.cover || ART(meta.art)} alt={collection.title} />
               <span className="col-hero-badge">
                 共 {eps.length} 集 · {paceText(collection.pace)}
               </span>
             </div>
-            <p className="col-desc" title={desc}>
-              {desc}
+            <p
+              ref={descRef}
+              className={`col-desc${descOpen ? " is-open" : ""}`}
+              title={desc}
+            >
+              {descOpen || descClamped === null ? desc : `${descClamped}…`}
+              {descClamped !== null && (
+                <button
+                  type="button"
+                  className="col-desc-more"
+                  aria-expanded={descOpen}
+                  onClick={() => setDescOpen((v) => !v)}
+                >
+                  {descOpen ? "收起" : "展开"}
+                </button>
+              )}
             </p>
+            <div ref={descMeasureRef} className="col-desc col-desc-measure" aria-hidden="true" />
             <div className="meta-pills">
               {[meta.name, `共 ${eps.length} 集`, fmtLong(totalSec)].map((t) => (
                 <span key={t} className="meta-pill">
@@ -306,11 +378,11 @@ function KidCollectionStage() {
                     >
                       <span className="quick-art">
                         {/* eslint-disable-next-line @next/next/no-img-element */}
-                        <img src={ART(meta.art)} alt="" />
+                        <img src={ep.cover || collection.cover || ART(meta.art)} alt="" />
                         <span className="quick-no">第 {ep.no} 集</span>
                         {flag && <span className="quick-state">{flag}</span>}
                       </span>
-                      <strong>{ep.title}</strong>
+                      <strong title={ep.title}>{ep.title}</strong>
                       <small>{fmtDur(ep.duration)}</small>
                     </button>
                   );
@@ -328,6 +400,7 @@ function KidCollectionStage() {
         {sheetOpen && (
           <EpisodeSheet
             art={meta.art}
+            collectionCover={collection.cover}
             episodes={eps}
             mode="collection"
             currentEpId={lastPlayed?.episodeId ?? resumeEp?.id ?? null}
