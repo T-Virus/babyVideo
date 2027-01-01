@@ -87,6 +87,8 @@ export struct KpRoot {
   @StorageProp('winWidth') winWidth: number = 360;
   @StorageProp('winHeight') winHeight: number = 640;
   @StorageProp('kpToastText') toastText: string = '';
+  // 校验类页面（播放器）：手机无论横竖屏都全屏铺满，不再套进 1536×1024 缩放舞台
+  @Prop phoneFullScreen: boolean = false;
   @BuilderParam content: () => void = this.empty;
 
   @Builder
@@ -94,6 +96,9 @@ export struct KpRoot {
   }
 
   private isCompact(): boolean {
+    if (this.phoneFullScreen) {
+      return Math.min(this.winWidth, this.winHeight) < 600;
+    }
     return this.winWidth < 600 && this.winHeight > this.winWidth;
   }
 

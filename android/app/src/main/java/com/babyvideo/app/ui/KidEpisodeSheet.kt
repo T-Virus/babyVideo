@@ -7,6 +7,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -16,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -193,6 +195,159 @@ fun KidEpisodeSheet(
                         fontSize = if (compact) 16.sp else 23.sp, fontWeight = FontWeight(900),
                     )
                 }
+            }
+        }
+    }
+}
+
+/**
+ * 手机横屏播放页右侧选集抽屉：点击「选故事」从右侧滑出，
+ * 上方分集范围下拉（全部 / 1~10 / …），下方分集列表可滚动，「关　闭」与底部面板同样式。
+ * 不套 KpRoot，让左侧透出正在播放的画面。
+ */
+@Composable
+fun KidEpisodeDrawer(
+    vm: BabyViewModel,
+    collection: CollectionItem,
+    episodes: List<EpisodeItem>,
+    currentEpisodeId: String?,
+    initialRange: Int,
+    onClose: () -> Unit,
+    onPick: (EpisodeItem) -> Unit,
+    mode: String = "player",
+) {
+    val ranges = remember(episodes) { episodeRanges<EpisodeItem>(episodes) { it.no } }
+    val tabs = remember(ranges) { listOf("全部") + ranges.map { it.label } }
+    var tab by remember(collection.id, initialRange) {
+        val init = if (initialRange > 0) initialRange else if (currentEpisodeId == null) 0 else {
+            val ep = episodes.firstOrNull { it.id == currentEpisodeId }
+            if (ep == null) 0 else episodeRangeIndex(ranges, ep.no).let { idx -> if (idx >= 0) idx + 1 else 0 }
+        }
+        mutableStateOf(init.coerceIn(0, ranges.size))
+    }
+    var menuOpen by remember { mutableStateOf(false) }
+    val list = if (tab == 0 || ranges.isEmpty()) episodes.sortedBy { it.no } else ranges[tab - 1].items
+    val meta = kidCatOfCollection(collection.cat)
+    val rev = vm.watchProgress.revision()
+
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        KpSheetScrim(onClose)
+        val drawerW = (maxWidth.value * 0.46f).coerceIn(320f, 440f).dp
+        Column(
+            Modifier
+                .align(Alignment.CenterEnd)
+                .width(drawerW)
+                .fillMaxHeight()
+                .clip(RoundedCornerShape(topStart = 28.dp, bottomStart = 28.dp))
+                .background(Brush.verticalGradient(listOf(Color(0xFFFFF9EF), Color(0xFFFFF6E8))))
+                .padding(start = 18.dp, end = 16.dp, top = 16.dp, bottom = 16.dp)
+        ) {
+            // 标题行
+            Row(
+                Modifier.fillMaxWidth().padding(bottom = 12.dp),
+                verticalAlignment = Alignment.Bottom,
+            ) {
+                Text(
+                    "挑一个小故事", color = KpInkStrong,
+                    fontSize = 20.sp, fontWeight = FontWeight(900),
+                    modifier = Modifier.weight(1f),
+                )
+                Text(
+                    "共 ${episodes.size} 集", color = KpInkMuted,
+                    fontSize = 12.5.sp, fontWeight = FontWeight(800),
+                )
+            }
+            // 分集选择下拉
+            Row(
+                Modifier.fillMaxWidth().height(46.dp)
+                    .clip(RoundedCornerShape(15.dp))
+                    .background(Color(0xFFFFFDF8))
+                    .border(1.dp, Color(0xFFF2E3D0), RoundedCornerShape(15.dp))
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                    ) { menuOpen = !menuOpen }
+                    .padding(horizontal = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("分集选择", color = KpInkMuted, fontSize = 11.5.sp, fontWeight = FontWeight(800))
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    tabs.getOrElse(tab) { "全部" }, color = KpInkStrong,
+                    fontSize = 14.5.sp, fontWeight = FontWeight(900),
+                    modifier = Modifier.weight(1f), maxLines = 1,
+                )
+                Text(if (menuOpen) "▴" else "▾", color = KpInkSoft, fontSize = 13.sp, fontWeight = FontWeight(900))
+            }
+            if (menuOpen) {
+                Column(
+                    Modifier.fillMaxWidth().padding(top = 6.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(Color(0xFFFFFDF8))
+                        .border(1.dp, Color(0xFFF2E3D0), RoundedCornerShape(16.dp))
+                        .padding(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    tabs.forEachIndexed { i, label ->
+                        val on = i == tab
+                        Row(
+                            Modifier.fillMaxWidth().height(40.dp)
+                                .clip(RoundedCornerShape(11.dp))
+                                .background(
+                                    if (on) Brush.verticalGradient(listOf(Color(0xFFFFB688), Color(0xFFFF9369)))
+                                    else Brush.verticalGradient(listOf(Color(0xFFFFFDF8), Color(0xFFFFFDF8)))
+                                )
+                                .clickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null,
+                                ) {
+                                    tab = i
+                                    menuOpen = false
+                                }
+                                .padding(horizontal = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                label,
+                                color = if (on) Color(0xFF42210F) else KpInkSoft,
+                                fontSize = 14.sp, fontWeight = FontWeight(900),
+                                modifier = Modifier.weight(1f), maxLines = 1,
+                            )
+                            if (on) Text("✓", color = Color(0xFF42210F), fontSize = 14.sp, fontWeight = FontWeight(900))
+                        }
+                    }
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+            // 分集列表
+            Column(
+                Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState())
+                    .padding(bottom = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                list.forEach { ep ->
+                    EpItem(
+                        vm = vm, collection = collection, meta = meta, ep = ep,
+                        currentId = currentEpisodeId, mode = mode, compact = true, rev = rev,
+                        modifier = Modifier.fillMaxWidth(),
+                        onClick = { onPick(ep) },
+                    )
+                }
+            }
+            // 关闭
+            Box(
+                Modifier.fillMaxWidth().padding(top = 8.dp)
+                    .height(46.dp)
+                    .shadow(4.dp, RoundedCornerShape(16.dp), clip = false, ambientColor = Color(0x1FC8DCBE), spotColor = Color(0x1FC8DCBE))
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(Brush.verticalGradient(listOf(Color(0xFFEAF3E4), Color(0xFFDDECD4))))
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null, onClick = onClose,
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text("关　闭", color = Color(0xFF3F5F47), fontSize = 16.sp, fontWeight = FontWeight(900))
             }
         }
     }

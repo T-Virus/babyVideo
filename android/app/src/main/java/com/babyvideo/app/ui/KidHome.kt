@@ -443,7 +443,7 @@ private data class AltTile(
 private fun HlBanner(text: String, clickable: Boolean, locked: Boolean, onClick: () -> Unit) {
     Row(
         Modifier
-            .fillMaxWidth().height(44.dp).padding(top = 0.dp)
+            .fillMaxWidth().padding(top = 10.dp).height(44.dp)
             .shadow(5.dp, RoundedCornerShape(999.dp), clip = false, ambientColor = Color(0x2EC49A46), spotColor = Color(0x2EC49A46))
             .clip(RoundedCornerShape(999.dp))
             .background(Brush.verticalGradient(listOf(Color(0xFFFFF6C8), Color(0xFFFBE6A0))))

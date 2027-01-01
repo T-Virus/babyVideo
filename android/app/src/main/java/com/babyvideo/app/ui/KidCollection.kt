@@ -36,13 +36,17 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupProperties
 import com.babyvideo.app.BabyViewModel
 import com.babyvideo.app.R
 import com.babyvideo.app.data.CollectionItem
@@ -439,6 +443,7 @@ private fun RangeHead(
     onDismiss: () -> Unit,
 ) {
     val trigH = if (compact) 34.dp else 46.dp
+    val density = LocalDensity.current
     Box(Modifier.fillMaxWidth()) {
         Row(
             Modifier.fillMaxWidth().padding(
@@ -478,48 +483,58 @@ private fun RangeHead(
                     KpIcon(KpIconKind.ArrowDown, Color(0xFF7B6A3F), if (compact) 10.dp else 14.dp)
                 }
                 if (open) {
-                    // 点击外部关闭层
-                    Box(
-                        Modifier.fillMaxWidth().height(2000.dp).offset(x = (-600).dp, y = 0.dp),
-                    )
-                    Column(
-                        Modifier.align(Alignment.TopEnd).offset(y = trigH + if (compact) 6.dp else 10.dp)
-                            .widthIn(min = if (compact) 170.dp else 240.dp, max = if (compact) 200.dp else 340.dp)
-                            .shadow(12.dp, RoundedCornerShape(if (compact) 15.dp else 24.dp), clip = false, ambientColor = Color(0x33785028), spotColor = Color(0x33785028))
-                            .clip(RoundedCornerShape(if (compact) 15.dp else 24.dp))
-                            .background(Brush.verticalGradient(listOf(Color(0xFFFFFDF8), Color(0xFFFFF7EA))))
-                            .padding(if (compact) 5.dp else 8.dp),
-                        verticalArrangement = Arrangement.spacedBy(if (compact) 2.dp else 4.dp),
+                    // 下拉菜单用 Popup 浮在页面之上：不占布局高度（否则会把下方分集列表挤出屏幕），
+                    // 并支持点击外部 / 返回键关闭。
+                    val offY = with(density) { (trigH + if (compact) 6.dp else 10.dp).roundToPx() }
+                    Popup(
+                        alignment = Alignment.TopEnd,
+                        offset = IntOffset(0, offY),
+                        onDismissRequest = onDismiss,
+                        properties = PopupProperties(
+                            focusable = true,
+                            dismissOnClickOutside = true,
+                            dismissOnBackPress = true,
+                        ),
                     ) {
-                        options.forEach { (value, text) ->
-                            val on = sel == value
-                            Row(
-                                Modifier.fillMaxWidth().heightIn(min = if (compact) 32.dp else 46.dp)
-                                    .clip(RoundedCornerShape(if (compact) 10.dp else 16.dp))
-                                    .background(
-                                        if (on) Brush.verticalGradient(listOf(Color(0xFFFFE9D2), Color(0xFFFFD7B4)))
-                                        else Brush.verticalGradient(listOf(Color(0x00000000), Color(0x00000000)))
-                                    )
-                                    .clickable(
-                                        interactionSource = remember { MutableInteractionSource() },
-                                        indication = null,
-                                    ) { onPick(value) }
-                                    .padding(start = if (compact) 10.dp else 16.dp, end = if (compact) 8.dp else 12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Text(
-                                    text, color = if (on) Color(0xFF6E3415) else KpInkSoft,
-                                    fontSize = if (compact) 12.sp else 17.sp,
-                                    fontWeight = if (on) FontWeight(900) else FontWeight(800),
-                                    maxLines = 1, overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f),
-                                )
-                                Box(
-                                    Modifier.size(if (compact) 15.dp else 22.dp).clip(CircleShape)
-                                        .background(if (on) Color(0xFFFF9A6E) else Color(0x00000000)),
-                                    contentAlignment = Alignment.Center,
+                        Column(
+                            Modifier
+                                .widthIn(min = if (compact) 170.dp else 240.dp, max = if (compact) 200.dp else 340.dp)
+                                .shadow(12.dp, RoundedCornerShape(if (compact) 15.dp else 24.dp), clip = false, ambientColor = Color(0x33785028), spotColor = Color(0x33785028))
+                                .clip(RoundedCornerShape(if (compact) 15.dp else 24.dp))
+                                .background(Brush.verticalGradient(listOf(Color(0xFFFFFDF8), Color(0xFFFFF7EA))))
+                                .padding(if (compact) 5.dp else 8.dp),
+                            verticalArrangement = Arrangement.spacedBy(if (compact) 2.dp else 4.dp),
+                        ) {
+                            options.forEach { (value, text) ->
+                                val on = sel == value
+                                Row(
+                                    Modifier.fillMaxWidth().heightIn(min = if (compact) 32.dp else 46.dp)
+                                        .clip(RoundedCornerShape(if (compact) 10.dp else 16.dp))
+                                        .background(
+                                            if (on) Brush.verticalGradient(listOf(Color(0xFFFFE9D2), Color(0xFFFFD7B4)))
+                                            else Brush.verticalGradient(listOf(Color(0x00000000), Color(0x00000000)))
+                                        )
+                                        .clickable(
+                                            interactionSource = remember { MutableInteractionSource() },
+                                            indication = null,
+                                        ) { onPick(value) }
+                                        .padding(start = if (compact) 10.dp else 16.dp, end = if (compact) 8.dp else 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
                                 ) {
-                                    if (on) KpIcon(KpIconKind.Check, Color(0xFFFFF9F0), if (compact) 9.dp else 12.dp)
+                                    Text(
+                                        text, color = if (on) Color(0xFF6E3415) else KpInkSoft,
+                                        fontSize = if (compact) 12.sp else 17.sp,
+                                        fontWeight = if (on) FontWeight(900) else FontWeight(800),
+                                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    Box(
+                                        Modifier.size(if (compact) 15.dp else 22.dp).clip(CircleShape)
+                                            .background(if (on) Color(0xFFFF9A6E) else Color(0x00000000)),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        if (on) KpIcon(KpIconKind.Check, Color(0xFFFFF9F0), if (compact) 9.dp else 12.dp)
+                                    }
                                 }
                             }
                         }

@@ -1,6 +1,7 @@
 package com.babyvideo.app.ui
 
 import android.app.Activity
+import android.content.res.Configuration
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -512,7 +513,11 @@ fun PlayerScreen(
         }
     }
 
-    KpRoot { compact ->
+    val isLandscapeDevice = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+    KpRoot(phoneFullScreen = true) { compact ->
+        // 手机横屏播放页：底部左侧「上一集 / 播放 / 下一集」、右侧「选故事」，
+        // 选集改为右侧抽屉（上方分集下拉 + 下方滚动列表）
+        val landscape = compact && isLandscapeDevice
         val g = gate
         if (g is GateState.Failed || (g is GateState.Blocked && g.reason == "invisible")) {
             val failed = g is GateState.Failed
@@ -644,8 +649,8 @@ fun PlayerScreen(
                         }
                     }
                 }
-                // 顶部控制层
-                if (controlsVisible) {
+                // 顶部控制层（选集面板打开时隐藏，避免与抽屉叠在一起）
+                if (controlsVisible && !showEpisodes) {
                     Row(
                         Modifier.align(Alignment.TopCenter).fillMaxWidth()
                             .background(Brush.verticalGradient(listOf(Color(0xB80A0806), Color(0x000A0806))))
@@ -693,9 +698,29 @@ fun PlayerScreen(
                     Box(
                         Modifier.align(Alignment.BottomCenter).fillMaxWidth()
                             .background(Brush.verticalGradient(listOf(Color(0x00090705), Color(0xB8090705), Color(0xED090705))))
-                            .then(if (compact) Modifier.navigationBarsPadding().padding(start = 16.dp, end = 16.dp, top = 46.dp, bottom = 16.dp)
-                            else Modifier.padding(start = 210.dp, end = 210.dp, top = 70.dp, bottom = 24.dp))
+                            .then(
+                                when {
+                                    landscape -> Modifier.navigationBarsPadding().padding(start = 22.dp, end = 22.dp, top = 26.dp, bottom = 10.dp)
+                                    compact -> Modifier.navigationBarsPadding().padding(start = 16.dp, end = 16.dp, top = 46.dp, bottom = 16.dp)
+                                    else -> Modifier.padding(start = 210.dp, end = 210.dp, top = 70.dp, bottom = 24.dp)
+                                }
+                            )
                     ) {
+                        if (landscape) {
+                            // 手机横屏：左侧上一集/播放/下一集，右侧选故事（点开为右侧选集抽屉）
+                            PlayerLandscapeControls(
+                                playing = playing,
+                                retrying = real && mediaError != null,
+                                prevEnabled = prevEp != null,
+                                nextEnabled = nextEp != null,
+                                progressSec = progressSec,
+                                totalSec = if (duration > 0) duration.toFloat() else seekMax,
+                                onPrev = { prevEp?.let { onSwitch(it.id) } },
+                                onNext = { nextEp?.let { onSwitch(it.id) } },
+                                onToggle = onToggle,
+                                onOpenEpisodes = { showEpisodes = true },
+                            )
+                        } else {
                         Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
                             Row(
                                 Modifier.fillMaxWidth(),
@@ -779,10 +804,11 @@ fun PlayerScreen(
                                 Text("选故事", color = Color(0xFFFFF9EF), fontSize = if (compact) 14.sp else 20.sp, fontWeight = FontWeight(900))
                             }
                         }
+                        }
                     }
                 }
                 // 控制栏隐藏时的提示
-                if (!controlsVisible) {
+                if (!controlsVisible && !showEpisodes) {
                     Text(
                         "轻点画面显示控制栏",
                         color = Color(0x9EFFFFFF),
@@ -810,24 +836,133 @@ fun PlayerScreen(
                     }
                 }
                 if (showEpisodes) {
-                    KidEpisodeSheet(
-                        vm = vm,
-                        collection = collection,
-                        episodes = siblings,
-                        currentEpisodeId = episodeId,
-                        initialRange = sheetInitialRange,
-                        onRangeChange = {},
-                        onClose = {
-                            showEpisodes = false
-                            controlsVisible = true
-                        },
-                        onPick = { ep ->
-                            showEpisodes = false
-                            if (ep.id != episodeId) onSwitch(ep.id)
-                        },
-                        mode = "player",
-                    )
+                    val closeSheet = {
+                        showEpisodes = false
+                        controlsVisible = true
+                    }
+                    val pickEp: (EpisodeItem) -> Unit = { ep ->
+                        showEpisodes = false
+                        if (ep.id != episodeId) onSwitch(ep.id)
+                    }
+                    if (landscape) {
+                        KidEpisodeDrawer(
+                            vm = vm,
+                            collection = collection,
+                            episodes = siblings,
+                            currentEpisodeId = episodeId,
+                            initialRange = sheetInitialRange,
+                            onClose = closeSheet,
+                            onPick = pickEp,
+                            mode = "player",
+                        )
+                    } else {
+                        KidEpisodeSheet(
+                            vm = vm,
+                            collection = collection,
+                            episodes = siblings,
+                            currentEpisodeId = episodeId,
+                            initialRange = sheetInitialRange,
+                            onRangeChange = {},
+                            onClose = closeSheet,
+                            onPick = pickEp,
+                            mode = "player",
+                        )
+                    }
                 }
+            }
+        }
+    }
+}
+
+/** 手机横屏底部控制层：左侧上一集/播放/下一集，右侧选故事；上方全宽进度条与时间 */
+@Composable
+private fun PlayerLandscapeControls(
+    playing: Boolean,
+    retrying: Boolean,
+    prevEnabled: Boolean,
+    nextEnabled: Boolean,
+    progressSec: Float,
+    totalSec: Float,
+    onPrev: () -> Unit,
+    onNext: () -> Unit,
+    onToggle: () -> Unit,
+    onOpenEpisodes: () -> Unit,
+) {
+    Column(Modifier.fillMaxWidth()) {
+        val pct = if (totalSec > 0f) (progressSec / totalSec).coerceIn(0f, 1f) else 0f
+        BoxWithConstraints(Modifier.fillMaxWidth().height(20.dp)) {
+            val barW = maxWidth
+            val barH = 6.dp
+            val knob = 14.dp
+            Box(
+                Modifier.fillMaxWidth().height(barH).align(Alignment.CenterStart)
+                    .clip(RoundedCornerShape(99.dp)).background(Color(0x3DFFFFFF))
+            )
+            Box(
+                Modifier.fillMaxWidth(pct.coerceAtLeast(0.001f)).height(barH).align(Alignment.CenterStart)
+                    .clip(RoundedCornerShape(99.dp))
+                    .background(Brush.horizontalGradient(listOf(Color(0xFFFFD47E), Color(0xFFFF9366))))
+            )
+            Box(
+                Modifier.align(Alignment.CenterStart)
+                    .offset(x = ((barW - knob) * pct).coerceAtLeast(0.dp))
+                    .size(knob).clip(CircleShape).background(Color(0xFFFFF9EF))
+            )
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text(
+                fmtClock(progressSec.roundToInt()), color = Color.White.copy(alpha = 0.82f),
+                fontSize = 11.5.sp, fontWeight = FontWeight(800),
+            )
+            Text(
+                fmtClock(totalSec.roundToInt()), color = Color.White.copy(alpha = 0.82f),
+                fontSize = 11.5.sp, fontWeight = FontWeight(800),
+            )
+        }
+        Spacer(Modifier.height(8.dp))
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            // 左侧：上一集 / 播放 / 下一集
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                PlayerRoundButton(size = 42.dp, glass = true, enabled = prevEnabled, onClick = onPrev) {
+                    PlayerIconGlyph(PlayerIcon.Prev, color = Color.White, iconSize = 20.dp)
+                }
+                Spacer(Modifier.width(12.dp))
+                val icon = when {
+                    retrying -> PlayerIcon.Retry
+                    playing -> PlayerIcon.Pause
+                    else -> PlayerIcon.Play
+                }
+                Box(
+                    Modifier.size(54.dp)
+                        .shadow(6.dp, CircleShape, clip = false, ambientColor = Color(0xFFD66642), spotColor = Color(0xFFD66642))
+                        .clip(CircleShape)
+                        .background(Brush.verticalGradient(listOf(Color(0xFFFFB184), Color(0xFFFF8C60))))
+                        .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onToggle),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Box(Modifier.offset(x = if (icon == PlayerIcon.Play) 2.dp else 0.dp)) {
+                        PlayerIconGlyph(icon, color = Color(0xFF42200F), iconSize = 24.dp)
+                    }
+                }
+                Spacer(Modifier.width(12.dp))
+                PlayerRoundButton(size = 42.dp, glass = true, enabled = nextEnabled, onClick = onNext) {
+                    PlayerIconGlyph(PlayerIcon.Next, color = Color.White, iconSize = 20.dp)
+                }
+            }
+            Spacer(Modifier.weight(1f))
+            // 右侧：选故事
+            Row(
+                Modifier.height(44.dp)
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(Color(0x1FFFFFFF))
+                    .border(1.dp, Color(0x3DFFFFFF), RoundedCornerShape(999.dp))
+                    .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onOpenEpisodes)
+                    .padding(horizontal = 18.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                PlayerIconGlyph(PlayerIcon.Episodes, color = Color(0xFFFFF9EF), iconSize = 18.dp)
+                Spacer(Modifier.width(7.dp))
+                Text("选故事", color = Color(0xFFFFF9EF), fontSize = 14.sp, fontWeight = FontWeight(900))
             }
         }
     }

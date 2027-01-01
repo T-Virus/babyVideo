@@ -480,3 +480,23 @@ node <...>/@ohos/hvigor/bin/hvigor.js --no-daemon --mode module -p product=defau
   - Harmony：`KidV3.ets` 仅保留分类数据与工具；`KidUi.ets` 仅保留设置页在用的 4 个 V2 组件；`Adaptive.ets` 仅保留 CoverTile/coverAspect；删除未引用的 `common/Categories.ets`、8 个旧 `player_ic_*.svg`；`Theme.ets` 仅保留实际使用的令牌；移除 HomeView 未使用的 `onOpenCategories`。
 - 验证：Web `npx tsc --noEmit` + 生产构建 + `node --test` **93/93 通过**；Android `:app:testDebugUnitTest` **14/14 通过**；Harmony `assembleHap` **BUILD SUCCESSFUL**。
 - 发布：Android v0.4.0（versionCode=26，versionName=0.4.0）`dist/babyvideo-android-v0.4.0.apk`（副本 `BabyVideo-v0.4.0-release.apk`，SHA-256 `4fa1450608b3430b57e279f1b3f4982d8dd92d5d415d32a861b57cba7417f6ce`，apksigner v2 校验通过）。
+
+### 2026-12-31 真机截图反馈 7 项 UI/UX 修复与 v0.4.1 发布
+- Android：
+  - 合集详情 `KidCollection.kt`：分段下拉触发层由 2000dp 占位 Box 改为 Material `Popup` 浮层（不占布局高度，修分集列表被挤没）。
+  - 首页 `KidHome.kt`：今日时长横幅先 `padding(top = 10.dp)` 再 `height(44.dp)`，对齐 Web `.hl-banner`。
+  - 家长设置 `KidSettings.kt`：删除「完成，返回宝宝模式」、说明文字与「访问密码」整卡；页头改为眉标「家长中心 · 已解锁」+ 标题 + 说明 + 右侧「返回宝宝端」；宝宝资料卡改只读，「修改生日」跳转滚轮页。
+  - 生日滚轮 `Screens.kt` / `MainActivity.kt`：`SetupScreen` 新增 `editing/initialBirthday/onSaved`，新增 `Screen.Birthday` 路由，保存走 `PATCH /api/settings`，失败提示对齐 Web。
+  - 分类/收藏 `KidBrowse.kt`：标题胶囊子项改 `.requiredHeight()` 防压扁截断；角标改为相对卡片左上角 `.offset`；宽屏收藏进度条间距对齐 Web。
+  - 播放器 `KpUi.kt` / `PlayerScreen.kt`：`KpRoot` 新增 `phoneFullScreen`，手机横屏短边 < 600dp 直接铺满，不再套 1536×1024 缩放舞台。
+  - 家长门禁 `KidParentPin.kt`：返回圆钮移到最上层，修全屏滚动内容拦截点击。
+- Harmony：同步 `KpUi.ets` / `PlayerView.ets`（`phoneFullScreen`）、`SettingsView.ets`（删区块 + `onOpenBirthday` + 页头）、`SetupView.ets`（`editing` 模式）、`Index.ets`（`birthday` 路由）；图2/图5/图7 核对原实现已对齐 Web。
+- 验证：Android `compileDebugKotlin` 通过；Harmony `assembleHap` **BUILD SUCCESSFUL**。
+- 发布：Android v0.4.1（versionCode=27，versionName=0.4.1）`dist/babyvideo-android-v0.4.1.apk`（副本 `BabyVideo-v0.4.1-release.apk`，SHA-256 `80aa95ef549225d2b2943cbbe34478f0604e3dc8a2428ac05765298db9b65b57`，apksigner v2 校验通过）。
+
+### 2027-01-01 横屏播放器选集改版、门禁与滚轮修复及 v0.4.2 发布
+- 横屏播放页交互（Android `PlayerScreen.kt` + `KidEpisodeSheet.kt` / Harmony `PlayerView.ets`）：紧凑横屏底部改为左侧「上一集 / 播放·暂停 / 下一集」、右侧「选故事」、全宽进度条；选集改为右侧抽屉（上方分集选择下拉 + 下方滚动列表 + 「关　闭」），不再套缩放舞台；面板打开时隐藏顶/底控制栏。
+- 家长入口每次进入都必须输入访问密码：Web `app/parent/page.tsx` 加载时检测到已认证先 `logout` 清 cookie 并强制未认证；Android `KidParentPin.kt` 进入门禁先 `vm.logoutParent()`，不再按 `hasParentToken` 自动成功；Harmony `Index.ets` 新增 `openParentGate()` 清 token 后跳转，`ParentPinView.aboutToAppear` 移除自动通过。
+- 生日滚轮支持触摸上下滑动选择（保留 ▲/▼ 点击）：Android `Screens.kt` `BirthWheel` 增加 `pointerInput` + `detectVerticalDragGestures`；Harmony `SetupView.ets` `BirthWheel` 增加纵向 `PanGesture`；下滑上一档、上滑下一档，每 30/46（dp/vp）一档。
+- 验证：Web `tsc --noEmit` 通过；Android `compileDebugKotlin` 通过；Harmony `assembleHap` **BUILD SUCCESSFUL**。
+- 发布：Android v0.4.2（versionCode=28，versionName=0.4.2）`dist/babyvideo-android-v0.4.2.apk`（副本 `BabyVideo-v0.4.2-release.apk`，SHA-256 `ae193b11c120fcb029938ffb3d12b603bd744c4e2d63f54f6b85e6dce3038168`，apksigner v2 校验通过）。

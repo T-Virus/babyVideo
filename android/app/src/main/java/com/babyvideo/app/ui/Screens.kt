@@ -3,6 +3,7 @@ package com.babyvideo.app.ui
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -30,6 +31,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -41,6 +43,8 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -107,13 +111,21 @@ fun SetupScreen(
     vm: BabyViewModel,
     offline: String?,
     onRetry: () -> Unit,
+    editing: Boolean = false,
+    initialBirthday: String = "",
+    onSaved: (() -> Unit)? = null,
 ) {
     val today = remember { LocalDate.now() }
     val currentYear = today.year
     val years = remember(currentYear) { (currentYear - 11..currentYear).toList() }
-    var year by remember { mutableStateOf((currentYear - 2).coerceAtLeast(2018)) }
-    var month by remember { mutableStateOf(6) }
-    var day by remember { mutableStateOf(1) }
+    val initParts = remember(initialBirthday) { initialBirthday.split("-").mapNotNull { it.toIntOrNull() } }
+    var year by remember {
+        mutableStateOf(
+            initParts.getOrNull(0)?.coerceIn(years.first(), years.last()) ?: (currentYear - 2).coerceAtLeast(2018)
+        )
+    }
+    var month by remember { mutableStateOf(initParts.getOrNull(1)?.coerceIn(1, 12) ?: 6) }
+    var day by remember { mutableStateOf(initParts.getOrNull(2)?.coerceIn(1, 31) ?: 1) }
     var busy by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
@@ -161,11 +173,23 @@ fun SetupScreen(
                 kpToast("请选择有效的日期")
             } else {
                 busy = true
+                val value = "%04d-%02d-%02d".format(year, month, safeDay)
                 scope.launch {
-                    val msg = vm.firstTimeSetup("%04d-%02d-%02d".format(year, month, safeDay))
-                    busy = false
-                    if (msg != null) {
-                        kpToast("保存失败，请检查网络后重试")
+                    if (editing) {
+                        // 家长中心修改生日：与 Web /birthday?from=settings 一致，走 PATCH /api/settings
+                        val msg = vm.saveSettings(birthday = value)
+                        busy = false
+                        if (msg != null) {
+                            kpToast("未通过后台授权或保存失败，生日未修改")
+                        } else {
+                            onSaved?.invoke()
+                        }
+                    } else {
+                        val msg = vm.firstTimeSetup(value)
+                        busy = false
+                        if (msg != null) {
+                            kpToast("保存失败，请检查网络后重试")
+                        }
                     }
                 }
             }
@@ -472,8 +496,33 @@ private fun BirthWheel(
     onDown: () -> Unit,
 ) {
     val shape = RoundedCornerShape(if (compact) 22.dp else 34.dp)
+    val upNow = rememberUpdatedState(onUp)
+    val downNow = rememberUpdatedState(onDown)
+    // 触摸滑动一档所需距离：紧凑 30dp / 宽屏 46dp
+    val stepPx = with(LocalDensity.current) { (if (compact) 30.dp else 46.dp).toPx() }
     Box(
         modifier.height(if (compact) 176.dp else 254.dp).clip(shape).background(Color(0xFFFFF4E1))
+            // 支持在滚轮上直接上下滑动选择（与箭头点击并存）
+            .pointerInput(stepPx) {
+                var acc = 0f
+                detectVerticalDragGestures(
+                    onDragStart = { acc = 0f },
+                    onDragEnd = { acc = 0f },
+                    onDragCancel = { acc = 0f },
+                ) { change, dragAmount ->
+                    change.consume()
+                    acc += dragAmount
+                    // 手指下滑（dragAmount > 0）把上方一档拖到中间 → 上一档；上滑 → 下一档
+                    while (acc >= stepPx) {
+                        acc -= stepPx
+                        upNow.value()
+                    }
+                    while (acc <= -stepPx) {
+                        acc += stepPx
+                        downNow.value()
+                    }
+                }
+            }
     ) {
         Column(
             Modifier.fillMaxSize().padding(horizontal = if (compact) 4.dp else 8.dp),

@@ -39,6 +39,7 @@ sealed interface Screen {
     data object Favorites : Screen
     data object ParentPin : Screen
     data object Settings : Screen
+    data object Birthday : Screen
     data class CollectionDetail(val id: String) : Screen
     data class Player(val episodeId: String) : Screen
     data class End(val type: String) : Screen
@@ -61,6 +62,7 @@ private fun backTarget(vm: BabyViewModel, s: Screen): Screen = when (s) {
     is Screen.Category -> Screen.Home
     is Screen.Favorites -> Screen.Home
     is Screen.Settings -> Screen.Home
+    is Screen.Birthday -> Screen.Settings
     is Screen.CollectionDetail -> Screen.Home
     is Screen.Player ->
         vm.episodeOf(s.episodeId)?.let { Screen.CollectionDetail(it.collectionId) } ?: Screen.Home
@@ -154,6 +156,16 @@ fun AppRoot(vm: BabyViewModel) {
                     vm = vm,
                     onBack = { screen = Screen.Home },
                     onOpenCollection = { id -> screen = Screen.CollectionDetail(id) },
+                    onOpenBirthday = { screen = Screen.Birthday },
+                )
+
+                is Screen.Birthday -> SetupScreen(
+                    vm = vm,
+                    offline = null,
+                    onRetry = {},
+                    editing = true,
+                    initialBirthday = vm.settings?.birthday ?: "",
+                    onSaved = { screen = Screen.Settings },
                 )
 
                 is Screen.CollectionDetail -> CollectionScreen(

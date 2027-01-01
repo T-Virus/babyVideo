@@ -244,9 +244,7 @@ export struct ParentPinView {
       this.onEnterSettings();
       return;
     }
-    if (st === 2) {
-      this.success = true;
-    }
+    // 家长入口每次进入都必须重新输入访问密码，不再因已有门禁令牌自动通过
     this.checked = true;
   }
 

@@ -50,7 +50,20 @@ function KidParentStage() {
   const reload = useCallback(async () => {
     try {
       const res = await fetch("/api/parent-auth", { cache: "no-store" });
-      const json = (await res.json()) as { ok?: boolean; data?: AuthState };
+      let json = (await res.json()) as { ok?: boolean; data?: AuthState };
+      // 家长入口每次进入都必须重新输入访问密码：清除上次遗留的家长门禁会话
+      if (json.ok && json.data?.authenticated) {
+        try {
+          await fetch("/api/parent-auth", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ action: "logout" }),
+          });
+        } catch {
+          /* 清除失败也会在下方强制按未认证处理 */
+        }
+        json = { ok: true, data: { ...json.data, authenticated: false } };
+      }
       if (json.ok && json.data) {
         setState(json.data);
         setLockedLeft(json.data.lockedSec || 0);

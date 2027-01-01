@@ -580,6 +580,12 @@ struct Index {
     setParentToken('');
   }
 
+  // 家长入口每次进入都必须重新输入访问密码，不沿用上次解锁状态
+  private openParentGate(): void {
+    this.logoutParent();
+    this.page = 'parent';
+  }
+
   private async patchSettings(patch: SettingsPatch): Promise<string> {
     if (this.adminToken.length === 0) {
       return '请先输入后台授权密钥';
@@ -892,11 +898,27 @@ struct Index {
           onOpenCollection: (cid: string): void => {
             this.openCollection(cid);
           },
+          onOpenBirthday: (): void => {
+            this.page = 'birthday';
+          },
           onCheckUpdate: (): void => {
             void this.checkUpdate(true);
           },
           onBack: (): void => {
             this.page = 'home';
+          }
+        })
+      } else if (this.page === 'birthday') {
+        SetupView({
+          offline: '',
+          editing: true,
+          initialBirthday: this.settings.birthday,
+          onSubmit: (birthday: string): Promise<string> => {
+            return this.patchSettings({ birthday: birthday });
+          },
+          onRetry: (): void => {},
+          onSaved: (): void => {
+            this.page = 'settings';
           }
         })
       } else if (this.page === 'categories') {
@@ -912,7 +934,7 @@ struct Index {
             this.page = 'favorites';
           },
           onOpenParent: (): void => {
-            this.page = 'parent';
+            this.openParentGate();
           }
         })
       } else if (this.page === 'category') {
@@ -936,7 +958,7 @@ struct Index {
             this.page = 'end';
           },
           onOpenParent: (): void => {
-            this.page = 'parent';
+            this.openParentGate();
           }
         })
       } else if (this.page === 'favorites') {
@@ -959,7 +981,7 @@ struct Index {
             this.page = 'end';
           },
           onOpenParent: (): void => {
-            this.page = 'parent';
+            this.openParentGate();
           }
         })
       } else if (this.page === 'collection') {
@@ -991,7 +1013,7 @@ struct Index {
             this.page = 'end';
           },
           onOpenParent: (): void => {
-            this.page = 'parent';
+            this.openParentGate();
           }
         })
       } else if (this.page === 'parent') {
@@ -1065,7 +1087,7 @@ struct Index {
           favorites: this.favorites,
           progressRevision: this.progressRevision,
           onOpenParent: (): void => {
-            this.page = 'parent';
+            this.openParentGate();
           },
           onOpenCategory: (id: string): void => {
             this.categoryId = id;

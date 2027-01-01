@@ -34,7 +34,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -65,6 +64,7 @@ fun SettingsScreen(
     vm: BabyViewModel,
     onBack: () -> Unit,
     onOpenCollection: (String) -> Unit,
+    onOpenBirthday: () -> Unit = {},
 ) {
     val s = vm.settings
     val scope = rememberCoroutineScope()
@@ -78,12 +78,9 @@ fun SettingsScreen(
     var showRecover by remember { mutableStateOf(false) }
     var keyInput by remember { mutableStateOf("") }
 
-    var editingBirthday by remember { mutableStateOf(false) }
-    var birthdayInput by remember { mutableStateOf(s?.birthday ?: "") }
     var showAdmin by remember { mutableStateOf(false) }
     var editingBase by remember { mutableStateOf(false) }
     var baseInput by remember { mutableStateOf(vm.serverBase) }
-    var editingPin by remember { mutableStateOf(false) }
 
     var autoNext by remember { mutableStateOf(vm.watchProgress.autoNext) }
     var qualityOptions by remember { mutableStateOf(listOf("auto" to "自动")) }
@@ -137,16 +134,20 @@ fun SettingsScreen(
                 .navigationBarsPadding()
         ) {
             Row(
-                Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(top = 14.dp, bottom = 6.dp),
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(top = 14.dp, bottom = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 VBackButton(onBack = onBack)
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
-                    Text("家长设置", fontSize = 25.sp, fontWeight = FontWeight.ExtraBold, color = InkColor)
+                    Text("家长中心 · 已解锁", fontSize = 11.sp, fontWeight = FontWeight.ExtraBold, color = SubColor, letterSpacing = 0.6.sp)
                     Spacer(Modifier.height(2.dp))
-                    Text("宝宝的观看与内容管理", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = MutedColor)
+                    Text("家长设置", fontSize = 24.sp, fontWeight = FontWeight.ExtraBold, color = InkColor)
+                    Spacer(Modifier.height(3.dp))
+                    Text("宝宝的观看与内容管理", fontSize = 12.5.sp, fontWeight = FontWeight.Bold, color = MutedColor)
                 }
+                Spacer(Modifier.width(8.dp))
+                VSmallButton("返回宝宝端") { onBack() }
             }
 
             if (s == null) {
@@ -260,35 +261,16 @@ fun SettingsScreen(
                     return@settingsScroll
                 }
 
-                // 宝宝资料
+                // 宝宝资料（修改生日跳转生日滚轮页，与 Web /birthday?from=settings 一致）
                 VSectionCard(
                     icon = "👶",
                     iconBg = YellowSoft,
                     title = "宝宝 · ${s.age.years} 岁 ${s.age.months} 个月",
                     desc = "生日 ${s.birthday} · ${s.zone}档",
                     trailing = {
-                        VSmallButton(if (editingBirthday) "取消" else "修改生日") {
-                            editingBirthday = !editingBirthday
-                            birthdayInput = s.birthday
-                        }
+                        VSmallButton("修改生日") { onOpenBirthday() }
                     },
-                ) {
-                    if (editingBirthday) {
-                        Spacer(Modifier.height(14.dp))
-                        KidField(birthdayInput, { birthdayInput = it }, "YYYY-MM-DD")
-                        Spacer(Modifier.height(10.dp))
-                        VCtaButton(
-                            "保存生日",
-                            modifier = Modifier.fillMaxWidth(),
-                            height = 56.dp,
-                            enabled = !busy,
-                        ) {
-                            save({ vm.saveSettings(birthday = birthdayInput.trim()) }, "生日已更新") {
-                                editingBirthday = false
-                            }
-                        }
-                    }
-                }
+                )
                 Spacer(Modifier.height(12.dp))
 
                 // 每天看多久
@@ -660,64 +642,6 @@ fun SettingsScreen(
                         fontWeight = FontWeight.Bold,
                         color = SubColor,
                     )
-                }
-                Spacer(Modifier.height(18.dp))
-
-                VCtaButton(
-                    "完成，返回宝宝模式",
-                    modifier = Modifier.fillMaxWidth(),
-                    height = 60.dp,
-                    onClick = onBack,
-                )
-                Spacer(Modifier.height(12.dp))
-                Text(
-                    "宝宝端只保留选动画、播放、暂停和下一集；所有设置都在家长区域完成。",
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MutedColor,
-                    textAlign = TextAlign.Center,
-                    lineHeight = 19.sp,
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
-                )
-                Spacer(Modifier.height(18.dp))
-
-                // 访问密码
-                VSectionCard(icon = "🔑", iconBg = BrandBlueSoft, title = "访问密码") {
-                    Spacer(Modifier.height(12.dp))
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        VSmallButton(if (editingPin) "取消" else "修改密码", modifier = Modifier.weight(1f)) {
-                            editingPin = !editingPin
-                            pinInput = ""
-                            newPinInput = ""
-                            confirmPinInput = ""
-                        }
-                        VSmallButton("锁定", modifier = Modifier.weight(1f)) {
-                            vm.logoutParent()
-                            editingPin = false
-                        }
-                    }
-                    if (editingPin) {
-                        Spacer(Modifier.height(12.dp))
-                        KidField(pinInput, { pinInput = it }, "当前访问密码", keyboardType = KeyboardType.Password)
-                        Spacer(Modifier.height(8.dp))
-                        KidField(newPinInput, { newPinInput = it }, "新访问密码（6~32 位）", keyboardType = KeyboardType.Password)
-                        Spacer(Modifier.height(8.dp))
-                        KidField(confirmPinInput, { confirmPinInput = it }, "确认新密码", keyboardType = KeyboardType.Password)
-                        Spacer(Modifier.height(10.dp))
-                        VCtaButton(
-                            "保存新密码",
-                            modifier = Modifier.fillMaxWidth(),
-                            height = 56.dp,
-                            enabled = !busy && pinInput.isNotEmpty() && newPinInput.length >= 6 && newPinInput == confirmPinInput,
-                        ) {
-                            save({ vm.changeParentPin(pinInput, newPinInput) }, "访问密码已修改") {
-                                editingPin = false
-                                pinInput = ""
-                                newPinInput = ""
-                                confirmPinInput = ""
-                            }
-                        }
-                    }
                 }
                 Spacer(Modifier.height(28.dp))
             }

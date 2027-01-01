@@ -82,11 +82,12 @@ fun ParentPinScreen(
     val scope = rememberCoroutineScope()
 
     LaunchedEffect(Unit) {
+        // 家长入口每次进入都必须重新输入访问密码，不沿用上次的解锁状态
+        vm.logoutParent()
         vm.refreshParentGate()
         if (!vm.parentPinConfigured) {
             onEnterSettings()
         } else {
-            if (vm.hasParentToken) success = true
             checked = true
         }
     }
@@ -175,16 +176,6 @@ fun ParentPinScreen(
             KpCloud(Modifier.offset(120.dp, 86.dp).graphicsLayer { alpha = 0.72f; scaleX = 0.9f; scaleY = 0.9f })
             KpCloud(Modifier.offset(1240.dp, 120.dp).graphicsLayer { alpha = 0.6f; scaleX = 0.7f; scaleY = 0.7f })
             KpCloud(Modifier.offset(200.dp, 760.dp).graphicsLayer { alpha = 0.5f; scaleX = 0.8f; scaleY = 0.8f })
-            // 返回圆钮
-            Box(
-                Modifier
-                    .then(if (compact) Modifier.statusBarsPadding().padding(start = 16.dp, top = 14.dp) else Modifier.offset(40.dp, 32.dp))
-            ) {
-                KpRoundButton(compact = compact, onClick = onBack) {
-                    KpIcon(KpIconKind.Back, KpInk, if (compact) 23.dp else 32.dp)
-                }
-            }
-
             val cardMod: Modifier = if (compact) {
                 Modifier.fillMaxSize().verticalScroll(rememberScrollState())
                     .statusBarsPadding().navigationBarsPadding()
@@ -232,6 +223,16 @@ fun ParentPinScreen(
                             onBack = onBack, onEnterSettings = onEnterSettings,
                         )
                     }
+                }
+            }
+            // 返回圆钮放在最上层：紧凑模式内容列是铺满全屏的滚动容器，
+            // 若画在它下层会被滚动容器拦截点击导致返回无效。
+            Box(
+                Modifier
+                    .then(if (compact) Modifier.statusBarsPadding().padding(start = 16.dp, top = 14.dp) else Modifier.offset(40.dp, 32.dp))
+            ) {
+                KpRoundButton(compact = compact, onClick = onBack) {
+                    KpIcon(KpIconKind.Back, KpInk, if (compact) 23.dp else 32.dp)
                 }
             }
         }

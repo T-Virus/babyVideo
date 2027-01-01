@@ -37,8 +37,9 @@ import {
 
 // ============================================================
 // 家长设置（V2 极简版）：外层访问密码门禁，解锁后分块展示
-// 宝宝资料 / 每天看多久 / 每次看多久 / 播放与内容（慢节奏、外链、自动连播）/
-// 画面与播放（清晰度、倍速）/ 家长帮忙找动画 / 后台与版本 / 访问密码。
+// 宝宝资料（修改生日跳转生日滚轮页）/ 每天看多久 / 每次看多久 /
+// 播放与内容（慢节奏、外链、自动连播）/ 画面与播放（清晰度、倍速）/
+// 家长帮忙找动画 / 后台与版本。
 // 写入规则全部沿用 onPatch（服务端 PATCH /api/settings）与本地偏好，不改任何业务规则。
 // ============================================================
 
@@ -95,20 +96,18 @@ export struct SettingsView {
   onChangeBase: (base: string) => Promise<string> = () => Promise.resolve('');
   onCheckUpdate: () => void = () => {};
   onOpenCollection: (cid: string) => void = () => {};
+  onOpenBirthday: () => void = () => {};
   onBack: () => void = () => {};
 
   @State busy: boolean = false;
   @State errMsg: string = '';
   @State okMsg: string = '';
-  @State editingBirthday: boolean = false;
-  @State birthdayInput: string = '';
   @State editingBase: boolean = false;
   @State baseInput: string = '';
   @State keyInput: string = '';
   @State pinInput: string = '';
   @State newPinInput: string = '';
   @State confirmPinInput: string = '';
-  @State editingPin: boolean = false;
   @State showRecover: boolean = false;
   @State showAdmin: boolean = false;
   @State query: string = '';
@@ -198,24 +197,6 @@ export struct SettingsView {
     }
   }
 
-  private async saveBirthday(): Promise<void> {
-    if (this.busy) {
-      return;
-    }
-    this.busy = true;
-    this.errMsg = '';
-    this.okMsg = '';
-    const p: SettingsPatch = { birthday: this.birthdayInput.trim() };
-    const msg: string = await this.onPatch(p);
-    this.busy = false;
-    if (msg.length > 0) {
-      this.errMsg = msg;
-    } else {
-      this.setOk('生日已更新');
-      this.editingBirthday = false;
-    }
-  }
-
   private async unlock(): Promise<void> {
     if (this.busy || this.keyInput.trim().length === 0) {
       return;
@@ -265,27 +246,6 @@ export struct SettingsView {
     } else {
       this.setOk('家长设置已解锁');
       this.pinInput = '';
-    }
-  }
-
-  private async changePin(): Promise<void> {
-    if (this.busy || this.pinInput.trim().length === 0 ||
-      this.newPinInput.trim().length < 6 || this.newPinInput !== this.confirmPinInput) {
-      return;
-    }
-    this.busy = true;
-    this.errMsg = '';
-    this.okMsg = '';
-    const msg: string = await this.onChangePin(this.pinInput, this.newPinInput);
-    this.busy = false;
-    if (msg.length > 0) {
-      this.errMsg = msg;
-    } else {
-      this.setOk('访问密码已修改');
-      this.editingPin = false;
-      this.pinInput = '';
-      this.newPinInput = '';
-      this.confirmPinInput = '';
     }
   }
 
@@ -598,10 +558,22 @@ export struct SettingsView {
         })
 
         Column() {
+          Text('家长中心 · 已解锁')
+            .fontSize(11).fontWeight(FontWeight.Bold).fontColor(COLOR_SUB)
+            .letterSpacing(0.6).maxLines(1)
           Text('家长设置').fontSize(24).fontWeight(FontWeight.Bold).fontColor(COLOR_INK)
-          Text('请勿让孩子单独操作').fontSize(13).fontWeight(600).fontColor(COLOR_SUB).margin({ top: 2 })
+            .maxLines(1).margin({ top: 1 })
+          Text('宝宝的观看与内容管理').fontSize(13).fontWeight(600).fontColor(COLOR_SUB)
+            .maxLines(1).margin({ top: 1 })
         }
         .alignItems(HorizontalAlign.Start).layoutWeight(1).margin({ left: 12 })
+
+        VSmallButton({
+          text: '返回宝宝端',
+          onTap: () => {
+            this.onBack();
+          }
+        })
       }
       .width('100%').alignItems(VerticalAlign.Center)
       .padding({ left: 16, right: 16, top: 14, bottom: 10 })
@@ -626,31 +598,13 @@ export struct SettingsView {
                 }
                 .layoutWeight(1)
                 VSmallButton({
-                  text: this.editingBirthday ? '取消' : '修改生日',
+                  text: '修改生日',
                   onTap: () => {
-                    this.editingBirthday = !this.editingBirthday;
-                    this.birthdayInput = this.settings.birthday;
+                    this.onOpenBirthday();
                   }
                 })
               }
               .width('100%').alignItems(VerticalAlign.Center)
-
-              if (this.editingBirthday) {
-                this.FieldInput('YYYY-MM-DD', this.birthdayInput, false, (v: string) => {
-                  this.birthdayInput = v;
-                })
-                Column() {
-                  VCtaButton({
-                    text: '保存生日',
-                    active: !this.busy,
-                    btnHeight: 56,
-                    onTap: () => {
-                      this.saveBirthday();
-                    }
-                  })
-                }
-                .width('100%').margin({ top: 12 })
-              }
             }
             .width('100%').padding(16).backgroundColor(COLOR_CARD).borderRadius(24)
             .shadow({ radius: 12, color: '#14434E41', offsetX: 0, offsetY: 5 })
@@ -941,79 +895,6 @@ export struct SettingsView {
                   })
                 }
                 .width('100%').alignItems(VerticalAlign.Center).margin({ top: 12 })
-              }
-            }
-            .width('100%').padding(16).backgroundColor(COLOR_CARD).borderRadius(24)
-            .shadow({ radius: 12, color: '#14434E41', offsetX: 0, offsetY: 5 })
-            .alignItems(HorizontalAlign.Start)
-
-            // 完成，返回宝宝模式
-            Column() {
-              VCtaButton({
-                text: '完成，返回宝宝模式',
-                btnHeight: 60,
-                onTap: () => {
-                  this.onBack();
-                }
-              })
-            }
-            .width('100%').margin({ top: 4 })
-
-            Text('设置只对家长开放，请勿让孩子单独操作。')
-              .fontSize(12).fontWeight(600).fontColor(COLOR_MUTED)
-              .width('100%').textAlign(TextAlign.Center)
-
-            // 访问密码
-            Column() {
-              Row() {
-                Column() {
-                  this.SectionHead('🔑', COLOR_BLUE_SOFT, '访问密码', '保护家长设置，防止宝宝误操作')
-                }
-                .layoutWeight(1)
-                Row({ space: 8 }) {
-                  VSmallButton({
-                    text: this.editingPin ? '取消' : '修改密码',
-                    onTap: () => {
-                      this.editingPin = !this.editingPin;
-                      this.pinInput = '';
-                      this.newPinInput = '';
-                      this.confirmPinInput = '';
-                    }
-                  })
-                  VSmallButton({
-                    text: '锁定',
-                    onTap: () => {
-                      this.editingPin = false;
-                      this.onLock();
-                    }
-                  })
-                }
-              }
-              .width('100%').alignItems(VerticalAlign.Center)
-
-              if (this.editingPin) {
-                this.SectionDivider()
-                this.FieldInput('当前访问密码', this.pinInput, true, (v: string) => {
-                  this.pinInput = v;
-                })
-                this.FieldInput('新访问密码（6~32 位）', this.newPinInput, true, (v: string) => {
-                  this.newPinInput = v;
-                })
-                this.FieldInput('确认新密码', this.confirmPinInput, true, (v: string) => {
-                  this.confirmPinInput = v;
-                })
-                Column() {
-                  VCtaButton({
-                    text: '保存新密码',
-                    active: !this.busy && this.pinInput.trim().length > 0 &&
-                      this.newPinInput.trim().length >= 6 && this.newPinInput === this.confirmPinInput,
-                    btnHeight: 56,
-                    onTap: () => {
-                      this.changePin();
-                    }
-                  })
-                }
-                .width('100%').margin({ top: 12 })
               }
             }
             .width('100%').padding(16).backgroundColor(COLOR_CARD).borderRadius(24)

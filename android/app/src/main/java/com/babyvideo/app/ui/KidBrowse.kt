@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredHeight
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -417,7 +418,7 @@ private fun libMetrics(phone: Boolean, isFav: Boolean): LibMetrics = when {
         showDesc = false,
         metaTop = 10.dp, metaEnd = 14.dp, metaBottom = 16.dp, metaStart = 18.dp, metaFs = 15,
         arrow = 40.dp, arrowIcon = 22.dp,
-        progressH = 8.dp, showProgress = true, progressTopPad = 10.dp, progressHPad = 18.dp, progressBottomPad = 0.dp,
+        progressH = 8.dp, showProgress = true, progressTopPad = 0.dp, progressHPad = 18.dp, progressBottomPad = 12.dp,
     )
     else -> LibMetrics(
         radius = 38.dp, fixedH = 500.dp,
@@ -485,11 +486,13 @@ private fun KpLibCard(
                 )
             }
             // 标题胶囊：负 margin 上移 overlap
+            // 注意：容器只有 pillH - overlap 高，子项必须用 requiredHeight 才能保持完整高度，
+            // 否则会被父约束压扁成一条（真机上胶囊文字被裁切）。
             Box(Modifier.fillMaxWidth().height(t.pillH - t.pillOverlap), contentAlignment = Alignment.TopCenter) {
                 Box(
                     Modifier
                         .offset(y = -t.pillOverlap)
-                        .height(t.pillH)
+                        .requiredHeight(t.pillH)
                         .widthIn(min = cardW * t.pillMin, max = cardW * t.pillMax)
                         .shadow(5.dp, RoundedCornerShape(999.dp), clip = false, ambientColor = Color(0x1F785028), spotColor = Color(0x1F785028))
                         .clip(RoundedCornerShape(999.dp))
@@ -546,9 +549,9 @@ private fun KpLibCard(
                 }
             }
         }
-        // 角标
+        // 角标（Web：相对卡片左上角定位 top/left，而非相对封面）
         Box(
-            Modifier.align(Alignment.TopStart).offset(t.badgeLeft - t.artMargin, t.badgeTop - t.artMargin)
+            Modifier.align(Alignment.TopStart).offset(t.badgeLeft, t.badgeTop)
                 .height(t.badgeH).clip(RoundedCornerShape(999.dp)).background(Color(0xEDFFFCF4))
                 .padding(horizontal = t.badgePad),
             contentAlignment = Alignment.Center,

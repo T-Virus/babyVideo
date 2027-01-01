@@ -85,6 +85,8 @@ struct BirthWheel {
   @Prop unit: string = '';
   onUp: () => void = () => {};
   onDown: () => void = () => {};
+  // 触摸滑动选择：记录本次手势已消费的纵向偏移（vp，向下为正）
+  private dragBaseY: number = 0;
 
   private ghostH(): number {
     return this.compact ? 22 : 34;
@@ -179,6 +181,25 @@ struct BirthWheel {
     .backgroundColor('#FFF4E1')
     .border({ width: 3, color: '#CCFFFFFF' })
     .clip(true)
+    // 支持在滚轮上直接上下滑动选择（与箭头点击并存；手指下滑取上一档，上滑取下一档）
+    .gesture(
+      PanGesture({ fingers: 1, direction: PanDirection.Vertical, distance: 8 })
+        .onActionStart(() => {
+          this.dragBaseY = 0;
+        })
+        .onActionUpdate((event: GestureEvent) => {
+          const step: number = this.compact ? 30 : 46;
+          const offset: number = event.offsetY;
+          while (offset - this.dragBaseY >= step) {
+            this.dragBaseY += step;
+            this.onUp();
+          }
+          while (offset - this.dragBaseY <= -step) {
+            this.dragBaseY -= step;
+            this.onDown();
+          }
+        })
+    )
   }
 }
 
@@ -187,8 +208,12 @@ export struct SetupView {
   @StorageProp('winWidth') winWidth: number = 360;
   @StorageProp('winHeight') winHeight: number = 640;
   @Prop offline: string = '';
+  // 家长中心修改生日模式：复用同一套生日滚轮页，初始值取当前生日，保存走 PATCH /api/settings
+  @Prop editing: boolean = false;
+  @Prop initialBirthday: string = '';
   onSubmit: (birthday: string) => Promise<string> = (): Promise<string> => Promise.resolve('');
   onRetry: () => void = () => {};
+  onSaved: () => void = () => {};
   @State year: number = 2024;
   @State month: number = 6;
   @State day: number = 1;
@@ -198,6 +223,17 @@ export struct SetupView {
     const now: Date = new Date();
     const y: number = now.getFullYear() - 2;
     this.year = y < 2018 ? 2018 : y;
+    const parts: string[] = this.initialBirthday.split('-');
+    if (parts.length === 3) {
+      const iy: number = Number(parts[0]);
+      const im: number = Number(parts[1]);
+      const id: number = Number(parts[2]);
+      if (!isNaN(iy) && !isNaN(im) && !isNaN(id) && iy > 1900 && im >= 1 && im <= 12 && id >= 1) {
+        this.year = this.clampYear(iy);
+        this.month = im;
+        this.day = id > this.maxDay() ? this.maxDay() : id;
+      }
+    }
   }
 
   private isCompact(): boolean {
@@ -340,7 +376,11 @@ export struct SetupView {
     const msg: string = await this.onSubmit(this.birth());
     this.busy = false;
     if (msg.length > 0) {
-      kpToast('保存失败，请检查网络后重试');
+      kpToast(this.editing ? '未通过后台授权或保存失败，生日未修改' : '保存失败，请检查网络后重试');
+      return;
+    }
+    if (this.editing) {
+      this.onSaved();
     }
   }
 

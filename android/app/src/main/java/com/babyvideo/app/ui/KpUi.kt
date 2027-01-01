@@ -93,9 +93,15 @@ val KpBlueSoft = Color(0xFFDDF1FF)
 
 /** 首页/二级页天空头 + 纸面面板原型根舞台 */
 @Composable
-fun KpRoot(content: @Composable (compact: Boolean) -> Unit) {
+fun KpRoot(
+    phoneFullScreen: Boolean = false,
+    content: @Composable (compact: Boolean) -> Unit,
+) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        val compact = maxWidth < 600.dp && maxHeight > maxWidth
+        // 常规页面：手机竖屏走紧凑布局，其余（含手机横屏）按 1536×1024 舞台缩放居中；
+        // phoneFullScreen（播放器）：手机无论横竖屏都全屏铺满，不再套进缩放舞台。
+        val shortSide = min(maxWidth.value, maxHeight.value)
+        val compact = if (phoneFullScreen) shortSide < 600f else (maxWidth < 600.dp && maxHeight > maxWidth)
         if (compact) {
             Box(Modifier.fillMaxSize().background(KpPaper)) {
                 content(true)
