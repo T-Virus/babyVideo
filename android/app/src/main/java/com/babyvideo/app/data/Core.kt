@@ -142,6 +142,39 @@ object Core {
             Regex("^(https?:)?//", RegexOption.IGNORE_CASE).containsMatchIn(file)
 }
 
+/**
+ * 央视客户端直连回退地址修正（与 Web lib/playback-source.ts cctvClientFallback、
+ * Harmony PlayerView.cctvClientFallback 完全一致）：
+ * 历史 videoStream 可能是网宿 enc/enc2/h5e/hlsaudio 或 cdn20 线路（码流损坏且对部分网络 403），
+ * 直接拿来回退会花屏或失败；改写成同 GUID 的腾讯云 /asp/hls/850/ 稳定线路。
+ * 已经是 lxdns / qcloudcdn 的 /asp/hls/ 稳定线路时原样返回。
+ */
+fun cctvClientFallback(stream: String): String {
+    if (stream.isEmpty()) return ""
+    return try {
+        val u = java.net.URI(stream)
+        val host = (u.host ?: "").lowercase()
+        val suffixes = listOf("cntv.cn", "cntv.com", "cctv.cn", "cdn20.com", "lxdns.com", "qcloudcdn.com", "kcdnvip.com")
+        if (suffixes.none { host == it || host.endsWith(".$it") }) return stream
+        val path = u.path ?: return stream
+        val m = Regex("/asp/(?:(?:h5e|enc|enc2|hlsaudio)/hls|hls)/(.+)$", RegexOption.IGNORE_CASE)
+            .find(path) ?: return stream
+        val brokenPath = Regex("/asp/(?:h5e|enc|enc2|hlsaudio)/hls/", RegexOption.IGNORE_CASE)
+            .containsMatchIn(path)
+        if (!brokenPath && !host.endsWith("cdn20.com")) return stream
+        val tail = m.groupValues[1]
+        val mainMatch = Regex("^main/(.+)/main\\.m3u8$", RegexOption.IGNORE_CASE).matchEntire(tail)
+        if (mainMatch != null) {
+            "https://newcntv.qcloudcdn.com/asp/hls/850/${mainMatch.groupValues[1]}/850.m3u8"
+        } else {
+            val query = if (u.rawQuery != null) "?${u.rawQuery}" else ""
+            "https://newcntv.qcloudcdn.com/asp/hls/$tail$query"
+        }
+    } catch (e: Exception) {
+        stream
+    }
+}
+
 /** 生日格式校验：YYYY-MM-DD 且为真实存在的日期 */
 fun isValidBirthday(s: String): Boolean {
     val m = Regex("^(\\d{4})-(\\d{2})-(\\d{2})$").matchEntire(s.trim()) ?: return false

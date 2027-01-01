@@ -386,11 +386,52 @@ export struct PlayerView {
     }
   }
 
-  // 服务端代理彻底失败时的客户端直连源（如央视 CDN，公网主机出口 IP 可能被拒）
+  // 服务端代理彻底失败时的客户端直连源（如央视 CDN，公网主机出口 IP 可能被拒）；
+  // 与 Web lib/playback-source.ts、Android Core.cctvClientFallback 一致，
+  // 央视坏流/被拒线路先改写为腾讯云 /asp/hls/850/ 稳定线路再直连，避免网宿 enc/enc2 花屏
+  private cctvClientFallback(stream: string): string {
+    if (stream.length === 0) {
+      return '';
+    }
+    const mh: RegExpMatchArray | null = stream.match(/^https?:\/\/([^/?#]+)([^?#]*)(\?[^#]*)?/i);
+    if (mh === null) {
+      return stream;
+    }
+    const host: string = mh[1].toLowerCase();
+    const suffixes: string[] = ['cntv.cn', 'cntv.com', 'cctv.cn', 'cdn20.com', 'lxdns.com', 'qcloudcdn.com', 'kcdnvip.com'];
+    let hostMatch: boolean = false;
+    for (let i = 0; i < suffixes.length; i++) {
+      const s: string = suffixes[i];
+      if (host === s || host.endsWith('.' + s)) {
+        hostMatch = true;
+        break;
+      }
+    }
+    if (!hostMatch) {
+      return stream;
+    }
+    const path: string = mh[2];
+    const mp: RegExpMatchArray | null = path.match(/\/asp\/(?:(?:h5e|enc|enc2|hlsaudio)\/hls|hls)\/(.+)$/i);
+    if (mp === null) {
+      return stream;
+    }
+    const brokenPath: boolean = /\/asp\/(?:h5e|enc|enc2|hlsaudio)\/hls\//i.test(path);
+    if (!brokenPath && !host.endsWith('cdn20.com')) {
+      return stream;
+    }
+    const tail: string = mp[1];
+    const mainMatch: RegExpMatchArray | null = tail.match(/^main\/(.+)\/main\.m3u8$/i);
+    if (mainMatch !== null) {
+      return 'https://newcntv.qcloudcdn.com/asp/hls/850/' + mainMatch[1] + '/850.m3u8';
+    }
+    const query: string = mh[3] !== undefined ? mh[3] : '';
+    return 'https://newcntv.qcloudcdn.com/asp/hls/' + tail + query;
+  }
+
   private directStream(): string {
     const s: string | undefined = this.episode.videoStream;
     if (s !== undefined && (s.startsWith('http://') || s.startsWith('https://'))) {
-      return s;
+      return this.cctvClientFallback(s);
     }
     return '';
   }

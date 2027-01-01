@@ -529,3 +529,13 @@ node <...>/@ohos/hvigor/bin/hvigor.js --no-daemon --mode module -p product=defau
   - `lib/bulk-import.ts`：`isCctvHost` 扩展为 `cctv.com/cctv.cn/cntv.cn/cntv.com` 及其子域，`edu.cctv.com` 等央视系页面均纳入单集/专辑入口。
   - `lib/server/collection-import.ts`：新增 `parseCctvHtmlEpisodes`，只读 `fpy_ind` 列表容器内的 `<dd>`（title 取 `a[title]`/`.text a` 文本，封面取 `img[lazy]` 并过滤占位 gif），排除列表外推荐位；新增 `parseCctvEpisodesFromHtml`（jsonData 优先、静态列表兜底）；`parseCctvEpisodeTitle` 支持无书名号时用专辑名/首集前缀补出剧名并剥离标题前缀（`依娜和恰恰 第1集 拥抱新的一天` → 剧名 `依娜和恰恰`、标题 `拥抱新的一天`）。
 - 验证：真实 edu 专辑页实测解析出 100 集、每集均带高清封面；`npx tsc --noEmit` 通过；新增单元断言与离线集成用例（edu 单集 → 专辑接口 → 静态分集列表 → 3 集，且不含排行榜链接）后，`tests/bulk-import.test.mjs` 20/20、`tests/api.test.mjs` 46/46 全部通过。
+
+### 2027-01-01 安卓/鸿蒙直连回退央视坏流花屏修复及 v0.4.6 发布
+- 现象：Web 播放《布鲁伊》（第一季）第 6 集《周末》正常，Android APP 同样分集花屏（灰色噪点画面，进度与时长 6:20 正常）。
+- 根因：线上该分集 `videoStream` 为 `https://dhls2.cntv.cdn20.com/asp/enc2/hls/main/.../main.m3u8`（网宿 enc2 坏流）。线上旧服务端 `/api/video/<id>` 对其返回 502（cdn20 拒绝云主机出口 403），三端都走客户端直连回退。Web `lib/playback-source.ts` 的 `playbackPlan().fallbackSrc` 会先经 `cctvClientFallback` 改写为腾讯云 `https://newcntv.qcloudcdn.com/asp/hls/850/.../850.m3u8` 稳定线路；Android `PlayerScreen` 与 Harmony `PlayerView.directStream()` 直接回退原始 `episode.videoStream`（cdn20 enc2 多码率 master，ExoPlayer 强制最高码率取到损坏码流）→ 花屏。
+- 修复（三端统一改写规则）：
+  - Android：`Core.kt` 新增 `cctvClientFallback()`（与 Web 同逻辑：央视系域名 + `/asp/(enc|enc2|h5e|hlsaudio|hls)/...` 或 cdn20 主机时，`main/.../main.m3u8` → `https://newcntv.qcloudcdn.com/asp/hls/850/<tail>/850.m3u8`，其他情况原样返回）；`PlayerScreen` 的 `onPlayerError` 与直连装载分支改用改写后的地址；`CoreTest` 补单测。
+  - Harmony：`PlayerView.ets` 新增 `cctvClientFallback()`，`directStream()` 返回改写后的地址。
+  - 说明：本地服务端 `isCctvBrokenStream` 已含 `cdn20.com`（播放 `/api/video/<id>` 时自动回源修复并回写），但线上尚未部署该修复；本次客户端修复使旧服务端下三端也一致可用。
+- 验证：`npx tsc --noEmit` 通过；Android `compileDebugKotlin`、`testDebugUnitTest` 通过；Harmony `assembleHap` BUILD SUCCESSFUL；真实 cdn20 链接改写结果与 Web 完全一致且改写目标 850.m3u8 返回 200。
+- 发布：Android v0.4.6（versionCode=32，versionName=0.4.6）`dist/babyvideo-android-v0.4.6.apk`（副本 `BabyVideo-v0.4.6-release.apk`，SHA-256 `d6895edc9eebff813791657278e0d0598fdc4d1bef9b51e7ea7f5b782eca7198`，apksigner v2 校验通过）。

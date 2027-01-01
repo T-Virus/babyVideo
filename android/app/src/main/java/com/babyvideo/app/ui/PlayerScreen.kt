@@ -71,6 +71,7 @@ import com.babyvideo.app.BabyViewModel
 import com.babyvideo.app.data.CollectionItem
 import com.babyvideo.app.data.Core
 import com.babyvideo.app.data.EpisodeItem
+import com.babyvideo.app.data.cctvClientFallback
 import com.babyvideo.app.data.PlaybackManifest
 import com.babyvideo.app.data.episodeRangeIndex
 import com.babyvideo.app.data.episodeRanges
@@ -325,7 +326,9 @@ fun PlayerScreen(
                 }
 
                 override fun onPlayerError(error: PlaybackException) {
-                    val fallback = episode.videoStream
+                    // 与 Web / Harmony 一致：央视坏流/被拒线路先改写为腾讯云稳定线路再直连，
+                    // 不能直接回退库里原始 videoStream（网宿 enc/enc2 会花屏）
+                    val fallback = cctvClientFallback(episode.videoStream)
                     val canDirect = episode.file.startsWith("/api/video/") &&
                         (fallback.startsWith("http://") || fallback.startsWith("https://"))
                     if (!directFallbackState.value && canDirect) {
@@ -363,7 +366,7 @@ fun PlayerScreen(
             mediaError = null
             mediaEnded = false
             mediaReady = false
-            val fallback = episode.videoStream
+            val fallback = cctvClientFallback(episode.videoStream)
             val useDirect = directFallback &&
                 (fallback.startsWith("http://") || fallback.startsWith("https://"))
             val src = if (useDirect) fallback else vm.absoluteUrl(activeSrc)

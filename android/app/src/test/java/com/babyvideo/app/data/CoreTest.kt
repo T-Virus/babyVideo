@@ -124,6 +124,23 @@ class CoreTest {
     }
 
     @Test
+    fun cctvClientFallbackMatchesWebRule() {
+        val guid = "58cbec3421a34d38bc1c74da96a69cca"
+        assertEquals(
+            "https://newcntv.qcloudcdn.com/asp/hls/850/0303000a/3/default/$guid/850.m3u8",
+            cctvClientFallback(
+                "https://dhls2.cntv.cdn20.com/asp/enc2/hls/main/0303000a/3/default/$guid/main.m3u8?maxbr=2048&contentid=161251027175538"
+            ),
+        )
+        // 已是稳定 /asp/hls/ 线路时保持不变
+        val stable = "https://hls.cntv.lxdns.com/asp/hls/main/0303000a/3/default/$guid/main.m3u8?maxbr=2048"
+        assertEquals(stable, cctvClientFallback(stable))
+        // 非央视域名原样返回
+        assertEquals("https://cdn.example.com/a/index.m3u8", cctvClientFallback("https://cdn.example.com/a/index.m3u8"))
+        assertEquals("", cctvClientFallback(""))
+    }
+
+    @Test
     fun birthdayValidation() {
         assertTrue(isValidBirthday("2024-05-18"))
         assertFalse(isValidBirthday("2024-02-30"))
