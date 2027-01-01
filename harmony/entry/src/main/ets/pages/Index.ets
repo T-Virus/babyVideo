@@ -1,5 +1,5 @@
 import { common, Want, bundleManager, wantConstant } from '@kit.AbilityKit';
-import { window } from '@kit.ArkUI';
+import { display, window } from '@kit.ArkUI';
 import { BusinessError, request } from '@kit.BasicServicesKit';
 import { fileIo, fileUri, hash } from '@kit.CoreFileKit';
 import {
@@ -695,14 +695,25 @@ struct Index {
     return this.findCollection(this.collectionId);
   }
 
-  // 仅播放页开启手持感应横竖屏 + 沉浸全屏；其余页面固定竖屏并恢复系统栏
+  // 平板设备（屏幕短边 ≥ 600vp）：非播放页也跟随设备自动旋转，横屏使用宽屏舞台
+  private isTabletDevice(): boolean {
+    try {
+      const d: display.Display = display.getDefaultDisplaySync();
+      const smallestVp: number = Math.min(d.width, d.height) / d.densityPixels;
+      return smallestVp >= 600;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  // 播放页开启手持感应横竖屏 + 沉浸全屏；平板其余页面也自动旋转；手机其余页面固定竖屏并恢复系统栏
   private async setImmersive(enable: boolean): Promise<void> {
     try {
       if (this.win === undefined) {
         const ctx: common.UIAbilityContext = getContext(this) as common.UIAbilityContext;
         this.win = await window.getLastWindow(ctx);
       }
-      if (enable) {
+      if (enable || this.isTabletDevice()) {
         await this.win.setPreferredOrientation(window.Orientation.AUTO_ROTATION);
       } else {
         await this.win.setPreferredOrientation(window.Orientation.PORTRAIT);

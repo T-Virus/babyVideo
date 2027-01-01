@@ -74,13 +74,16 @@ private fun backTarget(vm: BabyViewModel, s: Screen): Screen = when (s) {
 fun AppRoot(vm: BabyViewModel) {
     var screen by remember { mutableStateOf<Screen>(Screen.Home) }
 
-    // 仅在播放页开启重力感应横竖屏，其余页面固定竖屏（Manifest 默认 portrait）
+    // 播放页开启重力感应横竖屏；平板（最小宽度 ≥ 600dp）其余页面也跟随设备自动旋转；
+    // 手机其余页面固定竖屏（Manifest 默认 portrait）
     val activity = LocalContext.current as? Activity
     val isPlayer = screen is Screen.Player
-    DisposableEffect(isPlayer) {
-        activity?.requestedOrientation =
-            if (isPlayer) ActivityInfo.SCREEN_ORIENTATION_SENSOR
-            else ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+    val isTablet = (activity?.resources?.configuration?.smallestScreenWidthDp ?: 0) >= 600
+    DisposableEffect(isPlayer, isTablet) {
+        activity?.requestedOrientation = when {
+            isPlayer || isTablet -> ActivityInfo.SCREEN_ORIENTATION_SENSOR
+            else -> ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+        }
         onDispose { }
     }
 

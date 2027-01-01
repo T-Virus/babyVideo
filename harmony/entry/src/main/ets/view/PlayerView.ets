@@ -755,13 +755,13 @@ export struct PlayerView {
   // ---------- 界面 ----------
 
   private isCompact(): boolean {
-    // 手机（短边 < 600）无论横竖屏都走全屏布局：横屏自动全屏播放，不套进缩放舞台
-    return Math.min(this.winWidth, this.winHeight) < 600;
+    // 播放页始终全屏铺满（手机/平板、横屏/竖屏），不再套进 1536×1024 缩放舞台
+    return true;
   }
 
-  // 手机横屏播放：底部左侧上一集/播放/下一集，右侧选故事，选集从右侧抽屉滑出
+  // 横屏播放（手机与平板通用）：底部左侧上一集/播放/下一集，右侧选故事，选集从右侧抽屉滑出
   private isCompactLandscape(): boolean {
-    return this.isCompact() && this.winWidth > this.winHeight;
+    return this.winWidth > this.winHeight;
   }
 
   // 手机横屏控制栏：全宽进度条 + 时间，底部一行左控制按钮、右「选故事」

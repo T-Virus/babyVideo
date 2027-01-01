@@ -515,8 +515,8 @@ fun PlayerScreen(
 
     val isLandscapeDevice = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
     KpRoot(phoneFullScreen = true) { compact ->
-        // 手机横屏播放页：底部左侧「上一集 / 播放 / 下一集」、右侧「选故事」，
-        // 选集改为右侧抽屉（上方分集下拉 + 下方滚动列表）
+        // 横屏播放（手机与平板通用）：底部左侧「上一集 / 播放 / 下一集」、右侧「选故事」，
+        // 选集改为右侧抽屉（上方分集下拉 + 下方滚动列表）；竖屏保持居中控制栏 + 底部选集面板
         val landscape = compact && isLandscapeDevice
         val g = gate
         if (g is GateState.Failed || (g is GateState.Blocked && g.reason == "invisible")) {
