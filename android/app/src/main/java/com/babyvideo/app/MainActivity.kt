@@ -169,6 +169,7 @@ fun AppRoot(vm: BabyViewModel) {
                     editing = true,
                     initialBirthday = vm.settings?.birthday ?: "",
                     onSaved = { screen = Screen.Settings },
+                    onHome = { screen = Screen.Home },
                 )
 
                 is Screen.CollectionDetail -> CollectionScreen(

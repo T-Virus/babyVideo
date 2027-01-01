@@ -114,6 +114,7 @@ fun SetupScreen(
     editing: Boolean = false,
     initialBirthday: String = "",
     onSaved: (() -> Unit)? = null,
+    onHome: (() -> Unit)? = null,
 ) {
     val today = remember { LocalDate.now() }
     val currentYear = today.year
@@ -128,6 +129,14 @@ fun SetupScreen(
     var day by remember { mutableStateOf(initParts.getOrNull(2)?.coerceIn(1, 31) ?: 1) }
     var busy by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+    // 家长中心修改生日：点击品牌头部返回宝宝端首页；首次引导没有首页可回，不启用点击
+    val brandClick = if (onHome != null) {
+        Modifier.clickable(
+            interactionSource = remember { MutableInteractionSource() },
+            indication = null,
+            onClick = onHome,
+        )
+    } else Modifier
 
     val dim = remember(year, month) { YearMonth.of(year, month).lengthOfMonth() }
     val safeDay = day.coerceIn(1, dim)
@@ -224,7 +233,7 @@ fun SetupScreen(
             if (compact) {
                 Column(Modifier.fillMaxSize()) {
                     Row(
-                        Modifier.statusBarsPadding().padding(start = 18.dp, top = 14.dp),
+                        Modifier.statusBarsPadding().padding(start = 18.dp, top = 14.dp).then(brandClick),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         KpBrandLogo(38.dp)
@@ -250,7 +259,7 @@ fun SetupScreen(
                 }
             } else {
                 Row(
-                    Modifier.offset(48.dp, 36.dp),
+                    Modifier.offset(48.dp, 36.dp).then(brandClick),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     KpBrandLogo(58.dp)

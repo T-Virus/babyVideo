@@ -211,9 +211,12 @@ export struct SetupView {
   // 家长中心修改生日模式：复用同一套生日滚轮页，初始值取当前生日，保存走 PATCH /api/settings
   @Prop editing: boolean = false;
   @Prop initialBirthday: string = '';
+  // 家长中心修改生日：点击品牌头部返回宝宝端首页；首次引导没有首页可回，不启用
+  @Prop homeEnabled: boolean = false;
   onSubmit: (birthday: string) => Promise<string> = (): Promise<string> => Promise.resolve('');
   onRetry: () => void = () => {};
   onSaved: () => void = () => {};
+  onHome: () => void = () => {};
   @State year: number = 2024;
   @State month: number = 6;
   @State day: number = 1;
@@ -749,6 +752,11 @@ export struct SetupView {
         .width('100%')
         .padding({ left: 18, right: 18, top: 14 })
         .alignItems(VerticalAlign.Center)
+        .onClick(() => {
+          if (this.homeEnabled) {
+            this.onHome();
+          }
+        })
 
         Scroll() {
           Column() {
@@ -795,6 +803,11 @@ export struct SetupView {
       }
       .alignItems(VerticalAlign.Center)
       .position({ x: 48, y: 36 })
+      .onClick(() => {
+        if (this.homeEnabled) {
+          this.onHome();
+        }
+      })
 
       this.BirthScene(false)
 

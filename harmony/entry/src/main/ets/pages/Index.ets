@@ -923,6 +923,7 @@ struct Index {
         SetupView({
           offline: '',
           editing: true,
+          homeEnabled: true,
           initialBirthday: this.settings.birthday,
           onSubmit: (birthday: string): Promise<string> => {
             return this.patchSettings({ birthday: birthday });
@@ -930,6 +931,9 @@ struct Index {
           onRetry: (): void => {},
           onSaved: (): void => {
             this.page = 'settings';
+          },
+          onHome: (): void => {
+            this.page = 'home';
           }
         })
       } else if (this.page === 'categories') {

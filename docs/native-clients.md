@@ -512,3 +512,10 @@ node <...>/@ohos/hvigor/bin/hvigor.js --no-daemon --mode module -p product=defau
 - 头部图标统一：从 `kp_home_reference.png` 提取品牌标志 `brand-logo.png`（`kid_logo.png`）与横幅星标 `banner-star.png`（`kid_banner_star.png`）；Web `BRAND_SVG` 改为图片、`page.tsx` 横幅改用 `banner-star.png`；Android `KpBrandLogo` / `KidHome.HlBanner`、Harmony `KpBrandLogo` / `HomeView.HlBanner` 同步。
 - 平板竖屏选集：Android `KidEpisodeSheet` 与 `PlayerScreen.KpStateSubScreen` 的 `KpRoot` 改为 `phoneFullScreen = true`，选集面板始终为全屏底部抽屉（与手机竖屏一致），不再被套进 1536×1024 缩放外框；Harmony 播放页 `isCompact()` 恒 true，原本即符合。
 - 发布：Android v0.4.4（versionCode=30，versionName=0.4.4）`dist/babyvideo-android-v0.4.4.apk`（副本 `BabyVideo-v0.4.4-release.apk`，SHA-256 `663845d21035eb06bea13ebebca5d0a9c51022cd25f7bf0d267043457c4d28f9`，apksigner v2 校验通过）。
+
+### 2027-01-01 生日页品牌头部点击回首页及 v0.4.5 发布
+- Web `app/birthday/birthday-view.tsx`：非首次引导（家长中心修改生日）时品牌头部改为 `<Link href="/">` 返回宝宝端首页；首次引导无首页可回保持不可点；`app/kid-proto.css` 的 `.birth-brand` 增加 `cursor:pointer;text-decoration:none;color:inherit`。
+- Android `Screens.kt` `SetupScreen` 新增 `onHome: (() -> Unit)?`，紧凑/宽屏品牌头部在非空时可点击；`MainActivity.kt` 的 `Screen.Birthday` 传入 `onHome = { screen = Screen.Home }`。
+- Harmony `SetupView.ets` 新增 `homeEnabled` 与 `onHome`，紧凑/宽屏品牌头部可点击；`Index.ets` 的 `birthday` 分支传 `homeEnabled: true` 与 `onHome = () => { this.page = 'home' }`。
+- 验证：Web `tsc --noEmit` 通过；Android `compileDebugKotlin` 通过；Harmony `assembleHap` 输出 BUILD SUCCESSFUL。
+- 发布：Android v0.4.5（versionCode=31，versionName=0.4.5）`dist/babyvideo-android-v0.4.5.apk`（副本 `BabyVideo-v0.4.5-release.apk`，SHA-256 `bb6eb5bc5f48d1a43399520a39d3466270b15da33c2fce48e3ca63a66ef01132`，apksigner v2 校验通过）。

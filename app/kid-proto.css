@@ -410,7 +410,7 @@
 .kp-root .player-screen.controls-hidden .pl-top,.kp-root .player-screen.controls-hidden .pl-bottom{opacity:0;pointer-events:none;}
 .kp-root .player-screen.controls-hidden .pl-hint{opacity:1;}
 .kp-root .birthday-screen{background:linear-gradient(180deg,#B9E8FD 0%,#E1F6FF 42%,#FFF3DE 100%);}
-.kp-root .birth-brand{position:absolute;left:48px;top:36px;z-index:5;}
+.kp-root .birth-brand{position:absolute;left:48px;top:36px;z-index:5;cursor:pointer;text-decoration:none;color:inherit;}
 .kp-root .birth-brand .brand-logo{width:58px;height:58px;}
 .kp-root .birth-brand .brand-name{font-size:36px;}
 .kp-root .birth-scene{position:absolute;left:0;top:0;width:760px;height:1024px;pointer-events:none;}

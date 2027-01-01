@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useBaby } from "@/lib/baby-context";
 import { computeAge, ruleOf, zoneOf } from "@/lib/core";
@@ -111,10 +112,18 @@ function KidBirthdayStage({ from }: { from: string }) {
           <span className="cloud" style={{ left: 640, top: 74, transform: "scale(.72)", opacity: 0.55 }} />
           <span className="cloud" style={{ left: 40, top: 450, transform: "scale(.7)", opacity: 0.55 }} />
         </div>
-        <div className="brand-row birth-brand">
-          {BRAND_SVG}
-          <span className="brand-name">BabyVideo</span>
-        </div>
+        {onboarding ? (
+          <div className="brand-row birth-brand">
+            {BRAND_SVG}
+            <span className="brand-name">BabyVideo</span>
+          </div>
+        ) : (
+          // 家长中心修改生日：点击品牌头部返回宝宝端首页；首次引导无首页可回，保持不可点击
+          <Link href="/" className="brand-row birth-brand" aria-label="返回首页">
+            {BRAND_SVG}
+            <span className="brand-name">BabyVideo</span>
+          </Link>
+        )}
         <div className="birth-body">
         <div className="birth-scene" aria-hidden="true">
           <div className="birth-bubble">嗨，宝贝！</div>
