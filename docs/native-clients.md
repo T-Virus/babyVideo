@@ -519,3 +519,13 @@ node <...>/@ohos/hvigor/bin/hvigor.js --no-daemon --mode module -p product=defau
 - Harmony `SetupView.ets` 新增 `homeEnabled` 与 `onHome`，紧凑/宽屏品牌头部可点击；`Index.ets` 的 `birthday` 分支传 `homeEnabled: true` 与 `onHome = () => { this.page = 'home' }`。
 - 验证：Web `tsc --noEmit` 通过；Android `compileDebugKotlin` 通过；Harmony `assembleHap` 输出 BUILD SUCCESSFUL。
 - 发布：Android v0.4.5（versionCode=31，versionName=0.4.5）`dist/babyvideo-android-v0.4.5.apk`（副本 `BabyVideo-v0.4.5-release.apk`，SHA-256 `bb6eb5bc5f48d1a43399520a39d3466270b15da33c2fce48e3ca63a66ef01132`，apksigner v2 校验通过）。
+
+### 2027-01-01 央视教育频道（edu.cctv.com）合集页展开
+- 现象：`https://edu.cctv.com/2024/10/23/VIDEfybrjX8eKHTHtNdxxptZ241023.shtml`（《依娜和恰恰》第1集）导入时「下面的视频合集」无法识别展开。
+- 根因：
+  - `isCctvHost` 只认 `tv.cctv.com` / `tv.cctv.cn`，`edu.cctv.com` 被当作普通站点走 macCMS 路径，专辑接口返回的 edu 专辑地址也被「专辑地址不属于央视网」拒绝。
+  - edu 专辑页（`https://edu.cctv.com/2024/10/22/VIDAQgYwAe7x4VDLkB2lIX5L241022.shtml`）的 `var jsonData1/jsonData2` 为空数组，100 集分集以静态 `<dl id="fpy_ind04"><dd>` 卡片服务端渲染，原 `parseCctvJsonDataEpisodes` 解析不到；页面另有排行榜等推荐位的其他 `VIDE...shtml` 链接。
+- 修复：
+  - `lib/bulk-import.ts`：`isCctvHost` 扩展为 `cctv.com/cctv.cn/cntv.cn/cntv.com` 及其子域，`edu.cctv.com` 等央视系页面均纳入单集/专辑入口。
+  - `lib/server/collection-import.ts`：新增 `parseCctvHtmlEpisodes`，只读 `fpy_ind` 列表容器内的 `<dd>`（title 取 `a[title]`/`.text a` 文本，封面取 `img[lazy]` 并过滤占位 gif），排除列表外推荐位；新增 `parseCctvEpisodesFromHtml`（jsonData 优先、静态列表兜底）；`parseCctvEpisodeTitle` 支持无书名号时用专辑名/首集前缀补出剧名并剥离标题前缀（`依娜和恰恰 第1集 拥抱新的一天` → 剧名 `依娜和恰恰`、标题 `拥抱新的一天`）。
+- 验证：真实 edu 专辑页实测解析出 100 集、每集均带高清封面；`npx tsc --noEmit` 通过；新增单元断言与离线集成用例（edu 单集 → 专辑接口 → 静态分集列表 → 3 集，且不含排行榜链接）后，`tests/bulk-import.test.mjs` 20/20、`tests/api.test.mjs` 46/46 全部通过。

@@ -334,10 +334,14 @@ export function isBilibiliVideoUrl(raw: string): boolean {
 export function isCctvHost(host: string): boolean {
   const h = String(host || "").toLowerCase();
   return (
-    h === "tv.cctv.com" ||
-    h === "tv.cctv.cn" ||
-    h.endsWith(".tv.cctv.com") ||
-    h.endsWith(".tv.cctv.cn")
+    h === "cctv.com" ||
+    h.endsWith(".cctv.com") ||
+    h === "cctv.cn" ||
+    h.endsWith(".cctv.cn") ||
+    h === "cntv.cn" ||
+    h.endsWith(".cntv.cn") ||
+    h === "cntv.com" ||
+    h.endsWith(".cntv.com")
   );
 }
 

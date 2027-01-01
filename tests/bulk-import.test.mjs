@@ -229,6 +229,10 @@ test("单集包装链接生成与可自动展开的单条页面判断", () => {
     isExpandablePageUrl("https://tv.cctv.com/2026/04/01/VIDAA5IVyglVxoCAgLZ7ASVB260401.shtml"),
     true
   );
+  assert.equal(
+    isExpandablePageUrl("https://edu.cctv.com/2024/10/23/VIDEfybrjX8eKHTHtNdxxptZ241023.shtml"),
+    true
+  );
   assert.equal(isExpandablePageUrl("https://cdn.example.com/a/index.m3u8"), false);
 });
 

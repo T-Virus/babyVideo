@@ -82,6 +82,17 @@ async function startCctvMock() {
     }
     if (p === "/cctvapi/NewVideoset/getVideoAlbumInfoByVideoId") {
       rs.setHeader("Content-Type", "application/json; charset=utf-8");
+      if (u.searchParams.get("id") === "VIDEfybrjX8eKHTHtNdxxptZ241023") {
+        rs.end(JSON.stringify({
+          data: {
+            id: "VIDAQgYwAe7x4VDLkB2lIX5L241022",
+            title: "依娜和恰恰",
+            url: "https://edu.cctv.com/2024/10/22/VIDAQgYwAe7x4VDLkB2lIX5L241022.shtml",
+            image: "http://p1.img.cctvpic.com/photoAlbum/vms/image/023b4629.png",
+          },
+        }));
+        return;
+      }
       rs.end(JSON.stringify({
         data: {
           id: "VIDAA5IVyglVxoCAgLZ7ASVB260401",
@@ -90,6 +101,30 @@ async function startCctvMock() {
           image: "http://p1.img.cctvpic.com/photoAlbum/vms/image/album.png",
         },
       }));
+      return;
+    }
+    if (p === "/cctvpage/2024/10/23/VIDEfybrjX8eKHTHtNdxxptZ241023.shtml") {
+      // 教育频道单集页：无 jsonData，只有推荐位里的其他 VIDE 链接（不应被当成分集）
+      rs.setHeader("Content-Type", "text/html; charset=utf-8");
+      rs.end(`<!doctype html><html><head><title>依娜和恰恰 第1集 拥抱新的一天</title></head>
+        <body><script>var guid = "41121c0c1f0b4339950d41b1e962e4d0";</script>
+        <div class="pagelunbo"><a href="https://edu.cctv.com/2023/05/21/VIDEDXMwudiKkNeHLaHEiYHD230521.shtml">推荐视频</a></div>
+        </body></html>`);
+      return;
+    }
+    if (p === "/cctvpage/2024/10/22/VIDAQgYwAe7x4VDLkB2lIX5L241022.shtml") {
+      // 教育频道专辑页：分集以静态 <dl id="fpy_ind04"><dd> 渲染，列表外还有排行榜等其他 VIDE 链接
+      rs.setHeader("Content-Type", "text/html; charset=utf-8");
+      rs.end(`<!doctype html><html><head><title>依娜和恰恰_教育_央视网(cctv.com)</title></head>
+        <body><dl id="fpy_ind04">
+          <dd><div class="img"><a title="依娜和恰恰 第1集 拥抱新的一天" href="https://edu.cctv.com/2024/10/23/VIDEfybrjX8eKHTHtNdxxptZ241023.shtml"><img width="120" height="90" src="//p5.img.cctvpic.com/img.gif" lazy="//p2.img.cctvpic.com/fmspic/2024/10/23/aaa-1.jpg"></a></div>
+            <div class="text"><p><a title="依娜和恰恰 第1集 拥抱新的一天" href="https://edu.cctv.com/2024/10/23/VIDEfybrjX8eKHTHtNdxxptZ241023.shtml">依娜和恰恰 第1集 拥抱新的一天</a></p></div></dd>
+          <dd><div class="img"><a title="依娜和恰恰 第2集 爸爸辛苦了" href="https://edu.cctv.com/2024/10/23/VIDE0JUzs0gcSAuchjFsvD8r241023.shtml"><img width="120" height="90" lazy="//p4.img.cctvpic.com/fmspic/2024/10/23/bbb-1.jpg"></a></div>
+            <div class="text"><p><a title="依娜和恰恰 第2集 爸爸辛苦了" href="https://edu.cctv.com/2024/10/23/VIDE0JUzs0gcSAuchjFsvD8r241023.shtml">依娜和恰恰 第2集 爸爸辛苦了</a></p></div></dd>
+          <dd><div class="text"><p><a title="依娜和恰恰 第3集 这是什么心情" href="https://edu.cctv.com/2024/10/23/VIDEb5dad8ea06c14ba695604eec9c609bfe.shtml">依娜和恰恰 第3集 这是什么心情</a></p></div></dd>
+        </dl>
+        <div class="ranking"><a href="http://tv.cctv.com/2013/04/15/VIDA1366015687043898.shtml" title="托马斯和朋友">托马斯和朋友</a></div>
+        </body></html>`);
       return;
     }
     if (p === "/cctvpage/2026/03/27/VIDEHGpvqAVbzO23fh3NtJtm260327.shtml") {
@@ -3053,6 +3088,40 @@ test("央视单集链接自动检索所属专辑全部高清分集，并按合�
   assert.equal(eps.json.data[0].title, "神奇的木琴");
   assert.equal(eps.json.data[0].videoPlatform, "cctv");
   assert.equal(eps.json.data[0].videoStream, `${cctvMockBase}/hls/ep/main.m3u8`);
+});
+
+test("央视教育频道（edu.cctv.com）单集页识别静态分集列表并展开全部高清分集", async () => {
+  const entryUrl = "https://edu.cctv.com/2024/10/23/VIDEfybrjX8eKHTHtNdxxptZ241023.shtml";
+  const expanded = await req("/api/import/expand", {
+    method: "POST",
+    headers: adminHeaders(),
+    body: { url: entryUrl },
+  });
+  assert.equal(expanded.status, 200, expanded.json.error);
+  assert.equal(expanded.json.data.expanded, true, expanded.json.data.reason);
+  assert.equal(expanded.json.data.collectionTitle, "依娜和恰恰");
+  assert.equal(expanded.json.data.items.length, 3);
+  assert.deepEqual(
+    expanded.json.data.items.map((i) => [i.no, i.title, i.series, i.url]),
+    [
+      [1, "拥抱新的一天", "依娜和恰恰", "https://edu.cctv.com/2024/10/23/VIDEfybrjX8eKHTHtNdxxptZ241023.shtml"],
+      [2, "爸爸辛苦了", "依娜和恰恰", "https://edu.cctv.com/2024/10/23/VIDE0JUzs0gcSAuchjFsvD8r241023.shtml"],
+      [3, "这是什么心情", "依娜和恰恰", "https://edu.cctv.com/2024/10/23/VIDEb5dad8ea06c14ba695604eec9c609bfe.shtml"],
+    ]
+  );
+  // 只取 fpy_ind 分集列表内的条目：列表外的排行榜推荐链接不应混入
+  assert.equal(
+    expanded.json.data.items.some((i) => /VIDA1366015687043898/.test(i.url)),
+    false
+  );
+  assert.equal(
+    expanded.json.data.items[0].coverUrl,
+    "https://p2.img.cctvpic.com/fmspic/2024/10/23/aaa-1.jpg"
+  );
+  assert.equal(
+    expanded.json.data.items[1].coverUrl,
+    "https://p4.img.cctvpic.com/fmspic/2024/10/23/bbb-1.jpg"
+  );
 });
 
 test("央视历史花屏坏线路自动回源纠正为腾讯云稳定线路并回写", async () => {

@@ -260,18 +260,97 @@ function parseCctvJsonDataEpisodes(html: string): CctvEpisodeEntry[] {
   return out;
 }
 
+function decodeCctvHtml(raw: string): string {
+  return String(raw || "")
+    .replace(/&nbsp;/gi, " ")
+    .replace(/&amp;/gi, "&")
+    .replace(/&lt;/gi, "<")
+    .replace(/&gt;/gi, ">")
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/&#x([0-9a-f]+);/gi, (_, h: string) =>
+      String.fromCharCode(parseInt(h, 16))
+    )
+    .replace(/&#(\d+);/g, (_, d: string) => String.fromCharCode(Number(d)));
+}
+
+/**
+ * 从央视专辑页静态分集列表（<dl id="fpy_indNN"> / <dd>）中提取分集。
+ * 适配 edu.cctv.com 等未输出 jsonData 数组、直接服务端渲染分集卡片的模板；
+ * 只读 fpy_ind 列表容器，避免把页面下方推荐位 / 排行榜里的其他视频混进来。
+ */
+function parseCctvHtmlEpisodes(html: string): CctvEpisodeEntry[] {
+  const out: CctvEpisodeEntry[] = [];
+  const seen = new Set<string>();
+  const lists =
+    html.match(/<dl[^>]*\bid=["']fpy_ind\d+["'][^>]*>[\s\S]*?<\/dl>/gi) || [];
+  for (const list of lists) {
+    const blocks = list.split(/<dd\b/i).slice(1);
+    for (const block of blocks) {
+      const chunk = block.split(/<\/dd>/i)[0] || block;
+      const anchor = chunk.match(
+        /<a\b[^>]*\bhref=["']([^"']*\/VID[A-Za-z0-9]{10,}\.shtml)[^"']*["'][^>]*>/i
+      );
+      if (!anchor) continue;
+      let u: URL;
+      try {
+        u = new URL(decodeCctvHtml(anchor[1]), "https://tv.cctv.com/");
+      } catch {
+        continue;
+      }
+      if (!isCctvHost(u.hostname)) continue;
+      const canonical = `${u.origin}${u.pathname}`;
+      if (seen.has(canonical)) continue;
+      const attrTitle =
+        anchor[0].match(/\btitle=["']([^"']*)["']/i)?.[1] || "";
+      const innerTitle =
+        chunk.match(
+          /class=["'][^"']*\btext\b[^"']*["'][\s\S]*?<a\b[^>]*>([\s\S]*?)<\/a>/i
+        )?.[1] || "";
+      const title = decodeCctvHtml(attrTitle || innerTitle.replace(/<[^>]+>/g, ""))
+        .replace(/\s+/g, " ")
+        .trim();
+      if (!title) continue;
+      const imgTag = chunk.match(/<img\b[^>]*>/i)?.[0] || "";
+      const rawImg =
+        imgTag.match(/\b(?:lazy|data-src|data-original)=["']([^"']+)["']/i)?.[1] ||
+        imgTag.match(/\bsrc=["']([^"']+)["']/i)?.[1] ||
+        "";
+      const img = /(?:^|\/)img\.gif(?:[?#]|$)/i.test(rawImg)
+        ? ""
+        : decodeCctvHtml(rawImg);
+      seen.add(canonical);
+      out.push({ title, img, url: canonical });
+    }
+  }
+  return out;
+}
+
+/** 央视专辑页分集清单：优先 jsonData 数组，其次静态分集列表 */
+function parseCctvEpisodesFromHtml(html: string): CctvEpisodeEntry[] {
+  const fromJson = parseCctvJsonDataEpisodes(html);
+  if (fromJson.length > 0) return fromJson;
+  return parseCctvHtmlEpisodes(html);
+}
+
 function parseCctvEpisodeTitle(
   raw: string,
-  fallbackNo: number
+  fallbackNo: number,
+  seriesHint = ""
 ): { title: string; fullTitle: string; series: string; no: number } {
   const fullTitle = String(raw || "").replace(/\s+/g, " ").trim();
-  const series = fullTitle.match(/《([^》]{1,40})》/)?.[1]?.trim() || "";
+  const seriesFromTitle = fullTitle.match(/《([^》]{1,40})》/)?.[1]?.trim() || "";
+  const hint = String(seriesHint || "").trim();
+  // 标题未带书名号时（如「依娜和恰恰 第1集 拥抱新的一天」），用专辑名补出剧名
+  const series =
+    seriesFromTitle || (hint && fullTitle.startsWith(hint) ? hint : "");
   const m = fullTitle.match(/第\s*(\d+)\s*集/);
   const parsedNo = m ? Number(m[1]) : NaN;
   const no = Number.isInteger(parsedNo) && parsedNo > 0 ? parsedNo : fallbackNo;
+  let rest = fullTitle.replace(/^《[^》]+》/, "");
+  if (!seriesFromTitle && series) rest = rest.slice(series.length);
   const title =
-    fullTitle
-      .replace(/^《[^》]+》/, "")
+    rest
       .replace(/第\s*\d+\s*集/, "")
       .replace(/^[\s\-_:：·.|/]+/, "")
       .trim() || padNo(no);
@@ -303,7 +382,7 @@ async function expandCctvVideo(inputUrl: string): Promise<ExpandedCollectionPage
   let albumTitle = "";
   let coverUrl = "";
   const entry = await fetchHtmlDocumentDetail(cctvTestablePage(albumUrl));
-  let entries = entry.doc?.html ? parseCctvJsonDataEpisodes(entry.doc.html) : [];
+  let entries = entry.doc?.html ? parseCctvEpisodesFromHtml(entry.doc.html) : [];
   let pageHtml = entry.doc?.html || "";
 
   if (entries.length === 0) {
@@ -339,17 +418,25 @@ async function expandCctvVideo(inputUrl: string): Promise<ExpandedCollectionPage
         reason: `专辑页抓取失败${album.error ? `：${album.error}` : ""}`,
       };
     }
-    entries = parseCctvJsonDataEpisodes(html);
+    entries = parseCctvEpisodesFromHtml(html);
     pageHtml = html;
   }
   if (entries.length === 0) {
     return { ...empty, reason: "央视专辑页未找到可用分集列表" };
   }
 
+  // 标题不带《》也没有接口专辑名时，从首集标题的「剧名 第N集 ...」中反推剧名
+  const derivedSeries =
+    albumTitle ||
+    String(entries[0]?.title || "")
+      .match(/^(.+?)\s*第\s*\d+\s*集/)?.[1]
+      ?.replace(/[《》]/g, "")
+      .trim() ||
+    "";
   const items: ParsedImportItem[] = entries
     .slice(0, BULK_IMPORT_MAX_ITEMS)
     .map((e, idx) => {
-      const parsed = parseCctvEpisodeTitle(e.title, idx + 1);
+      const parsed = parseCctvEpisodeTitle(e.title, idx + 1, derivedSeries);
       return {
         url: e.url,
         title: parsed.title,
@@ -363,7 +450,7 @@ async function expandCctvVideo(inputUrl: string): Promise<ExpandedCollectionPage
   items.sort((a, b) => (a.no ?? 0) - (b.no ?? 0));
   const series = items.find((i) => i.series)?.series || "";
   const collectionTitle =
-    series || albumTitle || extractMacPageTitle(pageHtml) || "";
+    series || derivedSeries || albumTitle || extractMacPageTitle(pageHtml) || "";
   return {
     expanded: true,
     collectionTitle,
