@@ -457,14 +457,14 @@ private fun HlBanner(text: String, clickable: Boolean, locked: Boolean, onClick:
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
-            Modifier.size(32.dp).clip(RoundedCornerShape(11.dp)),
+            Modifier.size(32.dp),
             contentAlignment = Alignment.Center,
         ) {
             Image(
-                painter = painterResource(if (locked) R.drawable.kid_moon else R.drawable.kid_star),
+                painter = painterResource(if (locked) R.drawable.kid_moon else R.drawable.kid_banner_star),
                 contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(11.dp)),
+                contentScale = ContentScale.Fit,
+                modifier = Modifier.fillMaxSize(),
             )
         }
         Spacer(Modifier.width(9.dp))

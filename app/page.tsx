@@ -356,7 +356,7 @@ function KidHomeStage() {
           >
             <span className="hl-banner-ico" aria-hidden="true">
               {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={ART("star")} alt="" />
+              <img src={ART("banner-star")} alt="" />
             </span>
             <span className="hl-banner-text">{bannerText}</span>
             {canPop && (

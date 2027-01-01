@@ -58,8 +58,38 @@ function fmtClock(sec: number): string {
   )}`;
 }
 
+/**
+ * 手机 / 平板横屏播放模式：铺满全屏 + 横屏底部控制栏 + 右侧选集抽屉。
+ * 与 app/kid-proto.css 中横屏播放页的媒体查询保持完全一致。
+ */
+const LANDSCAPE_PLAYER_QUERY =
+  "(orientation: landscape) and (max-width: 1200px), " +
+  "(orientation: landscape) and (max-height: 600px), " +
+  "(orientation: landscape) and (pointer: coarse)";
+
+function useLandscapePlayer(): boolean {
+  const [on, setOn] = useState(false);
+  useEffect(() => {
+    const mq = window.matchMedia(LANDSCAPE_PLAYER_QUERY);
+    const sync = () => setOn(mq.matches);
+    sync();
+    if (typeof mq.addEventListener === "function") mq.addEventListener("change", sync);
+    else mq.addListener(sync);
+    window.addEventListener("resize", sync);
+    window.addEventListener("orientationchange", sync);
+    return () => {
+      if (typeof mq.removeEventListener === "function") mq.removeEventListener("change", sync);
+      else mq.removeListener(sync);
+      window.removeEventListener("resize", sync);
+      window.removeEventListener("orientationchange", sync);
+    };
+  }, []);
+  return on;
+}
+
 export default function PlayerPage() {
   const params = useParams<{ id: string }>();
+  const landscapePlayer = useLandscapePlayer();
   const router = useRouter();
   const { collections, episodes, episodesOf } = useContent();
   const episode = episodes.find((e) => e.id === params.id);
@@ -663,7 +693,7 @@ export default function PlayerPage() {
       : "今日时间已用完";
 
   return (
-    <KidStage>
+    <KidStage fullBleed>
       <section
         ref={containerRef}
         onMouseMove={() => bumpControls()}
@@ -948,6 +978,7 @@ export default function PlayerPage() {
             collectionCover={collection.cover}
             episodes={eps}
             mode="player"
+            variant={landscapePlayer ? "drawer" : "sheet"}
             currentEpId={episode.id}
             initialTab={sheetRanges.length > 0 ? episodeRangeIndexOfNo(sheetRanges, episode.no) + 1 : 0}
             onClose={() => {

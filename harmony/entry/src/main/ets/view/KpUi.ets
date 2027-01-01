@@ -189,43 +189,15 @@ export struct KpRoot {
 
 // ---------- 品牌 ----------
 
+// 品牌图标：与首页参考图一致的 3D 播放三角笑脸（三端共用同一张素材 kid_logo.png）
 @Component
 export struct KpBrandLogo {
   @Prop logoSize: number = 52;
-  private settings: RenderingContextSettings = new RenderingContextSettings(true);
-  private ctx: CanvasRenderingContext2D = new CanvasRenderingContext2D(this.settings);
-
-  private draw(): void {
-    const ctx: CanvasRenderingContext2D = this.ctx;
-    const s: number = ctx.width / 64;
-    ctx.clearRect(0, 0, ctx.width, ctx.height);
-    kpRoundRectPath(ctx, 7 * s, 6 * s, 50 * s, 52 * s, 18 * s);
-    ctx.fillStyle = '#F3B01F';
-    ctx.fill();
-    kpRoundRectPath(ctx, 7 * s, 3 * s, 50 * s, 50 * s, 18 * s);
-    ctx.fillStyle = '#FFD44A';
-    ctx.fill();
-    ctx.fillStyle = '#7A4B12';
-    kpCircle(ctx, 25 * s, 27 * s, 3.4 * s);
-    kpCircle(ctx, 40 * s, 27 * s, 3.4 * s);
-    ctx.strokeStyle = '#7A4B12';
-    ctx.lineWidth = 4 * s;
-    ctx.lineCap = 'round';
-    ctx.beginPath();
-    ctx.moveTo(25 * s, 37 * s);
-    ctx.bezierCurveTo(28.8 * s, 41.6 * s, 35.2 * s, 41.6 * s, 39 * s, 37 * s);
-    ctx.stroke();
-    ctx.fillStyle = 'rgba(255,176,122,0.8)';
-    kpCircle(ctx, 19 * s, 34 * s, 3 * s);
-    kpCircle(ctx, 46 * s, 34 * s, 3 * s);
-  }
 
   build() {
-    Canvas(this.ctx)
+    Image($r('app.media.kid_logo'))
       .width(this.logoSize).height(this.logoSize)
-      .onReady(() => {
-        this.draw();
-      })
+      .objectFit(ImageFit.Contain)
   }
 }
 

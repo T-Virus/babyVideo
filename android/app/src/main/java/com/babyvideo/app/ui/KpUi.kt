@@ -195,29 +195,15 @@ fun KpToastOverlay(compact: Boolean) {
 
 // ---------- 基础绘制元素 ----------
 
-/** 品牌图标（对应 BRAND_SVG，64×64 网格） */
+/** 品牌图标：与首页参考图一致的 3D 播放三角笑脸（三端共用同一张素材 kid_logo.png） */
 @Composable
 fun KpBrandLogo(size: Dp = 52.dp) {
-    Canvas(Modifier.size(size)) {
-        val s = this.size.width / 64f
-        fun rr(x: Float, y: Float, w: Float, h: Float, r: Float, c: Color) = drawRoundRect(
-            color = c,
-            topLeft = Offset(x * s, y * s),
-            size = Size(w * s, h * s),
-            cornerRadius = CornerRadius(r * s),
-        )
-        rr(7f, 6f, 50f, 52f, 18f, Color(0xFFF3B01F))
-        rr(7f, 3f, 50f, 50f, 18f, Color(0xFFFFD44A))
-        drawCircle(Color(0xFF7A4B12), 3.4f * s, Offset(25f * s, 27f * s))
-        drawCircle(Color(0xFF7A4B12), 3.4f * s, Offset(40f * s, 27f * s))
-        val smile = Path().apply {
-            moveTo(25f * s, 37f * s)
-            cubicTo(28.8f * s, 41.6f * s, 35.2f * s, 41.6f * s, 39f * s, 37f * s)
-        }
-        drawPath(smile, Color(0xFF7A4B12), style = Stroke(4f * s, cap = StrokeCap.Round))
-        drawCircle(Color(0xCCFFB07A), 3f * s, Offset(19f * s, 34f * s))
-        drawCircle(Color(0xCCFFB07A), 3f * s, Offset(46f * s, 34f * s))
-    }
+    Image(
+        painter = painterResource(R.drawable.kid_logo),
+        contentDescription = null,
+        contentScale = ContentScale.Fit,
+        modifier = Modifier.size(size),
+    )
 }
 
 @Composable
@@ -680,7 +666,7 @@ fun KpSubTop(
     }
 }
 
-/** 纸面面板（.paper-panel）：宽屏固定从 138 开始铺满，顶部大圆角 */
+/** 纸面面板（.paper-panel）：宽屏紧接二级页顶栏下方（顶栏固定 138dp，与 Web .paper-panel{top:138px} 一致），顶部大圆角 */
 @Composable
 fun KpPaperPanel(
     compact: Boolean,
@@ -699,7 +685,6 @@ fun KpPaperPanel(
         Box(
             modifier
                 .fillMaxSize()
-                .padding(top = 138.dp)
                 .clip(RoundedCornerShape(topStart = 48.dp, topEnd = 48.dp))
                 .background(Brush.verticalGradient(listOf(Color(0xFFFFFCF5), Color(0xFFFFF9F0)))),
             content = content,

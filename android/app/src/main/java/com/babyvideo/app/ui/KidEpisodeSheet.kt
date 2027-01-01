@@ -76,7 +76,9 @@ fun KidEpisodeSheet(
     val meta = kidCatOfCollection(collection.cat)
     val rev = vm.watchProgress.revision()
 
-    KpRoot { compact ->
+    // 选集面板始终全屏铺满（手机/平板、竖屏/横屏），不再套进 1536×1024 缩放舞台，
+    // 否则平板竖屏会出现外框容器、面板也不贴底
+    KpRoot(phoneFullScreen = true) { compact ->
         Box(Modifier.fillMaxSize()) {
             KpSheetScrim(onClose)
             Column(

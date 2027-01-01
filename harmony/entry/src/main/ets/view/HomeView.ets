@@ -444,8 +444,8 @@ export struct HomeView {
   @Builder
   HlBanner() {
     Row() {
-      Image(this.lockedNow() ? $r('app.media.kid_moon') : $r('app.media.kid_star'))
-        .width(32).height(32).objectFit(ImageFit.Cover).borderRadius(11).clip(true)
+      Image(this.lockedNow() ? $r('app.media.kid_moon') : $r('app.media.kid_banner_star'))
+        .width(32).height(32).objectFit(ImageFit.Contain)
       Text(this.bannerText())
         .fontSize(14).fontWeight(900).fontColor('#5E7A3A')
         .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })

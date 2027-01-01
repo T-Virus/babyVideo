@@ -21,8 +21,8 @@ android {
         applicationId = "com.babyvideo.app"
         minSdk = 24
         targetSdk = 34
-        versionCode = 28
-        versionName = "0.4.2"
+        versionCode = 30
+        versionName = "0.4.4"
     }
 
     signingConfigs {

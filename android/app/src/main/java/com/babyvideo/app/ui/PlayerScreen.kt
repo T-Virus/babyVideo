@@ -1029,7 +1029,7 @@ private fun KpStateSubScreen(
     actions: List<Pair<String, () -> Unit>>,
     onBack: () -> Unit,
 ) {
-    KpRoot { compact ->
+    KpRoot(phoneFullScreen = true) { compact ->
         PlayerSubScreen(compact, eyebrow, title, cardTitle, desc, actions, onBack)
     }
 }

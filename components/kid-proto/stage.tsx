@@ -16,7 +16,14 @@ export function kidToast(text: string) {
  * 原型舞台：1536×1024 逻辑画布，按窗口等比缩放并绝对居中。
  * 根节点 .kp-root 提供全部原型设计令牌与样式作用域（app/kid-proto.css）。
  */
-export default function KidStage({ children }: { children: ReactNode }) {
+export default function KidStage({
+  children,
+  fullBleed = false,
+}: {
+  children: ReactNode;
+  /** 播放页在手机 / 平板横屏时铺满视口，由 CSS 取消舞台缩放（见 kid-proto.css 横屏播放页样式） */
+  fullBleed?: boolean;
+}) {
   const [scale, setScale] = useState(1);
   const [toast, setToast] = useState<string | null>(null);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -56,7 +63,7 @@ export default function KidStage({ children }: { children: ReactNode }) {
   }, []);
 
   return (
-    <div className="kp-root">
+    <div className={`kp-root${fullBleed ? " kp-fullbleed" : ""}`}>
       <div className="kp-viewport">
         <div
           className="kp-holder"

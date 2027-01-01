@@ -9,16 +9,10 @@ import { getWatchProgress, isProgressCompleted, RESUME_MIN_SEC } from "@/lib/wat
 import { ART } from "./assets";
 
 /* ---------------- 原型里的内联 SVG ---------------- */
+// 品牌标志：与首页参考图一致的 3D 播放三角笑脸（三端共用同一张素材 brand-logo.png）
 export const BRAND_SVG = (
-  <svg className="brand-logo" viewBox="0 0 64 64" aria-hidden="true">
-    <rect x="7" y="6" width="50" height="52" rx="18" fill="#F3B01F" />
-    <rect x="7" y="3" width="50" height="50" rx="18" fill="#FFD44A" />
-    <circle cx="25" cy="27" r="3.4" fill="#7A4B12" />
-    <circle cx="40" cy="27" r="3.4" fill="#7A4B12" />
-    <path d="M25 37c3.8 4.6 10.2 4.6 14 0" stroke="#7A4B12" strokeWidth="4" strokeLinecap="round" fill="none" />
-    <circle cx="19" cy="34" r="3" fill="#FFB07A" opacity=".8" />
-    <circle cx="46" cy="34" r="3" fill="#FFB07A" opacity=".8" />
-  </svg>
+  // eslint-disable-next-line @next/next/no-img-element
+  <img className="brand-logo" src={ART("brand-logo")} alt="" aria-hidden="true" draggable={false} />
 );
 
 export const BACK_SVG = (
@@ -244,6 +238,7 @@ export function EpisodeSheet({
   onPick,
   onClose,
   initialTab,
+  variant = "sheet",
 }: {
   art: string;
   collectionCover?: string;
@@ -253,6 +248,8 @@ export function EpisodeSheet({
   onPick: (ep: Episode) => void;
   onClose: () => void;
   initialTab?: number;
+  /** sheet：底部弹层（竖屏 / 舞台）；drawer：手机与平板横屏播放页的右侧抽屉 */
+  variant?: "sheet" | "drawer";
 }) {
   const ranges = useMemo(() => episodeRanges(episodes), [episodes]);
   const [tab, setTab] = useState<number>(() => {
@@ -263,11 +260,105 @@ export function EpisodeSheet({
     const idx = episodeRangeIndexOfNo(ranges, ep.no);
     return idx >= 0 ? idx + 1 : 0;
   });
+  const [menuOpen, setMenuOpen] = useState(false);
   const tabs = useMemo(() => ["全部", ...ranges.map((r) => r.label)], [ranges]);
   const list = useMemo(() => {
     if (tab === 0) return [...episodes].sort((a, b) => a.no - b.no);
     return ranges[tab - 1]?.items ?? [];
   }, [episodes, ranges, tab]);
+
+  const listEl = (
+    <div className="ep-sheet-list">
+      {list.map((ep) => {
+        const p = getWatchProgress(ep.id);
+        const current = currentEpId === ep.id;
+        let flag = "";
+        if (current) flag = mode === "player" ? "正在看" : "上次看到";
+        else if (p && isProgressCompleted(p)) flag = "已看完";
+        else if (p && p.posSec >= RESUME_MIN_SEC) {
+          const dur = p.durationSec > 0 ? p.durationSec : ep.duration;
+          const pct = dur > 0 ? Math.max(1, Math.min(99, Math.round((p.posSec / dur) * 100))) : 0;
+          flag = `看到 ${pct}%`;
+        }
+        return (
+          <button
+            key={ep.id}
+            type="button"
+            className={`ep-item ${current ? "current" : ""}`}
+            aria-current={current && mode === "player" ? "true" : undefined}
+            aria-label={`第 ${ep.no} 集 ${ep.title}`}
+            onClick={() => onPick(ep)}
+          >
+            <span className="ep-thumb">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={ep.cover || collectionCover || ART(art)} alt="" />
+            </span>
+            <span className="ep-copy">
+              <b title={ep.title}>{ep.title}</b>
+              <small>
+                第 {ep.no} 集 · {fmtDur(ep.duration)}
+              </small>
+              {flag && <span className="ep-flag">{flag}</span>}
+            </span>
+          </button>
+        );
+      })}
+    </div>
+  );
+
+  if (variant === "drawer") {
+    const activeLabel = tabs[tab] ?? "全部";
+    return (
+      <div className="sheet-layer drawer" role="dialog" aria-modal="true" aria-label="选集">
+        <div className="sheet-backdrop" onClick={onClose} />
+        <div className="ep-drawer">
+          <div className="ep-drawer-head">
+            <h3>挑一个小故事</h3>
+            <span>共 {episodes.length} 集</span>
+          </div>
+          <div className="ep-range">
+            <button
+              type="button"
+              className="ep-range-btn"
+              aria-haspopup="listbox"
+              aria-expanded={menuOpen}
+              onClick={() => setMenuOpen((v) => !v)}
+            >
+              <small>分集选择</small>
+              <b>{activeLabel}</b>
+              <span className="ep-range-arrow" aria-hidden="true">
+                {menuOpen ? "▴" : "▾"}
+              </span>
+            </button>
+            {menuOpen && (
+              <div className="ep-range-menu" role="listbox" aria-label="分集范围">
+                {tabs.map((label, i) => (
+                  <button
+                    key={label + i}
+                    type="button"
+                    role="option"
+                    aria-selected={i === tab}
+                    className={`ep-range-opt ${i === tab ? "on" : ""}`}
+                    onClick={() => {
+                      setTab(i);
+                      setMenuOpen(false);
+                    }}
+                  >
+                    <span>{label}</span>
+                    {i === tab && <span aria-hidden="true">✓</span>}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+          {listEl}
+          <button type="button" className="ep-sheet-close" onClick={onClose}>
+            关　闭
+          </button>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="sheet-layer" role="dialog" aria-modal="true" aria-label="选集">
@@ -292,42 +383,7 @@ export function EpisodeSheet({
             </button>
           ))}
         </div>
-        <div className="ep-sheet-list">
-          {list.map((ep) => {
-            const p = getWatchProgress(ep.id);
-            const current = currentEpId === ep.id;
-            let flag = "";
-            if (current) flag = mode === "player" ? "正在看" : "上次看到";
-            else if (p && isProgressCompleted(p)) flag = "已看完";
-            else if (p && p.posSec >= RESUME_MIN_SEC) {
-              const dur = p.durationSec > 0 ? p.durationSec : ep.duration;
-              const pct = dur > 0 ? Math.max(1, Math.min(99, Math.round((p.posSec / dur) * 100))) : 0;
-              flag = `看到 ${pct}%`;
-            }
-            return (
-              <button
-                key={ep.id}
-                type="button"
-                className={`ep-item ${current ? "current" : ""}`}
-                aria-current={current && mode === "player" ? "true" : undefined}
-                aria-label={`第 ${ep.no} 集 ${ep.title}`}
-                onClick={() => onPick(ep)}
-              >
-                <span className="ep-thumb">
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src={ep.cover || collectionCover || ART(art)} alt="" />
-                </span>
-                <span className="ep-copy">
-                  <b title={ep.title}>{ep.title}</b>
-                  <small>
-                    第 {ep.no} 集 · {fmtDur(ep.duration)}
-                  </small>
-                  {flag && <span className="ep-flag">{flag}</span>}
-                </span>
-              </button>
-            );
-          })}
-        </div>
+        {listEl}
         <button type="button" className="ep-sheet-close" onClick={onClose}>
           关　闭
         </button>

@@ -52,7 +52,7 @@
 .kp-root .cloud::before{width:62px;height:62px;left:24px;top:-28px;}
 .kp-root .cloud::after{width:44px;height:44px;right:20px;top:-18px;}
 .kp-root .brand-row{display:flex;align-items:center;gap:13px;}
-.kp-root .brand-logo{width:52px;height:52px;flex:none;filter:drop-shadow(0 5px 8px rgba(130,85,20,.22));}
+.kp-root .brand-logo{width:52px;height:52px;flex:none;object-fit:contain;filter:drop-shadow(0 5px 8px rgba(130,85,20,.22));}
 .kp-root .brand-name{font-family:var(--font-round);font-size:33px;font-weight:800;color:var(--ink);letter-spacing:.2px;line-height:1;}
 .kp-root .eyebrow{display:block;font-size:18px;font-weight:800;color:#8B6B50;letter-spacing:1.2px;line-height:1.2;}
 .kp-root .sub-screen{overflow:hidden;background:linear-gradient(180deg,var(--sky-top) 0%,var(--sky-mid) 34%,var(--sky-low) 100%);}
@@ -884,15 +884,15 @@
   .kp-root .hl-banner-ico {
     width: 32px;
     height: 32px;
-    border-radius: 11px;
-    overflow: hidden;
     flex: none;
-    box-shadow: 0 3px 0 rgba(180, 130, 30, 0.14);
+    display: flex;
+    align-items: center;
+    justify-content: center;
   }
   .kp-root .hl-banner-ico img {
     width: 100%;
     height: 100%;
-    object-fit: cover;
+    object-fit: contain;
   }
   .kp-root .hl-banner-text {
     flex: 1;
@@ -2590,5 +2590,368 @@
     min-height: 0;
     overflow-y: auto;
     overscroll-behavior: contain;
+  }
+}
+
+/* ============================================================
+   手机 / 平板横屏播放页（与 Android / HarmonyOS 横屏播放一致）：
+   - 舞台铺满视口，取消 1536×1024 缩放，视频画面全屏
+   - 底部全宽进度条 + 时间，左下「上一集 / 播放 / 下一集」，右下「选故事」
+   - 选故事从右侧滑出抽屉：上方分集选择下拉，下方滚动分集列表
+   ============================================================ */
+@keyframes kp-drawer-in {
+  from { transform: translateX(100%); }
+  to { transform: translateX(0); }
+}
+
+@media (orientation: landscape) and (max-width: 1200px),
+       (orientation: landscape) and (max-height: 600px),
+       (orientation: landscape) and (pointer: coarse) {
+  /* 舞台：铺满视口 */
+  .kp-root.kp-fullbleed .kp-viewport {
+    display: block;
+    overflow: hidden;
+  }
+  .kp-root.kp-fullbleed .kp-holder {
+    width: 100% !important;
+    height: 100% !important;
+  }
+  .kp-root.kp-fullbleed .kp-stage {
+    position: relative;
+    left: auto;
+    top: auto;
+    width: 100% !important;
+    height: 100% !important;
+    transform: none !important;
+    border-radius: 0;
+    box-shadow: none;
+    overflow: hidden;
+    background: #0f0c0a;
+  }
+  .kp-root.kp-fullbleed .kp-toast {
+    bottom: calc(18px + env(safe-area-inset-bottom));
+    max-width: calc(100% - 32px);
+    padding: 10px 16px;
+    font-size: 14px;
+    line-height: 1.4;
+    white-space: normal;
+  }
+
+  /* 播放画面铺满全屏 */
+  .kp-root.kp-fullbleed .player-screen.is-active {
+    display: block;
+    overflow: hidden;
+  }
+  .kp-root.kp-fullbleed .player-backdrop {
+    inset: -24px;
+  }
+  .kp-root.kp-fullbleed .player-viewport {
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    border-radius: 0;
+    background: #0f0c0a;
+    box-shadow: none;
+  }
+  .kp-root.kp-fullbleed .video-scene video.kp-video-fill {
+    object-fit: contain;
+  }
+
+  /* 顶部栏 */
+  .kp-root.kp-fullbleed .pl-top {
+    height: auto;
+    padding: calc(10px + env(safe-area-inset-top)) 16px 10px;
+    gap: 10px;
+  }
+  .kp-root.kp-fullbleed .pl-round.glass {
+    width: 44px;
+    height: 44px;
+  }
+  .kp-root.kp-fullbleed .pl-round.glass svg {
+    width: 22px;
+    height: 22px;
+  }
+  .kp-root.kp-fullbleed .pl-title {
+    padding-top: 2px;
+    text-align: left;
+  }
+  .kp-root.kp-fullbleed .pl-title small {
+    font-size: 11.5px;
+  }
+  .kp-root.kp-fullbleed .pl-title strong {
+    margin-top: 2px;
+    font-size: 15px;
+  }
+  .kp-root.kp-fullbleed .pl-top-right {
+    padding-top: 4px;
+  }
+  .kp-root.kp-fullbleed .pl-remain {
+    height: 30px;
+    padding: 0 10px;
+    font-size: 11px;
+  }
+
+  /* 底部控制栏：全宽进度条 + 时间，左上角对齐的按钮组与右下角选故事 */
+  .kp-root.kp-fullbleed .pl-bottom {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    grid-template-areas:
+      "progress progress"
+      "times times"
+      "controls pick";
+    align-items: center;
+    column-gap: 12px;
+    padding: 46px 16px calc(14px + env(safe-area-inset-bottom));
+    text-align: left;
+  }
+  .kp-root.kp-fullbleed .pl-progress {
+    grid-area: progress;
+    height: 20px;
+    margin-top: 0;
+  }
+  .kp-root.kp-fullbleed .pl-progress::before,
+  .kp-root.kp-fullbleed .pl-progress-fill {
+    height: 6px;
+    margin-top: -3px;
+  }
+  .kp-root.kp-fullbleed .pl-knob {
+    width: 14px;
+    height: 14px;
+    margin: -7px 0 0 -7px;
+  }
+  .kp-root.kp-fullbleed .pl-times {
+    grid-area: times;
+    margin-top: 2px;
+    font-size: 11.5px;
+  }
+  .kp-root.kp-fullbleed .pl-controls {
+    grid-area: controls;
+    justify-content: flex-start;
+    gap: 12px;
+  }
+  .kp-root.kp-fullbleed .pl-controls .pl-round {
+    width: 42px;
+    height: 42px;
+  }
+  .kp-root.kp-fullbleed .pl-controls .pl-round svg {
+    width: 20px;
+    height: 20px;
+  }
+  .kp-root.kp-fullbleed .pl-main {
+    width: 54px;
+    height: 54px;
+    box-shadow: 0 6px 0 #d66642, 0 12px 22px rgba(0, 0, 0, 0.38),
+      inset 0 2px 0 rgba(255, 255, 255, 0.45);
+  }
+  .kp-root.kp-fullbleed .pl-main svg {
+    width: 24px;
+    height: 24px;
+  }
+  .kp-root.kp-fullbleed .pl-pick {
+    grid-area: pick;
+    justify-self: end;
+    margin: 0;
+    height: 44px;
+    padding: 0 18px;
+    font-size: 14px;
+    gap: 7px;
+  }
+  .kp-root.kp-fullbleed .pl-pick svg {
+    width: 18px;
+    height: 18px;
+  }
+  .kp-root.kp-fullbleed .pl-hint {
+    bottom: calc(10px + env(safe-area-inset-bottom));
+    font-size: 11.5px;
+  }
+  .kp-root.kp-fullbleed .pl-resume-toast {
+    top: calc(56px + env(safe-area-inset-top));
+    height: 36px;
+    padding: 0 14px;
+    font-size: 12.5px;
+    gap: 6px;
+  }
+  .kp-root.kp-fullbleed .pl-feedback {
+    gap: 10px;
+    padding: 0 20px;
+  }
+  .kp-root.kp-fullbleed .pl-feedback .fb-title {
+    font-size: 18px;
+  }
+  .kp-root.kp-fullbleed .pl-feedback .fb-sub {
+    font-size: 12.5px;
+  }
+  .kp-root.kp-fullbleed .pl-feedback .fb-buffer {
+    height: 40px;
+    padding: 0 16px;
+    font-size: 13.5px;
+    gap: 8px;
+  }
+  .kp-root.kp-fullbleed .pl-feedback svg {
+    width: 38px;
+    height: 38px;
+  }
+  .kp-root.kp-fullbleed .pl-paused {
+    width: 74px;
+    height: 74px;
+    margin: -37px 0 0 -37px;
+  }
+  .kp-root.kp-fullbleed .pl-paused svg {
+    width: 30px;
+    height: 30px;
+    margin-left: 4px;
+  }
+
+  /* 右侧选集抽屉 */
+  .kp-root .ep-drawer {
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    width: clamp(320px, 46vw, 440px);
+    display: flex;
+    flex-direction: column;
+    padding: 16px 16px 16px 18px;
+    border-radius: 28px 0 0 28px;
+    background: linear-gradient(180deg, #fff9ef, #fff6e8);
+    box-shadow: -20px 0 50px rgba(30, 20, 10, 0.28);
+    animation: kp-drawer-in 0.26s cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+  .kp-root .ep-drawer-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+    flex: none;
+    padding: 0 2px 12px;
+  }
+  .kp-root .ep-drawer-head h3 {
+    margin: 0;
+    font-size: 20px;
+    font-weight: 900;
+    color: var(--ink-strong);
+    white-space: nowrap;
+  }
+  .kp-root .ep-drawer-head span {
+    font-size: 12.5px;
+    font-weight: 800;
+    color: var(--ink-muted);
+    white-space: nowrap;
+  }
+  .kp-root .ep-range {
+    flex: none;
+  }
+  .kp-root .ep-range-btn {
+    width: 100%;
+    height: 46px;
+    padding: 0 14px;
+    border-radius: 15px;
+    background: #fffdf8;
+    border: 1px solid #f2e3d0;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    text-align: left;
+  }
+  .kp-root .ep-range-btn small {
+    flex: none;
+    font-size: 11.5px;
+    font-weight: 800;
+    color: var(--ink-muted);
+  }
+  .kp-root .ep-range-btn b {
+    flex: 1;
+    min-width: 0;
+    font-size: 14.5px;
+    font-weight: 900;
+    color: var(--ink-strong);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .kp-root .ep-range-arrow {
+    flex: none;
+    font-size: 13px;
+    font-weight: 900;
+    color: var(--ink-soft);
+  }
+  .kp-root .ep-range-menu {
+    margin-top: 6px;
+    padding: 6px;
+    border-radius: 16px;
+    background: #fffdf8;
+    border: 1px solid #f2e3d0;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    max-height: 210px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+  .kp-root .ep-range-opt {
+    flex: none;
+    height: 40px;
+    padding: 0 12px;
+    border-radius: 11px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    font-size: 14px;
+    font-weight: 900;
+    color: var(--ink-soft);
+    background: #fffdf8;
+    text-align: left;
+  }
+  .kp-root .ep-range-opt.on {
+    background: linear-gradient(180deg, #ffb688, #ff9369);
+    color: #42210f;
+  }
+  .kp-root .ep-drawer .ep-sheet-list {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    display: grid;
+    grid-template-columns: 1fr;
+    grid-auto-rows: max-content;
+    gap: 8px;
+    align-content: start;
+    padding: 10px 2px 8px;
+  }
+  .kp-root .ep-drawer .ep-item {
+    height: 66px;
+    padding: 7px 9px 7px 7px;
+    border-radius: 17px;
+    gap: 9px;
+  }
+  .kp-root .ep-drawer .ep-thumb {
+    width: 70px;
+    height: 52px;
+    border-radius: 12px;
+  }
+  .kp-root .ep-drawer .ep-copy {
+    gap: 2px;
+  }
+  .kp-root .ep-drawer .ep-copy b {
+    font-size: 13.5px;
+  }
+  .kp-root .ep-drawer .ep-copy small {
+    font-size: 11px;
+  }
+  .kp-root .ep-drawer .ep-flag {
+    height: 18px;
+    padding: 0 7px;
+    font-size: 10px;
+  }
+  .kp-root .ep-drawer .ep-item.current {
+    box-shadow: 0 0 0 2px #ffb283, 0 6px 0 rgba(200, 120, 70, 0.16);
+  }
+  .kp-root .ep-drawer .ep-sheet-close {
+    flex: none;
+    margin: 8px 2px 0;
+    height: 46px;
+    border-radius: 16px;
+    font-size: 16px;
   }
 }

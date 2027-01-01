@@ -500,3 +500,15 @@ node <...>/@ohos/hvigor/bin/hvigor.js --no-daemon --mode module -p product=defau
 - 生日滚轮支持触摸上下滑动选择（保留 ▲/▼ 点击）：Android `Screens.kt` `BirthWheel` 增加 `pointerInput` + `detectVerticalDragGestures`；Harmony `SetupView.ets` `BirthWheel` 增加纵向 `PanGesture`；下滑上一档、上滑下一档，每 30/46（dp/vp）一档。
 - 验证：Web `tsc --noEmit` 通过；Android `compileDebugKotlin` 通过；Harmony `assembleHap` **BUILD SUCCESSFUL**。
 - 发布：Android v0.4.2（versionCode=28，versionName=0.4.2）`dist/babyvideo-android-v0.4.2.apk`（副本 `BabyVideo-v0.4.2-release.apk`，SHA-256 `ae193b11c120fcb029938ffb3d12b603bd744c4e2d63f54f6b85e6dce3038168`，apksigner v2 校验通过）。
+
+### 2027-01-01 平板横屏适配及 v0.4.3 发布
+- 屏幕方向：Android `MainActivity.kt` 以 `smallestScreenWidthDp >= 600` 判定平板，平板所有页面用 `SCREEN_ORIENTATION_SENSOR` 自动旋转（手机非播放页仍锁竖屏）；Harmony `Index.ets` 新增 `isTabletDevice()`，`setImmersive` 对平板非播放页也设 `AUTO_ROTATION`。
+- 播放页全屏：Android `KpUi.kt` 的 `KpRoot(phoneFullScreen = true)` 恒为铺满布局（不再进入 1536×1024 缩放舞台）；Harmony `KpUi.ets` 的 `phoneFullScreen` 使 `isCompact()` 恒为 true。
+- 平板横屏控制栏与选集抽屉：Android `PlayerScreen.kt` / Harmony `PlayerView.ets` 横屏时底部左侧「上一集 / 播放 / 下一集」、右侧「选故事」，点开右侧抽屉选区（上方分集选择下拉 + 下方滚动列表 + 「关　闭」）。
+- 发布：Android v0.4.3（versionCode=29，versionName=0.4.3）`dist/babyvideo-android-v0.4.3.apk`（副本 `BabyVideo-v0.4.3-release.apk`，SHA-256 `923680714b45e2bf07cb423e09d6b1898a2ca241aecf19d0e9c23fffa3cf1078`，apksigner v2 校验通过）。
+
+### 2027-01-01 平板竖向/二级页间距/图标统一修复及 v0.4.4 发布
+- 平板二级页面间距：Android `KpPaperPanel` 宽屏分支移除多余的 `padding(top = 138.dp)`，消除顶栏下方空白（分类/合集/收藏/播放错误页共用）。
+- 头部图标统一：从 `kp_home_reference.png` 提取品牌标志 `brand-logo.png`（`kid_logo.png`）与横幅星标 `banner-star.png`（`kid_banner_star.png`）；Web `BRAND_SVG` 改为图片、`page.tsx` 横幅改用 `banner-star.png`；Android `KpBrandLogo` / `KidHome.HlBanner`、Harmony `KpBrandLogo` / `HomeView.HlBanner` 同步。
+- 平板竖屏选集：Android `KidEpisodeSheet` 与 `PlayerScreen.KpStateSubScreen` 的 `KpRoot` 改为 `phoneFullScreen = true`，选集面板始终为全屏底部抽屉（与手机竖屏一致），不再被套进 1536×1024 缩放外框；Harmony 播放页 `isCompact()` 恒 true，原本即符合。
+- 发布：Android v0.4.4（versionCode=30，versionName=0.4.4）`dist/babyvideo-android-v0.4.4.apk`（副本 `BabyVideo-v0.4.4-release.apk`，SHA-256 `663845d21035eb06bea13ebebca5d0a9c51022cd25f7bf0d267043457c4d28f9`，apksigner v2 校验通过）。
